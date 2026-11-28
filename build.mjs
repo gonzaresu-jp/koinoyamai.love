@@ -52,5 +52,12 @@ for (const f of cssFiles) {
   });
 }
 
+// ── 4. 静的ページ生成（脱 PHP。webui/pages/*.html → webui/*.html。?v= は内容ハッシュなので最後に行う） ──
+const { listPages, renderPage } = await import('./scripts/build/render-pages.mjs');
+const { writeFileSync } = await import('fs');
+for (const f of listPages()) {
+  writeFileSync(join(__dirname, 'webui', f), renderPage(f));
+}
+
 const elapsed = (performance.now() - start).toFixed(0);
 console.log(`[build] Done in ${elapsed}ms -> ${DIST}`);

@@ -54,6 +54,9 @@ jobs:
           find webui -name '*.php' -print0 | xargs -0 -n1 -P4 php -l > /dev/null
           echo "構文チェック OK"
 
+      - name: 静的ページ（webui/pages → webui/*.html）の生成物が最新か
+        run: node scripts/build/render-pages.mjs --check
+
       - name: 秘密値（トークン・鍵）の検出（AGENTS.md §3）
         run: bash scripts/ci/secret-scan.sh
 

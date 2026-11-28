@@ -223,7 +223,8 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `archive.php` | YouTube アーカイブ（検索/字幕/チャプター） |
 | `wave.php` | 「揺れるまいちゃん」（PixiJS 演出） |
 | `logs.php` / `updatelogs.php` | ログ・コード成長グラフ |
-| `info.php` / `guide.php` / `future.php` | 案内/FAQ/将来 |
+| `info.php` / `guide.php` / `future.php` | 案内/FAQ/将来（**info は静的化済み**: `info.php` は生成済みの `info.html` を返すだけ） |
+| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照 |
 | `download.php` | アプリDL（`dl/*.json` 参照） |
 | `twitter-media.php` | Twitter メディア |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |
@@ -237,6 +238,17 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `firebase-messaging-sw.js` | FCM バックグラウンド通知用SW（サイトルート `/firebase-messaging-sw.js` に置く）。**現在 apps 側は `/service-worker.js` を登録しており、この SW は未登録・未使用**（2026-10-20 追跡漏れの発見時に git 追跡対象へ） |
 | `manifest.json` | PWA manifest |
 
+- **静的ページ生成（脱 PHP、2026-11-29〜）**: php-fpm を止めるため、PHP ページを順にビルド時の静的 HTML へ移している。
+  - 元ファイルは `webui/pages/<name>.html`（先頭の `<!--page {JSON} -->` に title / description / canonicalPath / extraHead、
+    本文、`<!--scripts-->` 以降に </body> 直前のスクリプト）。`scripts/build/render-pages.mjs` が `webui/<name>.html` を生成する
+    （`npm run build` に含まれる）。**生成物は直接編集しない**。
+  - `<head>` は head.php を JS に移植したもの。ヘッダー / フッターは移行期間中 `header.php` / `footer.php` を読んで
+    限られた PHP 構文だけ置換する（PHP ページと共有。想定外の PHP 構文があればビルドが失敗する）。
+  - `?v=` は内容ハッシュ。**`header.php` / `footer.php` / `updatelogs.php`（最新日付）/ `style.min.css` / `css/header.css` /
+    `dist/main.bundle.min.js` 等を変えたら `npm run build` で生成物も更新してコミットする**。CI の
+    `render-pages.mjs --check` が古い生成物を検出する。
+  - canonical / OGP のドメインは本番固定（staging でも本番を指す。staging は noindex）。
+  - 移行中は `<name>.php` が `readfile` で生成物を返す（nginx 変更なしで切替）。nginx の向き先を `.html` にしたら `.php` を消す。
 - 管理画面の「ハニーポット」タブは `webui/js/admin-honeypot.js`（`GET /api/admin/honeypot` を描画）。
   攻撃元の IP・UA・国を扱うため**管理画面専用**（`AGENTS.md §5.3`）。
 - **CSP は `script-src 'self'`**（nginx `scripts/nginx/templates/mai-test.conf.tmpl` 等）。インライン JS 不可 → 新規 JS は `/js/*.js` に置く。
