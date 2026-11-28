@@ -26,39 +26,6 @@ function timePeriodLabel(period) {
   return TIME_PERIOD_LABELS[String(period).toUpperCase()] || null;
 }
 
-// サムネピッカー用スタイルを動的に挿入（重複挿入防止）
-function ensureUsmThumbPickerStyle() {
-  if (document.getElementById('usm-thumb-picker-style')) return;
-  const style = document.createElement('style');
-  style.id = 'usm-thumb-picker-style';
-  style.textContent = `
-    .usm-thumb-picker {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-      gap: 8px;
-      margin-top: 6px;
-    }
-    .usm-thumb-item {
-      cursor: pointer;
-      border-radius: 8px;
-      overflow: hidden;
-      border: 2px solid transparent;
-      transition: border-color .15s, box-shadow .15s;
-    }
-    .usm-thumb-item img {
-      width: 100%;
-      height: 60px;
-      object-fit: cover;
-      display: block;
-    }
-    .usm-thumb-item.selected {
-      border-color: #B11E7C;
-      box-shadow: 0 0 0 2px #B11E7C33;
-    }
-  `;
-  document.head.appendChild(style);
-}
-
 let currentWeekOffset = 0;
 let currentWeekData = [];
 let currentUserSchedules = [];
@@ -502,7 +469,6 @@ function openScheduleModal(mode, schedule) {
   thumbnailUrlEl.value = schedule?.thumbnail_url || '';
 
   // サムネピッカー初期化
-  ensureUsmThumbPickerStyle();
   const thumbPickerEl = modal.querySelector('#usm-thumb-picker');
   if (thumbPickerEl) {
     thumbPickerEl.innerHTML = USM_THUMBNAILS.map((thumbUrl) =>
