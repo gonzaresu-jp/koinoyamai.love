@@ -18,7 +18,7 @@
 #       サイト全体が止まる。適用スクリプトが配置を先に行う）。
 #
 # CSP について（2026-10-21 headless Chrome で 11 ページを実測して決めた値）:
-#   - `script-src 'unsafe-inline'` を**現時点では含める**。
+#   - `script-src 'unsafe-inline'` は **2026-11-29 に削除済み**（PR #132 で全インライン JS/ハンドラを外部化し、headless Chrome 11 ページ実測で違反 0 件を確認）。
 #     インライン <script>（index.php の Google Fonts 読み込みなど）と
 #     インラインハンドラ（onclick=... が 15 箇所）があり、
 #     これを許可しないと**全ページのログイン/ログアウトボタンと週次ナビゲーションが
@@ -43,7 +43,7 @@
 #     Cloudflare ダッシュボードの Edge Certificates → HTTP Strict Transport Security を変更する。
 #   - `upgrade-insecure-requests` は**入れない**。LAN 保険経路（http://192.168.1.72:1717）が
 #     壊れるため。
-add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://unpkg.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' https: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none';" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-eval' https://cdnjs.cloudflare.com https://unpkg.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' https: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none';" always;
 add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header X-Frame-Options "DENY" always;
