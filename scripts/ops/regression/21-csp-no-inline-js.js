@@ -91,11 +91,11 @@ module.exports = {
     ok("ext-security-headers.conf.tmpl が存在し deploy.sh の配置対象に含まれる",
       fs.existsSync(extSnippet) && /^\s*"snippets\/ext-security-headers\.conf"\s*$/m.test(deploySh));
 
-    const wavePhp = fs.readFileSync(path.join(webuiDir, "wave.php"), "utf8");
+    const wavePhp = fs.readFileSync(path.join(webuiDir, "wave.html") /* 静的化済み: wave.php は生成物を返すだけ */, "utf8");
     const pixiIdx = wavePhp.indexOf("pixi.min.js");
     const unsafeEvalIdx = wavePhp.indexOf("@pixi/unsafe-eval@7.4.0");
     const wavePixiIdx = wavePhp.indexOf("wave-pixi.js");
-    ok("wave.php が pixi.min.js 後・wave-pixi.js 前に @pixi/unsafe-eval@7.4.0 (SRI付き) を読み込む",
+    ok("wave（生成物 wave.html）が pixi.min.js 後・wave-pixi.js 前に @pixi/unsafe-eval@7.4.0 (SRI付き) を読み込む",
       pixiIdx !== -1 && unsafeEvalIdx > pixiIdx && wavePixiIdx > unsafeEvalIdx && /@pixi\/unsafe-eval@7\.4\.0[^\n]*integrity="sha384-/.test(wavePhp));
   },
 };
