@@ -22,6 +22,7 @@
 <script src="/js/wave-page-fade.js?v=20260926"></script>
 <script type="module" src="/js/wave-layout.js?v=20260926"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.4.0/pixi.min.js"></script>
+<script src="https://unpkg.com/@pixi/unsafe-eval@7.4.0/dist/unsafe-eval.min.js" integrity="sha384-m5EeMzUCXuGJ+cy+0D18jYxaS2s6VCRCthGQpahfWZwCWTjquCE5FJB7Zb7hrk7Q" crossorigin="anonymous"></script>
 <script src="/js/wave-pixi.js?v=20260926"></script>
 <div id="footer-slot">
         <?php include __DIR__ . '/footer.php'; ?>

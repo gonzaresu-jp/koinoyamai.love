@@ -54,5 +54,21 @@ module.exports = {
     ok("webui/*.php にインライン <script> が 0 件", inlineScriptHits.length === 0, inlineScriptHits.join(" | "));
     ok("webui/*.php にインラインイベントハンドラ（onclick/onload等）が 0 件", inlineHandlerHits.length === 0, inlineHandlerHits.join(" | "));
     ok("webui/js/deferred-styles.js が存在する", fs.existsSync(path.join(webuiDir, "js", "deferred-styles.js")));
+
+    const cspTmpl = fs.readFileSync(
+      path.join(projectDir, "scripts", "nginx", "templates", "snippets", "mai-security-headers.conf.tmpl"),
+      "utf8"
+    );
+    const cspLine = cspTmpl.split(/\r?\n/).find((l) => /^\s*add_header\s+Content-Security-Policy\b/.test(l)) || "";
+    const scriptSrc = (cspLine.match(/script-src\s+([^;]+)/i) || [])[1] || "";
+    ok("CSP script-src に 'unsafe-eval' が含まれない", Boolean(scriptSrc) && !scriptSrc.includes("'unsafe-eval'"), scriptSrc);
+    ok("CSP script-src に 'unsafe-inline' が含まれない", Boolean(scriptSrc) && !scriptSrc.includes("'unsafe-inline'"), scriptSrc);
+
+    const wavePhp = fs.readFileSync(path.join(webuiDir, "wave.php"), "utf8");
+    const pixiIdx = wavePhp.indexOf("pixi.min.js");
+    const unsafeEvalIdx = wavePhp.indexOf("@pixi/unsafe-eval@7.4.0");
+    const wavePixiIdx = wavePhp.indexOf("wave-pixi.js");
+    ok("wave.php が pixi.min.js 後・wave-pixi.js 前に @pixi/unsafe-eval@7.4.0 (SRI付き) を読み込む",
+      pixiIdx !== -1 && unsafeEvalIdx > pixiIdx && wavePixiIdx > unsafeEvalIdx && /@pixi\/unsafe-eval@7\.4\.0[^\n]*integrity="sha384-/.test(wavePhp));
   },
 };
