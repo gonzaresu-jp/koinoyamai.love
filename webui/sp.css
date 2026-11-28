@@ -124,6 +124,19 @@
     right: 8px !important;
   }
 
+  /* 週間/月間タブ: 後ろのまいちゃんイラストに重なっても文字が読める白フロスト背景 */
+  .view-mode-tabs {
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-color: rgba(177, 30, 124, 0.22);
+    box-shadow: 0 4px 14px -4px rgba(44, 24, 52, 0.22);
+  }
+
+  .view-mode-btn:not(.is-active) {
+    color: #4a2d40;
+  }
+
   .user-schedule-modal {
     padding: 12px;
     align-items: center;
