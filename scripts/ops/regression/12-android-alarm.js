@@ -7,7 +7,7 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const sqlite3 = require("sqlite3");
+const sqlite3 = require("../../../services/sqlite-compat");
 
 module.exports = {
   id: 12,

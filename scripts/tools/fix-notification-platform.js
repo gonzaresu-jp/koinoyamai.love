@@ -20,7 +20,7 @@
 'use strict';
 
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const sqlite3 = require("../../services/sqlite-compat");
 
 const APPLY = process.argv.includes('--apply');
 const DB_PATH = process.argv.find(a => a.startsWith('--db='))?.slice(5)

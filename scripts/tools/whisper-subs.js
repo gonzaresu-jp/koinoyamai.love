@@ -16,7 +16,7 @@ const { execFile, execFileSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const sqlite3 = require("sqlite3");
+const sqlite3 = require("../../services/sqlite-compat");
 
 const DB_PATH = process.env.RAG_DB_PATH || path.join(__dirname, "../..", "data.db");
 const ARCHIVE_API_BASE = (process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766").replace(/\/+$/, "");

@@ -5,7 +5,7 @@
 // 出力: DB（notifications）の全ツイート + logs/gemma.log の分析ラベルを集計する。
 const path = require("path");
 const fs = require("fs");
-const sqlite3 = require("sqlite3").verbose();
+const sqlite3 = require("../../services/sqlite-compat").verbose();
 const { getStats } = require("../../services/twitter-stats");
 
 const writeJson = process.argv.includes("--json");
