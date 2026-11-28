@@ -23,6 +23,10 @@
 #   DEPLOY_TRIGGER_MAX_TRIES   … 試行上限（既定: 20）
 set -uo pipefail
 
+# 起動元（API プロセス）から自動デプロイ用の環境変数を受け継がない
+# （2026-11-29 の auto-deploy.sh 消失事故。AUTO_DEPLOY_SELF_COPY=1 が残っていた）
+for v in $(compgen -e | grep '^AUTO_DEPLOY_' || true); do unset "$v"; done
+
 SHA="${1:-}"
 if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
     echo "[deploy-trigger] invalid sha: ${SHA:-<empty>}" >&2

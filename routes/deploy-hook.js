@@ -63,6 +63,9 @@ function register(app) {
       const logFd = fs.openSync(path.join(REPO_ROOT, "logs", "deploy-trigger.log"), "a");
       const child = spawn("bash", [path.join(REPO_ROOT, "scripts", "ops", "deploy-trigger.sh"), sha], {
         cwd: REPO_ROOT,
+        // 自動デプロイ用の環境変数（AUTO_DEPLOY_*）は渡さない。pm2 --update-env 経由で API に残った値が
+        // 子へ伝わり、auto-deploy.sh が本物を一時コピーと誤認して消した（2026-11-29 実事故）
+        env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("AUTO_DEPLOY_"))),
         detached: true,
         stdio: ["ignore", logFd, logFd],
       });
