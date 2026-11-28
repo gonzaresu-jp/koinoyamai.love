@@ -42,6 +42,11 @@ module.exports = {
         const r2 = spawnSync(process.execPath, [helper], { cwd: tmp, encoding: "utf8" });
         ok("一致時は何も出力せず exit 0（呼び出し側の「空＝一致」契約を維持）",
           r2.status === 0 && r2.stdout.trim() === "");
+        fs.mkdirSync(path.join(tmp, "node_modules", "extra-pkg"), { recursive: true });
+        const rExtra = spawnSync(process.execPath, [helper], { cwd: tmp, encoding: "utf8" });
+        ok("余剰パッケージ（lock に無い node_modules）を exit 10 で報告する",
+          rExtra.status === 10 && /extra-pkg:.*余剰/.test(rExtra.stdout));
+        fs.rmSync(path.join(tmp, "node_modules", "extra-pkg"), { recursive: true, force: true });
         fs.rmSync(path.join(tmp, "package-lock.json"));
         const r3 = spawnSync(process.execPath, [helper], { cwd: tmp, encoding: "utf8" });
         ok("lockfile が無いときは exit 1（判定不能を正常に倒さない）", r3.status === 1);

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // 明確な認識ミスだけを拾う — YT字幕と突き合わせて「Whisper独自の意味不明」を表示
-const sqlite3 = require("sqlite3");
+const sqlite3 = require("../../services/sqlite-compat");
 const path = require("path");
-const DB = path.join(__dirname, "..", "data.db");
+const DB = path.join(__dirname, "..", "..", "data.db");
 const BASE = process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766";
 
 const db = new sqlite3.Database(DB, (e) => { if (e) { console.error(e.message); process.exit(1); } });
