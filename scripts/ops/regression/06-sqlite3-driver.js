@@ -62,6 +62,30 @@ module.exports = {
       caughtSentinel = e && e.message === "SENTINEL_CB_THROW";
     }
     ok("sqlite-compat コールバック内例外で二重コールバックしない", cbCalls === 1 && caughtSentinel, `calls=${cbCalls} caught=${caughtSentinel}`);
+    // Phase 2a 回帰固定: 現役コードに sqlite3 モジュールの直呼び出しが残っていないこと
+    const ALLOWED_DIRECT_SQLITE3 = new Set([
+      "services/sqlite-compat.js",
+      "services/db-guard.js",
+    ]);
+    const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "Windows", "mai_notification"]);
+    const directRe = new RegExp("require\\s*\\(\\s*['\"]sqlite" + "3['\"]\\s*\\)");
+    const directCallers = [];
+    (function walk(dir) {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (ent.isDirectory()) {
+          if (SKIP_DIRS.has(ent.name)) continue;
+          const relDir = path.relative(projectDir, path.join(dir, ent.name)).replace(/\\/g, "/");
+          if (relDir === "scripts/archive") continue;
+          walk(path.join(dir, ent.name));
+        } else if (ent.isFile() && ent.name.endsWith(".js")) {
+          const full = path.join(dir, ent.name);
+          const rel = path.relative(projectDir, full).replace(/\\/g, "/");
+          if (ALLOWED_DIRECT_SQLITE3.has(rel)) continue;
+          if (directRe.test(fs.readFileSync(full, "utf8"))) directCallers.push(rel);
+        }
+      }
+    })(projectDir);
+    ok("現役JSに sqlite3 モジュール直呼び出しが0件", directCallers.length === 0, directCallers.join(", "));
     await new Promise((resolve) => db.close(() => resolve()));
     for (const suffix of ["", "-wal", "-shm"]) {
         try { fs.unlinkSync(driverDbPath + suffix); } catch (_) {}

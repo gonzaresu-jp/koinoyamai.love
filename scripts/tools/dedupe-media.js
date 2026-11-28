@@ -14,7 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require("../../services/sqlite-compat").verbose();
 const sharp = require('sharp');
 
 const DB_PATH = path.join(__dirname, '../..', 'data.db');

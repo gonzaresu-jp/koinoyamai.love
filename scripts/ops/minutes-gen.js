@@ -11,7 +11,7 @@ require("dotenv").config({ path: path.join(__dirname, "../..", ".env") });
 const fetch = require("node-fetch");
 const fs = require("fs");
 const os = require("os");
-const sqlite3 = require("sqlite3");
+const sqlite3 = require("../../services/sqlite-compat");
 const aiQuota = require(path.join(__dirname, "../..", "services", "ai-quota"));
 
 const DB_PATH = process.env.RAG_DB_PATH || path.join(__dirname, "../..", "data.db");
