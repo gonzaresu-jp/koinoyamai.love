@@ -61,9 +61,8 @@
   | **firebase-admin** | 12.7.0 → **14.5.0** | high 2 + moderate 5 解消。node-forge / `@google-cloud/*` の多くが推移から消える |
   | **puppeteer** | 24.43.1 → **25.16.0** | high 8 解消（Chrome 156.0.8078.47）。`@puppeteer/browsers` 3.x で extract-zip / proxy-agent / basic-ftp / get-uri / pac-proxy-agent が消える |
   | **puppeteer-extra / puppeteer-extra-plugin-stealth** | **削除** | **コード参照 0 件**（`src/scrapers/ytcommunity.js` のコメントのみ）。v3.3.6 は puppeteer 25 非対応 |
-  - 監査結果: **total 17 → 1**（critical 0 / high 0 / moderate 0 / low 1）。残るのは
-    `@simplewebauthn/server` の low 1 件（GHSA-6hxq-p678-4hr2・attestation 連鎖の検証。
-    `lib/webauthn.js` は `attestationType: 'none'` なので該当経路を使っていない）。13.3.3 への更新は別途。
+  - 監査結果: **total 17 → 1**（critical 0 / high 0 / moderate 0 / low 1）。残っていた
+    `@simplewebauthn/server` の low 1 件（GHSA-6hxq-p678-4hr2）は **2026-11-29 に 14.1.0 へ更新して解消済み**（下記）。
   - ⚠️ **firebase-admin v14 は名前空間 API を廃止した**（`admin.messaging` / `admin.credential.cert` が
     `undefined` になる。2026-10-23 実測）。`services/notification.js` は `firebase-admin/app` の
     `initializeApp` / `getApps` / `cert` と `firebase-admin/messaging` の `getMessaging` を使う。
@@ -90,7 +89,7 @@
     このほかのノードは変化なし（追加・削除 0 件。`node_modules` は公開 tarball とバイト一致を確認）。
   - `npm audit fix`（**--force なし**）で解消。監査結果 total 3 → **1**（残るのは `@simplewebauthn/server` の low 1 件のみ）。
   - 検証: staging で実 `npm install` → `npm test` 245 passed → staging API 再起動して `/api/health` 200・`/api/notify` が **plain も gzip も 401（認証で停止＝body パースは正常）** → **マージ後**に本番で `scripts/deploy/npm-deploy.sh --apply`（pm2 停止→`npm install`→ロード検証→再起動）で反映する（`git pull` だけでは node_modules は旧版のまま残る）。
-  - ⚠️ `npm audit fix --force` は `@simplewebauthn/server@14.0.3` への**メジャー更新**を提案するが、`lib/webauthn.js` は attestation 経路を使っておらず low のため**実行しない**。
+  - （2026-11-29 更新）`@simplewebauthn/server` は 10.0.1 → **14.1.0** へ移行済み（`lib/webauthn.js` を v11+ の `registrationInfo.credential` と `verifyAuthenticationResponse({ credential })` 形式へ更新し、`npm audit` は **0 vulnerabilities**）。
   - security-watch の cron は **04:30**（06:30 は check-drift）。**04:30 より後に公開された advisory は翌朝 04:30 まで通知されない**（実例: 2026-10-24 の本 2 件は JST 05:53 / 07:13 公開）。疑わしい時は `node scripts/security/security-watch.js --dry-run` で再判定する（通知・状態更新はしない）。
 - **`npm audit fix --force` は禁止**。npm の `fixAvailable` は信用せず、
   ダウングレード提案（例: `firebase` → 9.14.0）はセキュリティ後退なので却下する。

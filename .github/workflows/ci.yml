@@ -112,7 +112,7 @@ jobs:
               const vapid = require('./vapid.json');
               wp.setVapidDetails('mailto:ci@example.com', vapid.vapidPublicKey, vapid.vapidPrivateKey);
               console.log('[smoke] web-push OK');
-              // node:sqlite (sqlite-compat) / bcrypt: ロードと実際の演算
+              // node:sqlite (sqlite-compat) / bcrypt / @simplewebauthn/server: ロードと実際の演算
               const sqliteCompat = require('./services/sqlite-compat');
               if (sqliteCompat.DRIVER !== 'node:sqlite' || typeof sqliteCompat.Database !== 'function') {
                 throw new Error('sqlite-compat (node:sqlite) が異常');
@@ -120,7 +120,19 @@ jobs:
               const bcrypt = require('bcrypt');
               const h = bcrypt.hashSync('smoke', 4);
               if (!bcrypt.compareSync('smoke', h)) throw new Error('bcrypt の照合が失敗');
-              console.log('[smoke] node:sqlite / bcrypt OK');
+              const sw = require('@simplewebauthn/server');
+              for (const fn of ['generateRegistrationOptions', 'verifyRegistrationResponse', 'generateAuthenticationOptions', 'verifyAuthenticationResponse']) {
+                if (typeof sw[fn] !== 'function') throw new Error('@simplewebauthn/server.' + fn + ' が無い');
+              }
+              return sw.generateRegistrationOptions({
+                rpName: 'ci',
+                rpID: 'example.com',
+                userID: new TextEncoder().encode('ci'),
+                userName: 'ci',
+              }).then((opts) => {
+                if (!opts || !opts.challenge) throw new Error('@simplewebauthn/server options 生成失敗');
+                console.log('[smoke] node:sqlite / bcrypt / @simplewebauthn/server OK');
+              });
             })
             .catch((e) => { console.error('[smoke] NG:', e.message); process.exit(1); });
           "

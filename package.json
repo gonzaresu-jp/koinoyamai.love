@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@img/sharp-linux-x64": "^0.35.4",
-    "@simplewebauthn/server": "^10.0.1",
+    "@simplewebauthn/server": "^14.1.0",
     "axios": "^1.13.2",
     "bcrypt": "^6.0.0",
     "bilibili-live-ws": "^6.3.1",
