@@ -16,6 +16,12 @@
  *
  * 使い方: require('./services/db-guard') を DB を使う前に1度だけ require する。
  */
+// 既定の node:sqlite 互換ラッパー（services/sqlite-compat.js）は同期実行＋既定エラーログのため
+// Statement の uncaught EventEmitter 例外が発生しない。旧 sqlite3 使用時のみパッチを当てる。
+if (process.env.USE_LEGACY_SQLITE3 !== '1') {
+    module.exports = {};
+    return;
+}
 const sqlite3 = require('sqlite3');
 
 const MARK = '__maiDbGuarded';

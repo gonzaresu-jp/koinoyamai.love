@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const querystring = require('querystring');
 const fs = require('fs');
 const path = require('path');
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('../../services/sqlite-compat').verbose();
 
 const { parseStringPromise } = require('xml2js');
 const { deriveUploadsPlaylistId, parseRssEntries, parsePlaylistItems, decideDetectionState } = require('../core/youtube-feed');

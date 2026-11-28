@@ -7,7 +7,7 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const sqlite3 = require("sqlite3");
+const sqlite3 = require("../../../services/sqlite-compat");
 
 module.exports = {
   id: 6,
@@ -45,6 +45,23 @@ module.exports = {
     await dbRun(db, "INSERT INTO scraper_status (id, name, status, message, last_run, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status = excluded.status", ["reg-scraper", "reg", "success", "ok", new Date().toISOString(), new Date().toISOString()]);
     const scraper = await dbAll(db, "SELECT * FROM scraper_status WHERE id = ?", ["reg-scraper"]);
     ok("scraper_status UPSERT + SELECT", scraper.length === 1 && scraper[0].status === "success");
+    // node:sqlite 互換ラッパー固有: undefined/boolean バインド正規化・プレーンオブジェクト返却・DRIVER確認
+    ok("sqlite-compat DRIVER === node:sqlite", sqlite3.DRIVER === "node:sqlite", String(sqlite3.DRIVER));
+    await dbRun(db, "INSERT INTO notifications (title, body, platform, status) VALUES (?, ?, ?, ?)", ["reg-compat", undefined, "reg-test", true]);
+    const compatRows = await dbAll(db, "SELECT title, body, status FROM notifications WHERE title = ?", ["reg-compat"]);
+    ok("sqlite-compat undefined/boolean 正規化 & プレーンオブジェクト", compatRows.length === 1 && compatRows[0].body === null && Object.getPrototypeOf(compatRows[0]) === Object.prototype);
+    // B-1 回帰固定: コールバック内 throw が二重コールバックにならずそのまま伝播する
+    let cbCalls = 0;
+    let caughtSentinel = false;
+    try {
+      db.get("SELECT 1 AS n", [], (err) => {
+        cbCalls++;
+        if (!err) throw new Error("SENTINEL_CB_THROW");
+      });
+    } catch (e) {
+      caughtSentinel = e && e.message === "SENTINEL_CB_THROW";
+    }
+    ok("sqlite-compat コールバック内例外で二重コールバックしない", cbCalls === 1 && caughtSentinel, `calls=${cbCalls} caught=${caughtSentinel}`);
     await new Promise((resolve) => db.close(() => resolve()));
     for (const suffix of ["", "-wal", "-shm"]) {
         try { fs.unlinkSync(driverDbPath + suffix); } catch (_) {}

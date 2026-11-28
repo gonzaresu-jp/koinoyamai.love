@@ -6,7 +6,7 @@ process.env.TZ = process.env.TZ || "Asia/Tokyo";
 // sqlite3 の保護（コールバックなし文のエラーでプロセスを落とさない）
 require("./services/db-guard");
 const express = require("express");
-const sqlite3 = require("sqlite3").verbose();
+const sqlite3 = require("./services/sqlite-compat").verbose();
 const path = require("path");
 const fs = require("fs");
 const cookieParser = require("cookie-parser");

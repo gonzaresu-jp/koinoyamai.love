@@ -290,7 +290,7 @@ function ensureScheduledSchema() {
         afterAlter();
       });
     }
-    if (pending === 0) ensureScheduledEventIndex(); // 両列とも既存の DB
+    if (!needKind && !needRefId) ensureScheduledEventIndex(); // 両列とも既存の DB
   });
 }
 
