@@ -40,18 +40,48 @@
         return is_array($data) ? $data : null;
     }
 
-    $arCategory = (isset($_GET['category']) && trim((string)$_GET['category']) !== '')
-        ? rawurlencode(trim((string)$_GET['category'])) : '';
-    $arList = mai_archive_fetch('/api/archive/videos?limit=12&sort=stream_at_desc'
-        . ($arCategory !== '' ? '&category=' . $arCategory : ''));
-    if ($arList !== null) {
-        $seoArchives = (isset($arList['videos']) && is_array($arList['videos'])) ? $arList['videos'] : array();
-        $seoArchiveTotal = isset($arList['total']) ? (int)$arList['total'] : count($seoArchives);
+    $arCategoryRaw = (isset($_GET['category']) && trim((string)$_GET['category']) !== '')
+        ? trim((string)$_GET['category']) : '';
+    $arCategory = $arCategoryRaw !== '' ? rawurlencode($arCategoryRaw) : '';
+
+    // まず事前生成スナップショット JSON をローカルファイルから直接読む（HTTP 通信・DB/nassy アクセスなし）
+    $arSnapLoaded = false;
+    $arSnapPath = __DIR__ . '/archive-snapshot.json';
+    if (is_readable($arSnapPath)) {
+        $arSnapRaw = @file_get_contents($arSnapPath);
+        if ($arSnapRaw !== false) {
+            $arSnap = json_decode($arSnapRaw, true);
+            if (is_array($arSnap) && isset($arSnap['videos']) && is_array($arSnap['videos'])) {
+                $arSnapLoaded = true;
+                $filtered = $arSnap['videos'];
+                if ($arCategoryRaw !== '') {
+                    $filtered = array_values(array_filter($filtered, function ($v) use ($arCategoryRaw) {
+                        return isset($v['categories']) && is_array($v['categories']) && in_array($arCategoryRaw, $v['categories'], true);
+                    }));
+                }
+                $seoArchiveTotal = count($filtered);
+                $seoArchives = array_slice($filtered, 0, 12);
+                if (isset($arSnap['stats']['categories']) && is_array($arSnap['stats']['categories'])) {
+                    $snapCats = $arSnap['stats']['categories'];
+                    arsort($snapCats);
+                    $seoCategories = array_keys($snapCats);
+                }
+            }
+        }
     }
-    $arStats = mai_archive_fetch('/api/archive/stats');
-    if ($arStats !== null && isset($arStats['categories']) && is_array($arStats['categories'])) {
-        arsort($arStats['categories']);
-        $seoCategories = array_keys($arStats['categories']);
+
+    if (!$arSnapLoaded) {
+        $arList = mai_archive_fetch('/api/archive/videos?limit=12&sort=stream_at_desc'
+            . ($arCategory !== '' ? '&category=' . $arCategory : ''));
+        if ($arList !== null) {
+            $seoArchives = (isset($arList['videos']) && is_array($arList['videos'])) ? $arList['videos'] : array();
+            $seoArchiveTotal = isset($arList['total']) ? (int)$arList['total'] : count($seoArchives);
+        }
+        $arStats = mai_archive_fetch('/api/archive/stats');
+        if ($arStats !== null && isset($arStats['categories']) && is_array($arStats['categories'])) {
+            arsort($arStats['categories']);
+            $seoCategories = array_keys($arStats['categories']);
+        }
     }
 
     if (!empty($seoArchives)) {

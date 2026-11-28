@@ -5,6 +5,18 @@ async function loadNotificationHeatmap(containerId) {
 
     renderHeatmapSkeleton(container);
 
+    // まず事前生成の静的 JSON（nginx 直配信・DB 非アクセス）を試み、無ければ API にフォールバック
+    try {
+        const snapRes = await fetch('/notification-stats.json', { cache: 'no-cache' });
+        if (snapRes.ok) {
+            const snap = await snapRes.json();
+            if (snap && snap.heatmap && typeof snap.heatmap === 'object') {
+                renderHeatmap(container, snap.heatmap);
+                return;
+            }
+        }
+    } catch (_) { /* フォールバックへ */ }
+
     const maxAttempts = 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {

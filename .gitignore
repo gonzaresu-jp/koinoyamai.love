@@ -73,10 +73,15 @@ mai_notification/app/google-services.json
 # 追跡済みだが、新規ファイルは追跡しない
 webui/data
 
-# 通知履歴のランタイム出力（services/history.js が書き換える / 回帰テストも一時生成する）
+# 通知履歴・統計・アーカイブスナップショットのランタイム出力（回帰テストも一時生成する）
 # 追跡しない（更新履歴JSON）。ルート直下の /history.json とは別物
 webui/history.json
 webui/history-*.json
+webui/notification-stats.json
+webui/notification-stats-*.json
+webui/archive-snapshot.json
+webui/archive-snapshot-*.json
+webui/*.json.tmp.*
 
 # ---------- ランタイム状態ファイル（ルート直下のみ） ----------
 /ytcommunity_state.json

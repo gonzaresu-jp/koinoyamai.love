@@ -13,7 +13,13 @@
  *   GET /api/archive/buzzwords?year=&top=  →  GET /api/buzzwords?year=&top= (公開プロキシ)
  */
 
+const crypto = require("crypto");
 const ctx = require("../services/context");
+const {
+  getArchiveSnapshot,
+  querySnapshotVideos,
+  refreshArchiveSnapshot,
+} = require("../services/archive-snapshot");
 
 const ARCHIVE_API_BASE = (process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766").replace(/\/+$/, "");
 
@@ -174,11 +180,42 @@ function register(app) {
   });
 
   app.get("/api/archive/stats", async (req, res) => {
+    const snap = getArchiveSnapshot();
+    if (snap && snap.stats) {
+      res.set("X-Archive-Cache", "SNAPSHOT");
+      return res.json(snap.stats);
+    }
     await proxyJson(res, "/api/stats");
   });
 
   app.get("/api/archive/videos", async (req, res) => {
+    const snap = getArchiveSnapshot();
+    if (snap && Array.isArray(snap.videos)) {
+      res.set("X-Archive-Cache", "SNAPSHOT");
+      return res.json(querySnapshotVideos(snap, {
+        category: req.query.category,
+        sort: req.query.sort,
+        limit: req.query.limit,
+        offset: req.query.offset,
+      }));
+    }
     await proxyJson(res, "/api/videos" + pickQuery(req, ["category", "limit", "offset", "sort"]));
+  });
+
+  // 内部トリガ: nassy 側の配信後処理・日次バッチ完了時にスナップショットを即時再生成する
+  // 認証は x-notify-token（NOTIFY_API_TOKEN、timingSafeEqual・fail-closed）
+  app.post("/api/internal/archive/refresh", async (req, res) => {
+    if (!ctx.NOTIFY_API_TOKEN) return res.status(503).json({ error: "Notification API is not configured" });
+    const provided = String(req.headers["x-notify-token"] || "");
+    const expected = String(ctx.NOTIFY_API_TOKEN);
+    const valid = provided.length === expected.length && crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+    if (!valid) return res.status(401).json({ error: "Unauthorized" });
+    const snap = await refreshArchiveSnapshot({ includeBuzzwords: req.query.buzzwords !== "0" });
+    return res.json({
+      ok: !!snap,
+      generatedAt: snap ? snap.generatedAt : null,
+      videos: snap && Array.isArray(snap.videos) ? snap.videos.length : 0,
+    });
   });
 
   app.get("/api/archive/search", async (req, res) => {
@@ -307,7 +344,39 @@ function register(app) {
     );
   });
 
+  function serveBuzzwordsFromSnapshot(req, res) {
+    const snap = getArchiveSnapshot();
+    if (!snap || !snap.buzzwords || typeof snap.buzzwords !== "object") return false;
+    const yearParam = req.query.year != null && req.query.year !== "" ? String(req.query.year) : "";
+    const topParam = parseInt(req.query.top, 10);
+    const top = Number.isFinite(topParam) && topParam > 0 ? topParam : 100;
+    if (top > 100) return false; // スナップショットは上位100件を保持
+    if (yearParam) {
+      const hit = snap.buzzwords[yearParam];
+      if (!hit) return false;
+      res.set("X-Archive-Cache", "SNAPSHOT");
+      if (Array.isArray(hit.buzzwords) && top < hit.buzzwords.length) {
+        return res.json({ ...hit, buzzwords: hit.buzzwords.slice(0, top) });
+      }
+      return res.json(hit);
+    }
+    const years = Object.keys(snap.buzzwords).sort((a, b) => Number(b) - Number(a));
+    if (!years.length) return false;
+    const by_year = {};
+    const total_videos_by_year = {};
+    let updated_at = null;
+    for (const y of years) {
+      const entry = snap.buzzwords[y];
+      by_year[y] = Array.isArray(entry.buzzwords) ? entry.buzzwords.slice(0, top) : [];
+      total_videos_by_year[y] = entry.total_videos || 0;
+      if (!updated_at && entry.updated_at) updated_at = entry.updated_at;
+    }
+    res.set("X-Archive-Cache", "SNAPSHOT");
+    return res.json({ available_years: years.map(Number), by_year, total_videos_by_year, updated_at });
+  }
+
   app.get("/api/archive/buzzwords", async (req, res) => {
+    if (serveBuzzwordsFromSnapshot(req, res)) return;
     await proxyJson(res, "/api/buzzwords" + pickQuery(req, ["year", "top"]), {
       timeoutMs: 90000,
     });
@@ -315,6 +384,7 @@ function register(app) {
 
   // 公開エイリアス: /api/buzzwords は /api/archive/buzzwords と同じ
   app.get("/api/buzzwords", async (req, res) => {
+    if (serveBuzzwordsFromSnapshot(req, res)) return;
     await proxyJson(res, "/api/buzzwords" + pickQuery(req, ["year", "top"]), {
       timeoutMs: 90000,
     });

@@ -97,6 +97,7 @@
 
 ### 3.4 アーカイブ / RAG
 - アーカイブ本体は **nassy の `api.py`（8766）**。`routes/archive.js` / `routes/admin-archive.js` は上流プロキシ（サーキットブレーカー付き）。仕様は `docs/ARCHIVE-ADMIN-SPEC.md`。
+- 一覧・統計・流行語は `services/archive-snapshot.js` が `webui/archive-snapshot.json` へ定期／イベント同期し、通知統計は `services/notification-stats.js` が `webui/notification-stats.json` へ事前生成する（フロント・PHP SSR・API ともスナップショット優先、全文検索や未生成時のみ DB / nassy へフォールバック）。
 - RAG: `routes/rag.js` が `services/embeddings.js` + `services/vectordb.js`（`VECTOR_DB_BACKEND`）で検索し回答生成。`/api/ask`（公開）・`/api/admin/ask`（管理）。`AGENTS.md §9` 参照。
 
 ---
@@ -151,10 +152,10 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 |---|---|
 | `notify.js` | `POST /api/notify`, `/api/internal/twitter/analysis`（認証中核） |
 | `admin.js` | `/api/admin/login|logout|verify|notify` |
-| `admin-archive.js` | `/api/admin/archive/*`（nassy 管理・編集/削除/要約） |
+| `admin-archive.js` | `/api/admin/archive/*`（nassy 管理・編集/削除/要約/スナップショット即時再生成） |
 | `admin-honeypot.js` | `GET /api/admin/honeypot`（ハニーポットの可視化。管理専用・集計は `services/honeypot-report.js`） |
 | `admin-twitter-stats.js` | `/api/admin/mai-state`, `/api/admin/twitter/stats` |
-| `archive.js` | `/api/archive/*`（videos/search/transcript/chapters/minutes/buzzwords…） |
+| `archive.js` | `/api/archive/*`（videos/search/transcript/chapters/minutes/buzzwords…）, `POST /api/internal/archive/refresh` |
 | `ai-usage.js` | `/api/ai-usage` |
 | `android.js` | `/api/android/register|send-test|settings` |
 | `events.js` | `/api/events*`, `/api/admin/events*`, `/api/admin/weekly-message` |
@@ -183,7 +184,10 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `database.js` | `initDatabase()`（テーブル定義・マイグレーション） |
 | `notification.js` | VAPID/web push/FCM/管理者通知/ハッシュ判定 |
 | `sse.js` | SSE 配信（`sendSseEvent`） |
-| `history.js` | `history.json` 更新 |
+| `history.js` | `history.json` 更新（アトミック書き出し） |
+| `atomic-write.js` | JSON ファイルのアトミック書き出し（一時ファイル→rename）と安全な同期読み込み |
+| `notification-stats.js` | 通知統計スナップショット（`webui/notification-stats.json`）生成・キャッシュ・日替わり更新 |
+| `archive-snapshot.js` | アーカイブ一覧・統計・流行語スナップショット（`webui/archive-snapshot.json`）同期・絞込/ソート |
 | `scheduler.js` | 定期タスク（`startPeriodicTasks`） |
 | `milestone.js`（`src/core/`・再利用） | 記念日スケジューラ |
 | `minutes-sync.js` | 要約(`video_minutes`)→ベクトルDB 同期 |

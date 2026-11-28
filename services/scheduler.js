@@ -1,6 +1,7 @@
 const ctx = require("./context");
 const notifier = require("./notification");
 const { START_ALARM_CHANNEL } = require("../src/core/notify-channel");
+const { checkDailyStatsRollover } = require("./notification-stats");
 
 /**
  * そのイベントの事前告知（event_pre_*）を 1 件でも送り済みなら true。
@@ -294,6 +295,11 @@ function startPeriodicTasks() {
 
   setInterval(() => { dispatchDueEventNotifications().catch(e => console.error("[Event Notify Dispatch] fatal:", e?.message)); }, EVENT_NOTIFY_DISPATCH_INTERVAL_MS);
   setTimeout(() => { dispatchDueEventNotifications().catch(e => console.error("[Event Notify Dispatch] startup err:", e?.message)); }, 15 * 1000);
+
+  // JST 日替わり検知（currentStreak・直近1年の範囲を最新化）
+  setInterval(() => {
+    try { checkDailyStatsRollover(); } catch (e) { console.error("[Stats Rollover] err:", e?.message); }
+  }, 5 * 60 * 1000);
 }
 
 module.exports = { updateEventStatuses, syncEventNotifications, dispatchDueEventNotifications, sendUserScheduleReminders, buildEventNotificationPayload, toLocalDateString, formatLocalDate, getWeekBoundsByDate, startPeriodicTasks, EVENT_PRE_OFFSETS_MS, EVENT_NOTIFY_GRACE_MS, EVENT_NOTIFY_LOOKAHEAD_DAYS };

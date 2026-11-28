@@ -55,6 +55,10 @@
     availableYears: [],
     monthlyMode: 'total',   // 'total' | 'type'
     data: null,
+    snapshot: null,         // /notification-stats.json のキャッシュ
+    snapshotTried: false,
+    archiveSnapshot: null,  // /archive-snapshot.json のキャッシュ（流行語用）
+    archiveSnapshotTried: false,
     loading: false,
     reqId: 0,
     buzzwords: null,
@@ -606,9 +610,21 @@
     const body = document.getElementById('ns-buzzwords-body');
     if (body) body.innerHTML = buzzwordsBodyHtml();
     try {
-      const res = await fetch(`/api/buzzwords?year=${y}&top=100`);
-      if (!res.ok) throw new Error('buzzwords ' + res.status);
-      const data = await res.json();
+      // まず静的スナップショット（/archive-snapshot.json）の buzzwords を参照
+      if (!state.archiveSnapshotTried) {
+        state.archiveSnapshotTried = true;
+        try {
+          const sRes = await fetch('/archive-snapshot.json', { cache: 'no-cache' });
+          if (sRes.ok) state.archiveSnapshot = await sRes.json();
+        } catch (_) {}
+      }
+      const snapBw = state.archiveSnapshot && state.archiveSnapshot.buzzwords && state.archiveSnapshot.buzzwords[String(y)];
+      let data = snapBw || null;
+      if (!data) {
+        const res = await fetch(`/api/buzzwords?year=${y}&top=100`);
+        if (!res.ok) throw new Error('buzzwords ' + res.status);
+        data = await res.json();
+      }
       // yearが単年の場合と全年分の場合で形が違うので正規化
       if (data.buzzwords) {
         state.buzzwords = data;
@@ -829,9 +845,28 @@
       : `years=${state.range.years}`;
 
     try {
-      const res = await fetch(`/api/notifications/stats/detail?${q}`);
-      if (!res.ok) throw new Error('API error ' + res.status);
-      const data = await res.json();
+      // まず事前生成の静的 JSON（/notification-stats.json）を 1 回だけ取得し、以降は期間切替も通信ゼロで即描画
+      if (!state.snapshotTried) {
+        state.snapshotTried = true;
+        try {
+          const snapRes = await fetch('/notification-stats.json', { cache: 'no-cache' });
+          if (snapRes.ok) {
+            const snap = await snapRes.json();
+            if (snap && snap.detail) state.snapshot = snap;
+          }
+        } catch (_) {}
+      }
+      let data = null;
+      if (state.snapshot && state.snapshot.detail) {
+        data = state.range.mode === 'year'
+          ? state.snapshot.detail.byYear && state.snapshot.detail.byYear[String(state.range.year)]
+          : state.snapshot.detail.rolling && state.snapshot.detail.rolling[String(state.range.years)];
+      }
+      if (!data) {
+        const res = await fetch(`/api/notifications/stats/detail?${q}`);
+        if (!res.ok) throw new Error('API error ' + res.status);
+        data = await res.json();
+      }
       if (id !== state.reqId) return; // 期間を連打された場合は古い応答を破棄
       state.data = data;
       if (Array.isArray(data.availableYears)) state.availableYears = data.availableYears;
