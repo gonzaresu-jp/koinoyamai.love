@@ -162,7 +162,7 @@ if ($canonicalPath !== '/' && isset($pageTitle) && empty($robotsNoindex)) {
 <link rel="stylesheet" href="/style.min.css?v=<?= @filemtime(__DIR__ . '/style.min.css') ?: time(); ?>" />
 <!-- FontAwesome: preloadで非ブロック読み込み -->
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
-  onload="this.onload=null;this.rel='stylesheet'" crossorigin="anonymous" />
+  data-async-style="1" crossorigin="anonymous" />
 <noscript>
   <link rel="stylesheet" href="/fontawesome-free-7.2.0-web/css/all.min.css" crossorigin="anonymous" />
 </noscript>
@@ -176,7 +176,7 @@ if ($canonicalPath !== '/' && isset($pageTitle) && empty($robotsNoindex)) {
 <?= isset($extraHead) ? $extraHead : '' ?>
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
-<link rel="preload" href="/sp.min.css?v=<?= @filemtime(__DIR__ . '/sp.min.css') ?: time(); ?>" as="style" onload="this.onload=null;this.rel='stylesheet'"
+<link rel="preload" href="/sp.min.css?v=<?= @filemtime(__DIR__ . '/sp.min.css') ?: time(); ?>" as="style" data-async-style="1"
   media="screen and (max-width: 800px)" />
 <noscript>
   <link rel="stylesheet" href="/sp.min.css?v=<?= @filemtime(__DIR__ . '/sp.min.css') ?: time(); ?>" media="screen and (max-width: 800px)" />
@@ -185,6 +185,7 @@ if ($canonicalPath !== '/' && isset($pageTitle) && empty($robotsNoindex)) {
 <!-- ヘッダー専用CSS（全ページ共通・header.php の style を分離） -->
 <link rel="stylesheet" href="/css/header.css?v=<?= @filemtime(__DIR__ . '/css/header.css') ?: time(); ?>" />
 
+<script src="/js/deferred-styles.js?v=<?= @filemtime(__DIR__ . '/js/deferred-styles.js') ?: time(); ?>" defer></script>
 <?= isset($extraHeadEnd) ? $extraHeadEnd : '' ?>
 
 

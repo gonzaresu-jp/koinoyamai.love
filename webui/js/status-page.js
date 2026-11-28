@@ -340,3 +340,12 @@
         // 30秒ごとに自動更新
         setInterval(loadAll, 30000);
     
+
+(function bindStatusRefreshButton() {
+  function wire() {
+    const btn = document.getElementById('status-refresh-btn');
+    if (btn) btn.addEventListener('click', loadAll);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+})();

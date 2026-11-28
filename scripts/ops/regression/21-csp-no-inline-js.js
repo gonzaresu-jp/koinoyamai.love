@@ -1,0 +1,54 @@
+"use strict";
+
+/**
+ * 回帰テスト [21]: webui/*.php のインライン JS / イベントハンドラ 0 件を固定（CSP script-src  \self\' 準備）
+ *
+ * - HTML コメント（<!-- ... -->）を除去したうえで、
+ *   1) src 属性を持たず type="application/ld+json" でもない <script> タグが 0 件であること
+ *   2) onclick= / onload= / onerror= 等のインラインイベントハンドラが 0 件であること
+ */
+
+const fs = require("fs");
+const path = require("path");
+
+module.exports = {
+  id: 21,
+  async run(ctx) {
+    const { ok, projectDir } = ctx;
+    console.log("\n[21] webui/*.php のインライン JS / ハンドラ禁止（CSP 準備）");
+
+    const webuiDir = path.join(projectDir, "webui");
+    const phpFiles = fs.readdirSync(webuiDir)
+      .filter((f) => f.endsWith(".php") && f !== "updatelogs.php")
+      .sort();
+
+    const inlineScriptHits = [];
+    const inlineHandlerHits = [];
+
+    for (const file of phpFiles) {
+      const raw = fs.readFileSync(path.join(webuiDir, file), "utf8");
+      // HTML コメントを除去（コメントアウトされた旧スニペットを誤検出しないため）
+      const noHtmlComments = raw.replace(/<!--[\s\S]*?-->/g, "");
+      // PHP 行コメントを除去
+      const cleaned = noHtmlComments.replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+
+      // <script ...> タグのうち src= も application/ld+json も持たないもの
+      const scriptTags = cleaned.match(/<script\b[^>]*>/gi) || [];
+      for (const tag of scriptTags) {
+        if (!/\bsrc\s*=/i.test(tag) && !/application\/ld\+json/i.test(tag)) {
+          inlineScriptHits.push(`${file}: ${tag}`);
+        }
+      }
+
+      // インラインイベントハンドラ
+      const handlerMatches = cleaned.match(/\bon(?:click|load|error|change|submit|input|keydown|keyup|focus|blur|mouseover|mouseout)\s*=/gi) || [];
+      for (const m of handlerMatches) {
+        inlineHandlerHits.push(`${file}: ${m}`);
+      }
+    }
+
+    ok("webui/*.php にインライン <script> が 0 件", inlineScriptHits.length === 0, inlineScriptHits.join(" | "));
+    ok("webui/*.php にインラインイベントハンドラ（onclick/onload等）が 0 件", inlineHandlerHits.length === 0, inlineHandlerHits.join(" | "));
+    ok("webui/js/deferred-styles.js が存在する", fs.existsSync(path.join(webuiDir, "js", "deferred-styles.js")));
+  },
+};

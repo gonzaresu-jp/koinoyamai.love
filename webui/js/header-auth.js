@@ -184,3 +184,17 @@
         });
         location.reload();
     }
+
+
+    (function bindHeaderAuthButtons() {
+        function wire() {
+            document.querySelectorAll('[data-auth-action="login"]').forEach((btn) => {
+                btn.addEventListener('click', headerLoginWithGoogle);
+            });
+            document.querySelectorAll('[data-auth-action="logout"]').forEach((btn) => {
+                btn.addEventListener('click', headerLogout);
+            });
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+        else wire();
+    })();
