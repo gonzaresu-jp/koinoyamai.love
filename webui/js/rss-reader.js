@@ -91,3 +91,13 @@ async function loadRSS(){
 }
 
 loadRSS();
+
+
+(function bindRssLoadButton() {
+  function wire() {
+    const btn = document.getElementById('load-rss');
+    if (btn) btn.addEventListener('click', loadRSS);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+})();

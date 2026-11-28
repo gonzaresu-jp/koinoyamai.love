@@ -18,15 +18,19 @@ module.exports = {
     console.log("\n[21] webui/*.php のインライン JS / ハンドラ禁止（CSP 準備）");
 
     const webuiDir = path.join(projectDir, "webui");
-    const phpFiles = fs.readdirSync(webuiDir)
-      .filter((f) => f.endsWith(".php") && f !== "updatelogs.php")
-      .sort();
+    const targetFiles = [
+      ...fs.readdirSync(webuiDir)
+        .filter((f) => (f.endsWith(".php") || f.endsWith(".html")) && f !== "updatelogs.php")
+        .sort()
+        .map((f) => ({ label: "webui/" + f, fullPath: path.join(webuiDir, f) })),
+      { label: "admin/login.html", fullPath: path.join(projectDir, "admin", "login.html") },
+    ].filter((x) => fs.existsSync(x.fullPath));
 
     const inlineScriptHits = [];
     const inlineHandlerHits = [];
 
-    for (const file of phpFiles) {
-      const raw = fs.readFileSync(path.join(webuiDir, file), "utf8");
+    for (const { label: file, fullPath } of targetFiles) {
+      const raw = fs.readFileSync(fullPath, "utf8");
       // HTML コメントを除去（コメントアウトされた旧スニペットを誤検出しないため）
       const noHtmlComments = raw.replace(/<!--[\s\S]*?-->/g, "");
       // PHP 行コメントを除去
