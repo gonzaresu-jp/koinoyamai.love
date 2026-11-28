@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# scripts/ops/deploy-trigger.sh - webhook から呼ばれ、対象コミットが本番に載るまで
+# auto-deploy.sh を繰り返し起動するラッパー。
+#
+# なぜ必要か:
+#   push webhook はマージ直後に届くが、その時点では CI がまだ実行中で、auto-deploy.sh は
+#   「CI 実行中のため次の回へ」で即終了する（状態も残らない）。cron の次回（最大 5 分後）を
+#   待たずに反映させるため、ここで状態ファイルを見ながら再試行する。
+#
+# 終了条件:
+#   - lastDeployedCommit が対象 sha になった（または対象 sha を含む後続コミットになった）
+#   - failedCommit / blockedCommit が対象 sha になった（失敗・保留は auto-deploy 側の判断。
+#     blocked は cron が 5 分ごとに再試行するので、ここでは追わない）
+#   - 試行上限（既定 20 回 × 30 秒 = 最大 10 分）
+#
+# auto-deploy.sh 自体は flock で多重起動を防ぐため、cron と競合しても二重に走らない。
+#
+# テスト用 env（scripts/ci/test-deploy-trigger.sh）:
+#   DEPLOY_TRIGGER_SCRIPT      … 起動するスクリプト（既定: 同じディレクトリの auto-deploy.sh）
+#   DEPLOY_TRIGGER_STATE_FILE  … 状態ファイル（既定: /var/lib/mai-push/auto-deploy-state.json）
+#   DEPLOY_TRIGGER_PROD_DIR    … 本番ツリー（後続コミット判定用。既定: /var/www/html/koinoyamai.love）
+#   DEPLOY_TRIGGER_INTERVAL    … 再試行間隔 秒（既定: 30）
+#   DEPLOY_TRIGGER_MAX_TRIES   … 試行上限（既定: 20）
+set -uo pipefail
+
+SHA="${1:-}"
+if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "[deploy-trigger] invalid sha: ${SHA:-<empty>}" >&2
+    exit 2
+fi
+
+SCRIPT="${DEPLOY_TRIGGER_SCRIPT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/auto-deploy.sh}"
+STATE_FILE="${DEPLOY_TRIGGER_STATE_FILE:-/var/lib/mai-push/auto-deploy-state.json}"
+PROD_DIR="${DEPLOY_TRIGGER_PROD_DIR:-/var/www/html/koinoyamai.love}"
+INTERVAL="${DEPLOY_TRIGGER_INTERVAL:-30}"
+MAX_TRIES="${DEPLOY_TRIGGER_MAX_TRIES:-20}"
+
+log() { echo "[$(date '+%F %T')] [deploy-trigger] $*"; }
+
+state_get() {
+    [ -f "$STATE_FILE" ] || { echo ""; return; }
+    python3 -c "import sys,json; print(json.load(open('$STATE_FILE')).get('$1',''))" 2>/dev/null | tr -d '\r'
+}
+
+log "start: target $SHA (script=$SCRIPT)"
+for i in $(seq 1 "$MAX_TRIES"); do
+    bash "$SCRIPT" >/dev/null 2>&1 || true
+
+    deployed="$(state_get lastDeployedCommit)"
+    if [ "$deployed" = "$SHA" ]; then
+        log "deployed: $SHA"
+        exit 0
+    fi
+    # 対象より新しいコミットが先に載った場合も達成とみなす（対象が含まれているかで判定）
+    if [ -n "$deployed" ] && [ -d "$PROD_DIR/.git" ] \
+        && git -C "$PROD_DIR" merge-base --is-ancestor "$SHA" "$deployed" 2>/dev/null; then
+        log "deployed (superseded by $deployed): $SHA"
+        exit 0
+    fi
+    if [ "$(state_get failedCommit)" = "$SHA" ]; then
+        log "terminal: $SHA marked as failedCommit by auto-deploy"
+        exit 1
+    fi
+    if [ "$(state_get blockedCommit)" = "$SHA" ]; then
+        log "terminal: $SHA marked as blockedCommit by auto-deploy (cron keeps retrying)"
+        exit 1
+    fi
+    [ "$i" -lt "$MAX_TRIES" ] && sleep "$INTERVAL"
+done
+
+log "timeout: $SHA not deployed after $MAX_TRIES tries (cron keeps retrying)"
+exit 1

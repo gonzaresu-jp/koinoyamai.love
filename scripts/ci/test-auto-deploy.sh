@@ -239,6 +239,35 @@ check "同時コミットを消さない" "$(t g -C "$W/prod" log -1 --format=%s
 check "同時コミットが HEAD に残る" "$(t test "$(g -C "$W/prod" log -1 --format=%s HEAD)" = "cron-data")"
 no_bad_json "ロールバック系"
 
+# 13. 本番が「幻影 dirty」（index だけ staged・実ファイルは HEAD と一致）→ reset で復旧して配置する
+setup
+echo phantom > "$W/prod/app.txt"; g -C "$W/prod" add app.txt; echo A > "$W/prod/app.txt"
+CI_STATE=success run
+check "幻影 dirty（本番）は復旧して本番は B" "$(t test "$(prod_head)" = "$B")"
+check "幻影 dirty（本番）復旧後は success" "$(t test "$(state status)" = "success")"
+
+# 14. 幻影 dirty + 古い index.lock の残骸 → ロックを除去して復旧する
+setup
+echo phantom > "$W/prod/app.txt"; g -C "$W/prod" add app.txt; echo A > "$W/prod/app.txt"
+touch -d "20 minutes ago" "$W/prod/.git/index.lock"
+CI_STATE=success run
+check "古い index.lock があっても復旧して本番は B" "$(t test "$(prod_head)" = "$B")"
+check "index.lock の残骸は除去される" "$(t test ! -e "$W/prod/.git/index.lock")"
+
+# 15. 実ファイルも変わっている（本物の dirty）→ 復旧しない・消さない
+setup
+echo phantom > "$W/prod/app.txt"; g -C "$W/prod" add app.txt; echo real-edit >> "$W/prod/app.txt"
+CI_STATE=success run
+check "本物の dirty は復旧せず本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+check "本物の dirty は prod-dirty を記録" "$(t test "$(state status)" = "prod-dirty")"
+check "本物の dirty の内容を消さない" "$(t grep -q real-edit "$W/prod/app.txt")"
+
+# 16. staging が幻影 dirty → 復旧して配置する
+setup
+echo phantom > "$W/stg/app.txt"; g -C "$W/stg" add app.txt; echo A > "$W/stg/app.txt"
+CI_STATE=success run
+check "幻影 dirty（staging）は復旧して本番は B" "$(t test "$(prod_head)" = "$B")"
+
 if [ "$fail" -ne 0 ]; then
   echo "[test-auto-deploy] 失敗（出力の末尾）:" >&2; tail -20 "$W/out" >&2
   exit 1

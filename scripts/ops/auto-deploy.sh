@@ -245,6 +245,32 @@ ci_status() {
 # 作業ツリーに未コミットの追跡変更があるか（未追跡ファイルは対象外）
 tree_dirty() { [ -n "$(git -C "$1" status --porcelain --untracked-files=no 2>/dev/null)" ]; }
 
+# 「幻影 dirty」の自動復旧（2026-11-29 実測）:
+#   配置後や git 操作の中断で、実ファイルはすべて HEAD と一致しているのに index だけが
+#   別コミットの内容で staged され、`git status` が MM/D を出すことがある。この状態は
+#   tree_dirty が真になるため配置が止まり続けるが、実ファイルに変更は無いので
+#   `git reset`（mixed）で index を HEAD に同期すれば安全に戻せる。
+#   戻せるのは「実ファイルがすべて HEAD と一致」する場合だけ。1 つでも違えば本物の
+#   未コミット変更なので何もしない（呼び出し側が従来どおり止める）。
+#   reset が index.lock で失敗する場合は、git プロセスが存在せず 10 分以上残っている
+#   ロック（中断した git 操作の残骸）だけを取り除いて 1 回だけ再試行する。
+recover_phantom_index() { # dir
+    local dir="$1" lock="$1/.git/index.lock"
+    git -C "$dir" diff --quiet HEAD -- . 2>/dev/null || return 1
+    if ! git -C "$dir" reset -q 2>/dev/null; then
+        if [ -f "$lock" ] \
+            && [ -z "$(find "$lock" -mmin -10 2>/dev/null)" ] \
+            && ! pgrep -x git >/dev/null 2>&1; then
+            log "index.lock の残骸を取り除きます: $lock"
+            rm -f "$lock" 2>/dev/null || return 1
+            git -C "$dir" reset -q 2>/dev/null || return 1
+        else
+            return 1
+        fi
+    fi
+    ! tree_dirty "$dir"
+}
+
 # --- main ---
 cd "$PROD_DIR" || { log "ERROR: PROD_DIR not found"; exit 1; }
 
@@ -288,8 +314,12 @@ echo "$NEW_COMMITS" | sed 's/^/  /'
 log "Step 1: staging にデプロイ"
 cd "$STG_DIR" || block_commit "staging-missing" "Auto-Deploy: staging ツリーなし" "STG_DIR=$STG_DIR が見つかりません"
 if tree_dirty "$STG_DIR"; then
-    log "staging ツリーに未コミットの変更があるため止める"
-    block_commit "staging-dirty" "Auto-Deploy: staging ツリーに未コミットの変更" "$STG_DIR に未コミットの変更があるため配置しません（消さないため）。コミット: $REMOTE_HEAD"
+    if recover_phantom_index "$STG_DIR"; then
+        log "staging: index だけの幻影 dirty を reset で復旧して続行"
+    else
+        log "staging ツリーに未コミットの変更があるため止める"
+        block_commit "staging-dirty" "Auto-Deploy: staging ツリーに未コミットの変更" "$STG_DIR に未コミットの変更があるため配置しません（消さないため）。コミット: $REMOTE_HEAD"
+    fi
 fi
 git fetch origin main --quiet 2>&1
 STG_PREV="$(git rev-parse --abbrev-ref HEAD 2>/dev/null) @ $(git rev-parse --short HEAD 2>/dev/null)"
@@ -319,8 +349,12 @@ fi
 log "Step 3: 本番にデプロイ"
 cd "$PROD_DIR" || { log "ERROR: PROD_DIR not found"; exit 1; }
 if tree_dirty "$PROD_DIR"; then
-    log "本番ツリーに未コミットの変更があるため止める"
-    block_commit "prod-dirty" "Auto-Deploy: 本番ツリーに未コミットの変更" "$PROD_DIR に未コミットの変更があるため配置しません（消さないため）。コミット: $REMOTE_HEAD"
+    if recover_phantom_index "$PROD_DIR"; then
+        log "本番: index だけの幻影 dirty を reset で復旧して続行"
+    else
+        log "本番ツリーに未コミットの変更があるため止める"
+        block_commit "prod-dirty" "Auto-Deploy: 本番ツリーに未コミットの変更" "$PROD_DIR に未コミットの変更があるため配置しません（消さないため）。コミット: $REMOTE_HEAD"
+    fi
 fi
 LOCAL_ONLY="$(git rev-list --count origin/main..HEAD 2>/dev/null || echo unknown)"
 if [ "$LOCAL_ONLY" != "0" ]; then

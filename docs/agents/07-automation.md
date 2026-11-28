@@ -121,6 +121,18 @@ bash scripts/ops/auto-deploy.sh     # main の新コミット → CI 確認 → 
 - 判定テスト: `scripts/ci/test-auto-deploy.sh`（使い捨てのリポジトリと pm2 / gh / curl の代役で 16 の場面・53 項目を
   再現。CI で実行）。
 - cron: `*/5 * * * *`。
+- **webhook 即時起動（2026-11-29 追加）**: GitHub の push webhook → 本番 API の
+  `POST /api/hooks/github-deploy`（`routes/deploy-hook.js`。`DEPLOY_HOOK_SECRET` で
+  HMAC-SHA256 検証。未設定の環境では 404）が `scripts/ops/deploy-trigger.sh <sha>` を
+  detached 起動する。trigger は「対象コミットが本番に載るまで（失敗・保留の確定を含む）
+  auto-deploy.sh を最大 20 回 × 30 秒再試行」し、CI 実行中の空振りを吸収する。
+  cron はバックストップとして残る（webhook が届かなくても最大 5 分遅れで反映される）。
+  判定テスト: `scripts/ci/test-deploy-trigger.sh`。
+- **幻影 dirty の自動復旧（2026-11-29 追加）**: 実ファイルがすべて HEAD と一致するのに
+  index だけが staged されて dirty に見える状態（配置後や git 操作の中断で発生）は、
+  staging / 本番の dirty 判定の前に `git reset`（mixed）で index を同期して自動復旧する。
+  実ファイルが 1 つでも違えば従来どおり止める。reset が index.lock で失敗する場合は、
+  git プロセスが無く 10 分以上残ったロックだけを除去して 1 回再試行する。
 
 ### 7.3.5 バックアップ復元検証・DB メンテナンス（2026-10-25 追加）
 ```bash

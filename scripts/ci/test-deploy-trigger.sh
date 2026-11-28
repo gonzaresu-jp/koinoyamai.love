@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# scripts/ops/deploy-trigger.sh の判定テスト
+#   代役の auto-deploy（状態ファイルを書き換えるだけ）と使い捨ての状態ファイルで、
+#   「載ったら終わる / 失敗・保留が確定したら追わない / 上限で打ち切る」を確かめる。
+#   本物の auto-deploy・本番には一切触れない。
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+TRIGGER="$ROOT/scripts/ops/deploy-trigger.sh"
+W="$(mktemp -d "${TMPDIR:-/tmp}/deploy-trigger-test.XXXXXX")"
+trap 'rm -rf "$W"' EXIT
+
+SHA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+STATE="$W/state.json"
+CALLS="$W/calls"
+: > "$CALLS"
+printf '{"lastDeployedCommit":"","failedCommit":"","blockedCommit":"","status":""}' > "$STATE"
+
+# 代役 auto-deploy: 呼ばれた回数を数え、FAKE_MODE に応じて状態を書き換える
+cat > "$W/fake-deploy.sh" <<'EOF'
+#!/usr/bin/env bash
+n=$(cat "$FAKE_CALLS" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$FAKE_CALLS"
+case "$FAKE_MODE" in
+  deploy-on-3)
+    [ "$n" -ge 3 ] && printf '{"lastDeployedCommit":"%s","failedCommit":"","blockedCommit":"","status":"success"}' "$FAKE_SHA" > "$FAKE_STATE"
+    ;;
+  blocked)
+    printf '{"lastDeployedCommit":"","failedCommit":"","blockedCommit":"%s","status":"prod-dirty"}' "$FAKE_SHA" > "$FAKE_STATE"
+    ;;
+  failed)
+    printf '{"lastDeployedCommit":"","failedCommit":"%s","blockedCommit":"","status":"ci-failed"}' "$FAKE_SHA" > "$FAKE_STATE"
+    ;;
+  never)
+    :
+    ;;
+esac
+exit 0
+EOF
+chmod +x "$W/fake-deploy.sh"
+export FAKE_CALLS="$CALLS" FAKE_STATE="$STATE" FAKE_SHA="$SHA"
+
+fail=0; n=0
+check() { # 説明 期待する終了コード 実際の終了コード
+    n=$((n + 1))
+    if [ "$2" != "$3" ]; then echo "  NG: $1 (expected rc=$2, got rc=$3)"; fail=1; fi
+}
+check_calls() { # 説明 期待回数
+    n=$((n + 1))
+    got="$(cat "$CALLS")"
+    if [ "$got" != "$2" ]; then echo "  NG: $1 (expected $2 calls, got $got)"; fail=1; fi
+}
+run_trigger() {
+    DEPLOY_TRIGGER_SCRIPT="$W/fake-deploy.sh" DEPLOY_TRIGGER_STATE_FILE="$STATE" \
+    DEPLOY_TRIGGER_PROD_DIR="$W/no-such-dir" DEPLOY_TRIGGER_INTERVAL=0 \
+    DEPLOY_TRIGGER_MAX_TRIES="${MAX_TRIES:-20}" \
+        bash "$TRIGGER" "$SHA" >/dev/null 2>&1
+    echo $?
+}
+reset_case() {
+    mode="$1"; tries="${2:-20}"
+    : > "$CALLS"
+    printf '{"lastDeployedCommit":"","failedCommit":"","blockedCommit":"","status":""}' > "$STATE"
+    FAKE_MODE="$mode" MAX_TRIES="$tries" run_trigger
+}
+
+# 1. 3 回目で載る → 終了コード 0、呼び出しは 3 回で止まる
+rc="$(reset_case deploy-on-3)"
+check "3 回目で配置されたら成功で終わる" 0 "$rc"
+check_calls "配置されたらそれ以上呼ばない" 3
+
+# 2. blocked が確定 → 終了コード 1、その時点で追わない
+rc="$(reset_case blocked)"
+check "blocked が確定したら失敗で終わる" 1 "$rc"
+check_calls "blocked では 1 回で追わない" 1
+
+# 3. failed が確定 → 終了コード 1、その時点で追わない
+rc="$(reset_case failed)"
+check "failed が確定したら失敗で終わる" 1 "$rc"
+check_calls "failed では 1 回で追わない" 1
+
+# 4. 永遠に載らない → 上限（3 回）で打ち切り、終了コード 1
+rc="$(reset_case never 3)"
+check "載らなければ上限で打ち切る" 1 "$rc"
+check_calls "上限の回数だけ呼ぶ" 3
+
+# 5. 不正な sha → 終了コード 2、代役は呼ばない
+printf 0 > "$CALLS"
+DEPLOY_TRIGGER_SCRIPT="$W/fake-deploy.sh" DEPLOY_TRIGGER_STATE_FILE="$STATE" \
+DEPLOY_TRIGGER_INTERVAL=0 bash "$TRIGGER" "not-a-sha" >/dev/null 2>&1
+check "不正な sha は終了コード 2" 2 "$?"
+check_calls "不正な sha では呼ばない" 0
+
+if [ "$fail" -ne 0 ]; then
+    echo "[test-deploy-trigger] 失敗" >&2
+    exit 1
+fi
+echo "[test-deploy-trigger] OK（${n} 件）"

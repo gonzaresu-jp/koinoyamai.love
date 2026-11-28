@@ -1,0 +1,79 @@
+// routes/deploy-hook.js - GitHub webhook で自動デプロイを即時起動する受け口
+//
+// POST /api/hooks/github-deploy
+//   GitHub の push webhook を受け、署名検証を通ったら scripts/ops/deploy-trigger.sh を
+//   detached で起動して即座に 202 を返す。実際の配置（CI ゲート・staging 先行・smoke・
+//   ロールバック）は従来どおり auto-deploy.sh が担い、deploy-trigger.sh は「対象コミットが
+//   本番に載るまで auto-deploy.sh を繰り返し呼ぶ」だけをする。cron（5 分）の自動デプロイは
+//   バックストップとして残る（webhook が届かなくても遅れて必ず反映される）。
+//
+// セキュリティ:
+//   - DEPLOY_HOOK_SECRET が .env に無い環境（staging 等）では常に 404（存在を明かさない）
+//   - X-Hub-Signature-256 を生ボディ（req.rawBody）で HMAC-SHA256 検証し、timingSafeEqual で比較
+//   - push イベント・main ブランチ・対象リポジトリ・40 桁 hex の after 以外は起動しない
+//   - 署名が違う場合は理由を返さず 404（検証方法を漏らさない）
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const { spawn } = require("child_process");
+
+const REPO_ROOT = path.join(__dirname, "..");
+const EXPECTED_REPO = process.env.DEPLOY_HOOK_REPO || "gonzaresu-jp/koinoyamai.love";
+
+function signatureValid(secret, rawBody, header) {
+  if (typeof header !== "string" || !header.startsWith("sha256=")) return false;
+  const provided = header.slice("sha256=".length);
+  const expected = crypto.createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
+  if (provided.length !== expected.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+  } catch {
+    return false;
+  }
+}
+
+function register(app) {
+  app.post("/api/hooks/github-deploy", (req, res) => {
+    const secret = process.env.DEPLOY_HOOK_SECRET;
+    if (!secret) return res.status(404).json({ error: "not found" });
+
+    const raw = typeof req.rawBody === "string" ? req.rawBody : "";
+    if (!signatureValid(secret, raw, req.get("x-hub-signature-256"))) {
+      return res.status(404).json({ error: "not found" });
+    }
+
+    const event = req.get("x-github-event") || "";
+    if (event === "ping") return res.json({ ok: true, ping: true });
+    if (event !== "push") return res.status(202).json({ accepted: false, reason: "event ignored" });
+
+    const body = req.body || {};
+    if (body.ref !== "refs/heads/main") return res.status(202).json({ accepted: false, reason: "branch ignored" });
+    if (!body.repository || body.repository.full_name !== EXPECTED_REPO) {
+      return res.status(202).json({ accepted: false, reason: "repository ignored" });
+    }
+    const sha = typeof body.after === "string" ? body.after : "";
+    if (!/^[0-9a-f]{40}$/.test(sha) || /^0+$/.test(sha)) {
+      return res.status(202).json({ accepted: false, reason: "no head commit" });
+    }
+
+    // デプロイでこの API プロセス自体も再起動されるため、応答を返してから切り離して起動する。
+    // ログは logs/deploy-trigger.log（auto-deploy.sh 自身のログは logs/auto-deploy.log）。
+    try {
+      fs.mkdirSync(path.join(REPO_ROOT, "logs"), { recursive: true });
+      const logFd = fs.openSync(path.join(REPO_ROOT, "logs", "deploy-trigger.log"), "a");
+      const child = spawn("bash", [path.join(REPO_ROOT, "scripts", "ops", "deploy-trigger.sh"), sha], {
+        cwd: REPO_ROOT,
+        detached: true,
+        stdio: ["ignore", logFd, logFd],
+      });
+      child.unref();
+      fs.closeSync(logFd);
+    } catch (e) {
+      console.error("[deploy-hook] failed to spawn deploy-trigger:", e && e.message);
+      return res.status(500).json({ error: "spawn failed" });
+    }
+    return res.status(202).json({ accepted: true, sha });
+  });
+}
+
+module.exports = { register };
