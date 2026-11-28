@@ -1765,8 +1765,10 @@ body.menu-open .mai-scroll-top {
 
 /* Media thumbnail styling */
 .log-media-thumb {
+  width: fit-content;
   max-width: 280px;
   max-height: 170px;
+  align-self: flex-start;
   background: none;
   border-radius: 8px;
   cursor: pointer;
@@ -1774,8 +1776,9 @@ body.menu-open .mai-scroll-top {
   overflow: hidden;
 }
 .log-media-thumb .media-thumb-content {
-  width: 100%;
-  height: 100%;
+  width: fit-content;
+  max-width: 100%;
+  height: auto;
   display: flex;
   align-items: flex-start;
   justify-content: flex-start;
