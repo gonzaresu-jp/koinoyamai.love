@@ -128,6 +128,10 @@
     - `style-src-attr 'unsafe-inline'` … `style=""` 属性だけ当面許可（セレクタを持てず低リスク）。
       JS の `el.style.x = …` / `style.cssText` は CSSOM 操作で CSP の対象外。
     - `style-src`（`'unsafe-inline'` 付き）は `-elem` / `-attr` 未対応ブラウザ用のフォールバック。
+    - **スニペットは 2 種類**: koinoyamai.love の webui / admin は `mai-security-headers.conf`（上記の厳しい CSP）、
+      それ以外のアプリ（app.honna-yuzuki.com の squiish / 3d-analyzer、plik、media、`/upload/`）は
+      `ext-security-headers.conf`（従来の CSP）。外部ビルド成果物が `<style>` を持つため（実測）。
+      **新しい location を足すときは、配信するものに合わせてどちらかを include する**。
     - **future work**: `style=""` 属性（HTML 約 70・JS テンプレート約 180 箇所。admin 系が大半）を
       クラスへ置き換え、`style-src-attr` と `style-src` の `'unsafe-inline'` を外す。
     - CSP を変更するときは **headless Chrome で 11 ページの実測**を必ず行う

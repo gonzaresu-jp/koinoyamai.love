@@ -61,11 +61,14 @@ module.exports = {
     ok("webui/*.php にインラインイベントハンドラ（onclick/onload等）が 0 件", inlineHandlerHits.length === 0, inlineHandlerHits.join(" | "));
     ok("webui/*.php・admin/login.html に <style> 要素が 0 件", inlineStyleElHits.length === 0, inlineStyleElHits.join(" | "));
 
-    const jsDir = path.join(webuiDir, "js");
-    const jsStyleHits = fs.readdirSync(jsDir)
-      .filter((f) => f.endsWith(".js"))
-      .filter((f) => /createElement\(\s*['"`]style['"`]\s*\)|<style\b/i.test(fs.readFileSync(path.join(jsDir, f), "utf8")));
-    ok("webui/js/*.js が <style> 要素を動的生成しない", jsStyleHits.length === 0, jsStyleHits.join(" | "));
+    // webui/js（ソース）・webui 直下（/chat.js 等）・webui/dist（ビルド成果物）を対象にする
+    const jsStyleHits = ["js", ".", "dist"]
+      .map((d) => path.join(webuiDir, d))
+      .filter((d) => fs.existsSync(d))
+      .flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith(".js")).map((f) => path.join(d, f)))
+      .filter((f) => /createElement\(\s*['"`]style['"`]\s*\)|<style\b/i.test(fs.readFileSync(f, "utf8")))
+      .map((f) => path.relative(projectDir, f));
+    ok("webui の JS（js/・直下・dist/）が <style> 要素を動的生成しない", jsStyleHits.length === 0, jsStyleHits.join(" | "));
     ok("webui/js/deferred-styles.js が存在する", fs.existsSync(path.join(webuiDir, "js", "deferred-styles.js")));
 
     const cspTmpl = fs.readFileSync(
@@ -80,12 +83,13 @@ module.exports = {
     // style-src-elem（<style> 要素・外部 CSS）は 'unsafe-inline' なし。style="" 属性は style-src-attr で当面許可
     const styleSrcElem = (cspLine.match(/style-src-elem\s+([^;]+)/i) || [])[1] || "";
     ok("CSP style-src-elem が存在し 'unsafe-inline' を含まない", Boolean(styleSrcElem) && !styleSrcElem.includes("'unsafe-inline'"), styleSrcElem);
-    const vhostTmpl = ["nginx.conf.tmpl", "mai-test.conf.tmpl"]
-      .map((f) => fs.readFileSync(path.join(projectDir, "scripts", "nginx", "templates", f), "utf8"))
-      .join("\n");
-    const vhostCspLines = vhostTmpl.split(/\r?\n/).filter((l) => /^\s*add_header\s+Content-Security-Policy\b/.test(l));
-    const badVhostCsp = vhostCspLines.filter((l) => !/style-src-elem\s+'self'\s*;/.test(l));
-    ok("vhost 直書きの CSP も style-src-elem 'self' を持つ", vhostCspLines.length > 0 && badVhostCsp.length === 0, badVhostCsp.join(" | "));
+
+    // koinoyamai.love 以外のアプリ（<style> を持つ外部ビルド成果物）は ext-security-headers.conf を使い、
+    // deploy.sh がそれを配置すること（配置漏れは nginx -t 失敗＝全停止につながる）
+    const extSnippet = path.join(projectDir, "scripts", "nginx", "templates", "snippets", "ext-security-headers.conf.tmpl");
+    const deploySh = fs.readFileSync(path.join(projectDir, "scripts", "nginx", "deploy.sh"), "utf8");
+    ok("ext-security-headers.conf.tmpl が存在し deploy.sh の配置対象に含まれる",
+      fs.existsSync(extSnippet) && /^\s*"snippets\/ext-security-headers\.conf"\s*$/m.test(deploySh));
 
     const wavePhp = fs.readFileSync(path.join(webuiDir, "wave.php"), "utf8");
     const pixiIdx = wavePhp.indexOf("pixi.min.js");
