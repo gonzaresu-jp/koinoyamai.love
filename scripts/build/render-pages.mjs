@@ -23,6 +23,8 @@
 //   本文・extraHead・extraHeadEnd・image 中の {{v:/path/from/webui}} は内容ハッシュに置換される。
 //   meta の項目: title / description / canonicalPath（必須）/ image / imageAlt / robotsNoindex /
 //     extraHead / extraHeadEnd / bodyAttrs / doctype / rawHead（head.php を使わないページは <head> の中身を直書き）
+//     faq（[{ q, a }]。本文の {{faq}} に一覧、<head> に FAQPage の JSON-LD）/
+//     bare（doctype・<html>・<head> を出さない。wiki の現行構造の再現用）
 //
 // 使い方:
 //   node scripts/build/render-pages.mjs          生成
@@ -258,9 +260,45 @@ export function renderPage(file) {
   let out = expandVersions(body);
   if (out.includes("{{header}}")) out = out.replace("{{header}}", () => renderPhpPartial("header.php").trimEnd());
   if (out.includes("{{footer}}")) out = out.replace("{{footer}}", () => renderPhpPartial("footer.php").trimEnd());
+  // FAQ（meta.faq: [{ q, a }]）… 本文の {{faq}} に <details> 一覧、<head> 末尾に FAQPage の JSON-LD を出す
+  // （質問と回答の単一ソース。検索のリッチリザルトと表示がずれない）
+  let faqHead = "";
+  if (meta.faq) {
+    if (!Array.isArray(meta.faq) || !meta.faq.every((x) => x && typeof x.q === "string" && typeof x.a === "string")) {
+      throw new Error(`${file}: faq は [{ "q": "…", "a": "…" }] の配列であること`);
+    }
+    if (!out.includes("{{faq}}")) throw new Error(`${file}: faq があるのに本文に {{faq}} がありません`);
+    out = out.replace("{{faq}}", () =>
+      meta.faq
+        .map((x) => `<details>\n    <summary>${h(x.q)}</summary>\n    <div class="faq-a">${h(x.a)}</div>\n</details>`)
+        .join("\n")
+    );
+    faqHead = `<script type="application/ld+json">${jsonLd({
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: meta.faq.map((x) => ({
+        "@type": "Question",
+        name: x.q,
+        acceptedAnswer: { "@type": "Answer", text: x.a },
+      })),
+    })}</script>\n`;
+  }
   if (/\{\{[^}]*\}\}/.test(out)) throw new Error(`${file}: 未対応の差し込み {{…}} が残っています`);
   if (/<\?/.test(out)) throw new Error(`${file}: PHP 構文が残っています`);
-  const head = meta.rawHead != null ? expandVersions(meta.rawHead) + "\n" : renderHead(meta);
+  const head = (meta.rawHead != null ? expandVersions(meta.rawHead) + "\n" : renderHead(meta)) + faqHead;
+  if (meta.bare) {
+    // doctype / <html> / <head> を出さない（wiki.php の現行構造をそのまま再現。ブラウザは互換モードで描画する）。
+    // doctype を付けると描画モードが変わり見た目が変わりうるため、付けるときは目視確認のうえ別途行う。
+    return `<!-- このファイルは scripts/build/render-pages.mjs が webui/pages/${file} から生成する。直接編集しないこと -->
+${head}
+<body${meta.bodyAttrs ? " " + meta.bodyAttrs : ""}>
+${out}
+
+</body>
+
+</html>
+`;
+  }
   return `${meta.doctype ?? "<!doctype html>"}
 <!-- このファイルは scripts/build/render-pages.mjs が webui/pages/${file} から生成する。直接編集しないこと -->
 <html lang="ja">
