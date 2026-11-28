@@ -27,9 +27,10 @@
   3. 本物がコピー扱いで実行され、終了時の trap が本物を消した。
   cron から起動する場合は変数が無いので起きず、webhook 経路で初めて表に出た。サーバー側の再現実験は変数の受け継ぎを含んでいなかったため、当初は「SMB 経由の外部操作」と推定された。
 - **再発防止**:
-  - auto-deploy.sh: コピーかどうかを**実行中のパス（`/tmp/auto-deploy.XXXXXX`）で判定**し、trap も一致するときだけ消す。冒頭で `AUTO_DEPLOY_SELF_COPY` を unset し、pm2 `--update-env` で広げない。
-  - deploy-trigger.sh: 起動時に `AUTO_DEPLOY_*` の環境変数を外す。`routes/deploy-hook.js`: 子プロセスへ `AUTO_DEPLOY_*` を渡さない。
-  - `scripts/ci/test-auto-deploy.sh` に「`AUTO_DEPLOY_SELF_COPY=1` を受け継いで起動しても本物が残る」「pm2 に変数を渡さない」を追加（修正前のスクリプトで FAIL することを確認）。
+  - auto-deploy.sh: コピーかどうかを**実行中のパス（`/tmp/auto-deploy.XXXXXX`）で判定**し、trap も一致するときだけ消す。冒頭で `AUTO_DEPLOY_SELF_COPY` を unset し、これ以上 pm2 に足さない。
+  - **webhook 経路の環境は許可リスト**にする: `routes/deploy-hook.js` は `PATH / HOME / USER / LOGNAME / SHELL / LANG` だけを渡し、`deploy-trigger.sh` も `env -i` で同じ最小限だけを渡して auto-deploy.sh を起動する（cron と同じ条件）。独立レビューで、API の環境（`PORT=8080` / `NODE_ENV=production` / 本番 .env の値）が `pm2 restart <app> --update-env` で staging API・ワーカーへ移る問題（まだ表面化していなかった）も見つかったため。
+  - 注意: `pm2 restart --update-env` は環境変数を**足す・上書きするだけで消さない**（pm2 の実装）。シェルから変数を外して restart しても、既に API に入っている値は残る。消すには上書き（`AUTO_DEPLOY_SELF_COPY=0`）か `pm2 delete` → `start` で作り直す。
+  - テスト: `test-auto-deploy.sh` に「`AUTO_DEPLOY_SELF_COPY=1` を受け継いで起動しても本物が残る」「pm2 に変数を渡さない」、`test-deploy-trigger.sh` に「起動元の PORT / NODE_ENV / 秘密値 / AUTO_DEPLOY_SELF_COPY が auto-deploy に漏れない」「deploy-hook の childEnv が許可リスト」を追加（いずれも修正前のコードで FAIL することを確認）。
 
 ## 2026-11-29 staging ワーカー（mai-push-worker-test）が本番 API(8080) へ Fanbox 通知 2 件を誤送信した
 

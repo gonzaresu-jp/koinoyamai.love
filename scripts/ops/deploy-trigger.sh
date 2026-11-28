@@ -23,10 +23,6 @@
 #   DEPLOY_TRIGGER_MAX_TRIES   … 試行上限（既定: 20）
 set -uo pipefail
 
-# 起動元（API プロセス）から自動デプロイ用の環境変数を受け継がない
-# （2026-11-29 の auto-deploy.sh 消失事故。AUTO_DEPLOY_SELF_COPY=1 が残っていた）
-for v in $(compgen -e | grep '^AUTO_DEPLOY_' || true); do unset "$v"; done
-
 SHA="${1:-}"
 if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
     echo "[deploy-trigger] invalid sha: ${SHA:-<empty>}" >&2
@@ -46,9 +42,25 @@ state_get() {
     python3 -c "import sys,json; print(json.load(open('$STATE_FILE')).get('$1',''))" 2>/dev/null | tr -d '\r'
 }
 
+# auto-deploy.sh は cron と同じ「ほぼ空の環境」で起動する（許可リスト方式）。
+#   起動元は webhook を受けた API プロセスで、その環境には PORT=8080 / NODE_ENV=production や本番 .env の値、
+#   pm2 --update-env 経由で残った AUTO_DEPLOY_SELF_COPY=1 が入っている。受け継ぐと
+#   (1) auto-deploy.sh が本物を一時コピーと誤認して消す（2026-11-29 実事故）
+#   (2) auto-deploy.sh の `pm2 restart <app> --update-env` で staging API・ワーカーへ PORT などが移る
+#   ため、必要最小限だけを渡す。DEPLOY_TRIGGER_PASS_ENV（空白区切りの変数名）はテスト用の追加の受け渡し。
+run_deploy() {
+    local args=(PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}" HOME="${HOME:-}" USER="${USER:-}" \
+        LOGNAME="${LOGNAME:-}" LANG="${LANG:-C.UTF-8}")
+    local v
+    for v in ${DEPLOY_TRIGGER_PASS_ENV:-}; do
+        [ -n "${!v+x}" ] && args+=("$v=${!v}")
+    done
+    env -i "${args[@]}" bash "$SCRIPT"
+}
+
 log "start: target $SHA (script=$SCRIPT)"
 for i in $(seq 1 "$MAX_TRIES"); do
-    bash "$SCRIPT" >/dev/null 2>&1 || true
+    run_deploy >/dev/null 2>&1 || true
 
     deployed="$(state_get lastDeployedCommit)"
     if [ "$deployed" = "$SHA" ]; then

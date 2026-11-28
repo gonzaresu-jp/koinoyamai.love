@@ -29,7 +29,7 @@ set -uo pipefail
 # （routes/deploy-hook.js → deploy-trigger.sh）から起動された本物がコピー扱いになって、終了時の trap で
 # **本物の auto-deploy.sh を消した**（2026-11-29 07:43 実事故。docs/agents/INCIDENTS.md）。
 # 消すのも /tmp/auto-deploy.XXXXXX（mktemp の形）に一致するときだけにする。
-unset AUTO_DEPLOY_SELF_COPY  # 旧方式の名残。pm2 --update-env で子プロセスへ広げない
+unset AUTO_DEPLOY_SELF_COPY  # 旧方式の名残。これ以上 pm2 --update-env で足さない（既に入った値は消えない点に注意）
 case "$0" in
     /tmp/auto-deploy.??????) ;;
     *)
