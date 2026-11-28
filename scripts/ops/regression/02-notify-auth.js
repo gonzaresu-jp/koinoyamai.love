@@ -60,5 +60,10 @@ module.exports = {
       fanboxSrc.includes("NOTIFY_API_URL") && fanboxSrc.includes("DISABLE_NOTIFICATIONS"));
     ok("twitter.js が NOTIFY_API_URL と DISABLE_NOTIFICATIONS を参照する",
       twitterSrc.includes("NOTIFY_API_URL") && twitterSrc.includes("DISABLE_NOTIFICATIONS"));
+    const ytSrc = fs.readFileSync(path.join(scrapersDir, "youtube.js"), "utf8");
+    const biliSrc = fs.readFileSync(path.join(scrapersDir, "bilibili-dynamic.js"), "utf8");
+    ok("youtube.js / bilibili-dynamic.js が NOTIFY_API_URL と DISABLE_NOTIFICATIONS を参照する",
+      ytSrc.includes("NOTIFY_API_URL") && ytSrc.includes("DISABLE_NOTIFICATIONS") &&
+      biliSrc.includes("NOTIFY_API_URL") && biliSrc.includes("DISABLE_NOTIFICATIONS"));
   },
 };

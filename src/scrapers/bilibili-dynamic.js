@@ -309,7 +309,7 @@ if (notifyConfig.hmacSecret) {
   }
 
   try {
-    await axios.post(notifyConfig.apiUrl, payload, {
+    await axios.post(notifyConfig.apiUrl, bodyString, {
       headers,
       timeout: 10000
     });

@@ -27,7 +27,7 @@
   3. staging と本番の `.env` で `NOTIFY_API_TOKEN` が同一値だったため認証を通過した（§3 違反）。
 - **再発防止**:
   - `mai-push-worker-test` を停止・削除し、staging `.env` の通知トークン／HMAC 鍵を本番と分離する。
-  - `src/scrapers/fanbox.js`・`twitter.js`・`bilibili-dynamic.js`・`youtube.js` で `NOTIFY_API_URL`（`API_ORIGIN`）と `DISABLE_NOTIFICATIONS` を参照し、テスト環境から本番 8080 へ送れないように修正。
+  - `src/scrapers/fanbox.js`・`twitter.js`（スケジュール/分析系の `API_ORIGIN` 含む）・`bilibili-dynamic.js`・`youtube.js` で `NOTIFY_API_URL` と `DISABLE_NOTIFICATIONS` を参照し、テスト環境から本番 8080 へ送れないように修正。
   - 回帰テスト `[2]`（`02-notify-auth.js`）に「`src/scrapers/` 内にフォールバック以外の 8080 固定 URL を書かないこと」の検査を追加。
 
 ## 2026-11-27 自動デプロイが、前提の安全ガードを入れないまま有効になっていた

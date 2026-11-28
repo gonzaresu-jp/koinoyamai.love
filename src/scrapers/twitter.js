@@ -208,7 +208,8 @@ async function sendNotify(username, tweet, settingKey, sendText) {
     }
   };
 
-  const agent = (new URL(NOTIFY_ENDPOINT).protocol === 'https:') ? _httpsAgent : _httpAgent;
+  const isHttps = (() => { try { return new URL(NOTIFY_ENDPOINT).protocol === 'https:'; } catch { return false; } })();
+  const agent = isHttps ? _httpsAgent : _httpAgent;
   const bodyString = JSON.stringify(payload);
   const sig = signNotifyPayload(process.env.NOTIFY_HMAC_SECRET || null, bodyString);
 
@@ -661,9 +662,8 @@ async function check(username, isRetry = false) {
                 const analysisBody = { tweet_id: t.id, platform: settingKey, analysis };
                 const analysisPayload = JSON.stringify(analysisBody);
                 const analysisSig = signNotifyPayload(process.env.NOTIFY_HMAC_SECRET || null, analysisPayload);
-                // 分析APIは同一ホストの API プロセス宛。NOTIFY_API_URL の origin から組み立て
-                // （localhost:8080 固定だと staging が本番へ誤送するため）。
-                const analysisBase = (() => { try { return new URL(process.env.NOTIFY_API_URL || 'http://localhost:8080/api/notify').origin; } catch { return 'http://localhost:8080'; } })();
+                // 分析APIは同一ホストの API プロセス宛（先頭で NOTIFY_API_URL から解決した API_ORIGIN を再利用）
+                const analysisBase = API_ORIGIN;
                 await fetch(analysisBase + '/api/internal/twitter/analysis', {
                   method: 'POST',
                   headers: {
