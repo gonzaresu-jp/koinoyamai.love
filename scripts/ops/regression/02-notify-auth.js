@@ -65,5 +65,14 @@ module.exports = {
     ok("youtube.js / bilibili-dynamic.js が NOTIFY_API_URL と DISABLE_NOTIFICATIONS を参照する",
       ytSrc.includes("NOTIFY_API_URL") && ytSrc.includes("DISABLE_NOTIFICATIONS") &&
       biliSrc.includes("NOTIFY_API_URL") && biliSrc.includes("DISABLE_NOTIFICATIONS"));
+    const mainSrc = fs.readFileSync(path.join(projectDir, "main.js"), "utf8");
+    ok("main.js が旧 X-Signature を使わず DISABLE_NOTIFICATIONS を参照する",
+      !mainSrc.includes("X-Signature") && mainSrc.includes("DISABLE_NOTIFICATIONS"));
+    const twitchSrc = fs.readFileSync(path.join(scrapersDir, "twitch.js"), "utf8");
+    ok("twitch.js が signNotifyPayload と DISABLE_NOTIFICATIONS を参照する",
+      twitchSrc.includes("signNotifyPayload") && twitchSrc.includes("DISABLE_NOTIFICATIONS"));
+    const twicasSrc = fs.readFileSync(path.join(scrapersDir, "twitcasting.js"), "utf8");
+    ok("twitcasting.js の SCHEDULE_ENDPOINT が 8080 固定リテラルを含まない",
+      !twicasSrc.includes("localhost:8080/api/internal/events/create"));
   },
 };

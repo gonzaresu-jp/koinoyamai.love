@@ -1,6 +1,7 @@
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
+const { signNotifyPayload } = require('../core/notify-sign');
 
 const TWITCH_API = 'https://api.twitch.tv/helix';
 const TWITCH_AUTH = 'https://id.twitch.tv/oauth2/token';
@@ -106,10 +107,12 @@ async function startTwitchPolling(config) {
           saveState({ lastStreamId });
 
           if (notifyConfig?.apiUrl) {
-            await axios.post(
-              notifyConfig.apiUrl,
-              {
+            if (process.env.DISABLE_NOTIFICATIONS === '1' || process.env.DISABLE_NOTIFICATIONS === 'true') {
+              console.log(`[Twitch] notify suppressed (DISABLE_NOTIFICATIONS): ${stream.id}`);
+            } else {
+              const payload = {
                 type: 'twitch',
+                settingKey: 'twitch',
                 data: {
                   title: `${broadcasterLogin} が配信を開始しました`,
                   body: stream.title || '',
@@ -119,12 +122,22 @@ async function startTwitchPolling(config) {
                     ? stream.thumbnail_url.replace('{width}', '640').replace('{height}', '360')
                     : null,
                 },
-              },
-              {
-                headers: { 'X-Notify-Token': notifyConfig.token },
-                timeout: 5000,
-              }
-            ).catch(() => {});
+              };
+              const bodyString = JSON.stringify(payload);
+              const sig = signNotifyPayload(notifyConfig.hmacSecret || null, bodyString);
+              await axios.post(
+                notifyConfig.apiUrl,
+                bodyString,
+                {
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-Notify-Token': notifyConfig.token || '',
+                    ...(sig ? { 'X-Notify-Hmac': sig.hmac, 'X-Notify-Timestamp': sig.timestamp } : {}),
+                  },
+                  timeout: 5000,
+                }
+              ).catch((e) => console.error('[Twitch] notify failed:', e?.message || e));
+            }
           }
 
           if (scheduleConfig?.apiUrl && scheduleConfig?.token) {

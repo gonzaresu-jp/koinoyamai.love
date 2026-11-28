@@ -19,10 +19,13 @@ const CLIENT_SECRET = process.env.TWITCASTING_CLIENT_SECRET;
 const DISABLE_NOTIFICATIONS = process.env.DISABLE_NOTIFICATIONS === '1' || process.env.DISABLE_NOTIFICATIONS === 'true';
 if (DISABLE_NOTIFICATIONS) console.log('TwitCasting: notifications disabled via DISABLE_NOTIFICATIONS');
 
-const SCHEDULE_ENDPOINT = process.env.SCHEDULE_ENDPOINT || 'http://localhost:8080/api/internal/events/create';
+const NOTIFY_ENDPOINT = process.env.NOTIFY_API_URL || 'http://localhost:8080/api/notify';
+const NOTIFY_API_ORIGIN = (() => {
+  try { return new URL(NOTIFY_ENDPOINT).origin; } catch { return 'http://localhost:8080'; }
+})();
+const SCHEDULE_ENDPOINT = process.env.SCHEDULE_ENDPOINT || `${NOTIFY_API_ORIGIN}/api/internal/events/create`;
 const INTERNAL_TOKEN = process.env.INTERNAL_API_TOKEN || null;
 const NOTIFY_TOKEN = process.env.NOTIFY_API_TOKEN || null;
-const NOTIFY_ENDPOINT = process.env.NOTIFY_API_URL || 'http://localhost:8080/api/notify';
 const CHECK_INTERVAL_MS = 5000;
 const MAX_AGE_HOURS = 24;
 

@@ -235,11 +235,18 @@ async function main() {
   twitterMediaSaver.initMediaDb(db);
 
   // 通知設定を一元化して注入
+  const DISABLE_NOTIFICATIONS =
+    process.env.DISABLE_NOTIFICATIONS === "1" ||
+    process.env.DISABLE_NOTIFICATIONS === "true";
   const notifyConfig = {
     token: LOCAL_API_TOKEN,
     hmacSecret: process.env.NOTIFY_HMAC_SECRET || null,
     apiUrl: process.env.NOTIFY_API_URL || `http://localhost:${PORT}/api/notify`,
     notifyFn: async (payload) => {
+      if (DISABLE_NOTIFICATIONS) {
+        console.log("[main] notifyFn suppressed (DISABLE_NOTIFICATIONS)");
+        return;
+      }
       try {
         const bodyString = JSON.stringify(payload || {});
         const headers = {
@@ -256,8 +263,8 @@ async function main() {
         }
 
         await axios.post(
-          process.env.NOTIFY_API_URL || `http://localhost:${PORT}/api/notify`,
-          payload,
+          notifyConfig.apiUrl,
+          bodyString,
           {
             headers,
             timeout: 8000,
@@ -270,6 +277,10 @@ async function main() {
   };
 
   const sendNotifyApi = async (payload) => {
+    if (DISABLE_NOTIFICATIONS) {
+      console.log("[main] sendNotifyApi suppressed (DISABLE_NOTIFICATIONS)");
+      return true;
+    }
     try {
       const bodyString = JSON.stringify(payload || {});
       const headers = {
@@ -278,12 +289,14 @@ async function main() {
       };
 
       if (notifyConfig.hmacSecret) {
-        const hmac = crypto.createHmac("sha256", notifyConfig.hmacSecret);
-        hmac.update(bodyString);
-        headers["X-Signature"] = `sha256=${hmac.digest("hex")}`;
+        const sig = signNotifyPayload(notifyConfig.hmacSecret, bodyString);
+        if (sig) {
+          headers["X-Notify-Hmac"] = sig.hmac;
+          headers["X-Notify-Timestamp"] = sig.timestamp;
+        }
       }
 
-      await axios.post(notifyConfig.apiUrl, payload, {
+      await axios.post(notifyConfig.apiUrl, bodyString, {
         headers,
         timeout: 8000,
       });
@@ -328,8 +341,11 @@ async function main() {
   };
 
   // --- Twitch 設定 ---
+  const NOTIFY_API_ORIGIN = (() => {
+    try { return new URL(notifyConfig.apiUrl).origin; } catch { return `http://localhost:${PORT}`; }
+  })();
   const scheduleConfig = {
-    apiUrl: process.env.SCHEDULE_ENDPOINT || 'http://localhost:8080/api/internal/events/create',
+    apiUrl: process.env.SCHEDULE_ENDPOINT || `${NOTIFY_API_ORIGIN}/api/internal/events/create`,
     token: process.env.INTERNAL_API_TOKEN || null,
   };
 
