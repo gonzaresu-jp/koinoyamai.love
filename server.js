@@ -251,6 +251,7 @@ require("./routes/admin-honeypot").register(app);
   require("./routes/admin-twitter-stats").register(app, db);
 require("./routes/scraper-status").register(app, db);
 require("./routes/system").register(app);
+require("./routes/deploy-hook").register(app);
 require("./routes/ai-usage").register(app, db);
 require("./routes/history").register(app, db);
 require("./routes/notify").register(app, db);
