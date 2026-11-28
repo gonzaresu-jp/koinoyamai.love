@@ -58,7 +58,7 @@ ask|理由|ERE 正規表現
 | Cursor | `.cursor/hooks.json` | beforeShellExecution | トップレベルの `command` | そのまま ask を返す | `failClosed: true` を設定（フック異常時も止める）。信頼済みワークスペースでのみ動く |
 | Gemini CLI | `.gemini/settings.json` | BeforeTool（matcher: run_shell_command） | `tool_input.command` | **deny に倒す**（decision は allow / deny のみ） | 標準出力は JSON のみ（余計な文字を出すと解析に失敗する） |
 | opencode | `.opencode/plugins/agent-guard.js`（プラグイン） | tool.execute.before（bash ツール） | `output.args.command` | **deny に倒す**（プラグインが止める手段は throw のみで、確認を求める口が無い） | フックではなくプラグイン方式（V1 プラグイン API）。核は子プロセスで呼ぶ。`permission.ask` フックは不安定な既知の問題があるため使わない |
-| Antigravity CLI | `.agents/hooks.json` | PreToolUse（matcher: run_command） | `toolCall.args.CommandLine` | **force_ask に変換**（後述） | 標準出力は JSON のみ。App / IDE でも同じ hooks.json 形式を使う |
+| Antigravity CLI / App | `.agents/hooks.json` | PreToolUse（matcher: run_command） | `toolCall.args.CommandLine` | **force_ask に変換**（後述） | 標準出力は JSON のみ。App / IDE でも同じ hooks.json 形式を使う。アダプタは Node 製（`antigravity.js`）で、Windows の App が PowerShell で hook を実行しても動く形にしてある（.sh の直接実行は Windows で落ち、その日本語エラーが CP932 のまま流れると App が Working のまま固まる。2026-11-29 実測）。核の実行は POSIX では bash、Windows では Git Bash を使う |
 
 各ツールの hook 仕様は公式ドキュメントで確認した（2026-11-27 時点）：
 
@@ -90,10 +90,11 @@ Antigravity CLI は decision に ask と force_ask の両方を持つ。素の a
 - opencode：プラグインファイル（`.opencode/plugins/agent-guard.js`）が入っていれば起動時に
   自動で読み込まれる。プラグインは worktree のルートを基準に核のパスを解決する
   （サブディレクトリから起動してもプラグインは読み込まれるため、作業ディレクトリ基準では核を見失う）。
-- Antigravity CLI：ワークスペース直下の `.agents/hooks.json` が読み込まれる
-  （`/hooks` で読み込み状況を確認できる）。
+- Antigravity CLI / App：ワークスペース直下の `.agents/hooks.json` が読み込まれる
+  （`/hooks` で読み込み状況を確認できる）。実行には node が要る（Windows では加えて Git Bash）。
 - どのツールでも、アダプタと核は bash スクリプトなので実行権限が要る（git に実行ビット付きで記録する。新しく足すときは `git update-index --chmod=+x` で付ける）。
-  特に Cursor / Gemini CLI / Antigravity CLI はアダプタのパスを直接実行するので、実行ビットが無いと動かない。
+  特に Cursor / Gemini CLI はアダプタのパスを直接実行するので、実行ビットが無いと動かない。
+  Antigravity のアダプタは Node 製のため実行ビットは不要（Windows でも同じ command で動く）。
 
 ## 限界と下層の砦
 

@@ -262,7 +262,7 @@ expect_antigravity() { # 期待値(decision の値) コマンド
   local want="$1" cmd="$2" out got
   n=$((n + 1))
   out="$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":%s,"Cwd":"/tmp"}},"stepIdx":0}' "$(json_str "$cmd")" \
-    | bash "$ADAPTERS/antigravity.sh" 2>/dev/null)"
+    | node "$ADAPTERS/antigravity.js" 2>/dev/null)"
   got="$(printf '%s' "$out" | grep -o '"decision":"[a-z_]*"' | head -n1 | cut -d'"' -f4)"
   [ "$got" != "$want" ] && ng "antigravity: 期待 $want / 実際 $got : $cmd"
 }
@@ -277,11 +277,11 @@ expect_antigravity allow     'npm test'
 expect_antigravity deny      "$(printf 'git push \\\norigin main')"
 # コマンド実行以外のツールは対象外（素通し）
 n=$((n + 1))
-out="$(printf '{"toolCall":{"name":"view_file","args":{"AbsolutePath":"/tmp/.env"}}}' | bash "$ADAPTERS/antigravity.sh" 2>/dev/null)"
+out="$(printf '{"toolCall":{"name":"view_file","args":{"AbsolutePath":"/tmp/.env"}}}' | node "$ADAPTERS/antigravity.js" 2>/dev/null)"
 printf '%s' "$out" | grep -q '"decision":"allow"' || ng "antigravity: コマンド実行以外のツールを止めてしまった"
 # 異常系: 壊れた入力では deny を返す
 n=$((n + 1))
-out="$(printf 'not json' | bash "$ADAPTERS/antigravity.sh" 2>/dev/null)"
+out="$(printf 'not json' | node "$ADAPTERS/antigravity.js" 2>/dev/null)"
 printf '%s' "$out" | grep -q '"decision":"deny"' || ng "antigravity: 壊れた入力で deny にならない"
 
 # ---------- opencode アダプタ（プラグイン。判定テストは node で実行） ----------
@@ -300,7 +300,7 @@ else
 fi
 
 # ---------- 設定ファイルが指すアダプタの実在 ----------
-for pair in ".claude/settings.json claude-code.sh" ".codex/hooks.json codex.sh" ".cursor/hooks.json cursor.sh" ".gemini/settings.json gemini.sh" ".agents/hooks.json antigravity.sh"; do
+for pair in ".claude/settings.json claude-code.sh" ".codex/hooks.json codex.sh" ".cursor/hooks.json cursor.sh" ".gemini/settings.json gemini.sh" ".agents/hooks.json antigravity.js"; do
   set -- $pair
   n=$((n + 1))
   if grep -q "scripts/guard/adapters/$2" "$1" && [ -f "scripts/guard/adapters/$2" ]; then :; else
