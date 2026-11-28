@@ -106,6 +106,29 @@ for (const name of KEY_PACKAGES) {
   }
 }
 
+const nmDir = path.join(ROOT, "node_modules");
+if (fs.existsSync(nmDir)) {
+  for (const ent of fs.readdirSync(nmDir, { withFileTypes: true })) {
+    if (ent.name.startsWith(".")) continue;
+    if (!ent.isDirectory() && !ent.isSymbolicLink()) continue;
+    if (ent.name.startsWith("@")) {
+      for (const sub of fs.readdirSync(path.join(nmDir, ent.name), { withFileTypes: true })) {
+        if (sub.name.startsWith(".")) continue;
+        if (!sub.isDirectory() && !sub.isSymbolicLink()) continue;
+        const key = "node_modules/" + ent.name + "/" + sub.name;
+        if (!packages[key]) {
+          findings.push(`${ent.name}/${sub.name}: lock=(削除済み) installed=(余剰パッケージ)`);
+        }
+      }
+    } else {
+      const key = "node_modules/" + ent.name;
+      if (!packages[key]) {
+        findings.push(`${ent.name}: lock=(削除済み) installed=(余剰パッケージ)`);
+      }
+    }
+  }
+}
+
 if (!findings.length) {
   // 呼び出し側は「出力が空 = 乖離なし」で判定する（従来の契約を維持）
   process.exit(0);

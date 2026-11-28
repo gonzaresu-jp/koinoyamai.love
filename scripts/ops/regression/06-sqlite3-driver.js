@@ -64,17 +64,15 @@ module.exports = {
     ok("sqlite-compat コールバック内例外で二重コールバックしない", cbCalls === 1 && caughtSentinel, `calls=${cbCalls} caught=${caughtSentinel}`);
     // Phase 2b 回帰固定: 現役コードに sqlite3 モジュールの直呼び出しが一切残っていないこと
     const ALLOWED_DIRECT_SQLITE3 = new Set();
-    const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "Windows", "mai_notification"]);
-    const directRe = new RegExp("require\\s*\\(\\s*['\"]sqlite" + "3['\"]\\s*\\)");
+    const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "Windows", "mai_notification", "tmp", "logs"]);
+    const directRe = new RegExp("(?:require\\s*\\(\\s*|from\\s+)['\"]sqlite" + "3['\"]");
     const directCallers = [];
     (function walk(dir) {
       for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
         if (ent.isDirectory()) {
           if (SKIP_DIRS.has(ent.name)) continue;
-          const relDir = path.relative(projectDir, path.join(dir, ent.name)).replace(/\\/g, "/");
-          if (relDir === "scripts/archive") continue;
           walk(path.join(dir, ent.name));
-        } else if (ent.isFile() && ent.name.endsWith(".js")) {
+        } else if (ent.isFile() && /\.(?:js|cjs|mjs)$/.test(ent.name)) {
           const full = path.join(dir, ent.name);
           const rel = path.relative(projectDir, full).replace(/\\/g, "/");
           if (ALLOWED_DIRECT_SQLITE3.has(rel)) continue;

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Whisper vs YT の「意味不明」判定 — 両方を確認しやすい比較表示
-const sqlite3 = require("sqlite3");
+const sqlite3 = require("../../services/sqlite-compat");
 const path = require("path");
-const DB = path.join(__dirname, "..", "data.db");
+const DB = path.join(__dirname, "..", "..", "data.db");
 const BASE = process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766";
 
 const db = new sqlite3.Database(DB, (e) => { if (e) { console.error(e.message); process.exit(1); } });

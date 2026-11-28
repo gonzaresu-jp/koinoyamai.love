@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // whisper セグメントの「おかしな字幕」検査
-const sqlite3 = require("sqlite3");
+const sqlite3 = require("../../services/sqlite-compat");
 const path = require("path");
-const DB = path.join(__dirname, "..", "data.db");
+const DB = path.join(__dirname, "..", "..", "data.db");
 
 const db = new sqlite3.Database(DB, (e) => { if (e) { console.error("open fail", e.message); process.exit(1); } });
 
