@@ -8,7 +8,7 @@
   ※ 2026-09 の HMAC 必須化直後は全送信モジュールが未追随で、実は next-new-content で401する状態だった（修正済み）。
 - `/api/internal/twitter/analysis` もトークン + HMAC 必須（`src/scrapers/twitter.js` 送信側は同期済み）。
 - `main.js` のワーカー内 `/api/notify` は **fail-closed（トークン未設定時 503）**。
-- **sqlite3 は 6.0.1 に昇格済み**（npm audit critical 解消）。`npm audit fix --force` 禁止は解除されたが、
+- **sqlite3 npm パッケージは 2026-11-29 に撤去済み**（Node v24 標準 `node:sqlite` へ移行。§5）。`npm audit fix --force` は §5 のとおり禁止。
   依存を触る際は必ず staging で「実体 node_modules の npm install → 回帰テスト → smoke」を通すこと。
 - **staging の node_modules は実体**（本番への symlink を廃止）。staging で依存変更した場合、
   `package-lock.json` の反映分を本番ツリーでコミットすること。
