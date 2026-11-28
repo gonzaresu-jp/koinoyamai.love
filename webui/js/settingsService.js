@@ -74,12 +74,20 @@ export async function savePlatformSettings() {
 
   const platformSettings = getPlatformSettings();
   console.log('プラットフォーム設定保存:', platformSettings);
+  // 通知未購読のブラウザでも通知履歴のカスタムリンク等を反映できるよう、先にローカル保存する
+  try { localStorage.setItem('platformSettings', JSON.stringify(platformSettings)); } catch(e){}
 
   try {
-    if (!('serviceWorker' in navigator)) throw new Error('ServiceWorker 未対応');
+    if (!('serviceWorker' in navigator)) {
+      console.log('ServiceWorker 未対応のためローカル保存のみ完了');
+      return true;
+    }
     const sw = await navigator.serviceWorker.ready;
     const sub = await sw.pushManager.getSubscription();
-    if (!sub) throw new Error('購読情報が見つかりません。通知を有効にしてください。');
+    if (!sub) {
+      console.log('Push 未購読のためローカル保存のみ完了');
+      return true;
+    }
 
     const serializedSub = (typeof sub.toJSON === 'function') ? sub.toJSON() : JSON.parse(JSON.stringify(sub));
 

@@ -95,8 +95,11 @@ function transformUrl(url, platform) {
   const mapping = {
     'twitcasting': 'twitcasting',
     'youtube': 'youtube',
+    'youtube-community': 'youtube',
     'twitch': 'twitch',
     'twitter': 'twitter',
+    'twitter-main': 'twitter',
+    'twitter-sub': 'twitter',
     'fanbox': 'other',
     'pixiv': 'other',
     'gipt': 'other',
@@ -112,7 +115,11 @@ function transformUrl(url, platform) {
     return url;
   }
 
-  return template.replace(/\{url\}/g, url);
+  const out = template.trim().replace(/\{url\}/g, url);
+  if (/^(?:javascript|data|vbscript):/i.test(out)) {
+    return url;
+  }
+  return out;
 }
 
 // =========================

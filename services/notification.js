@@ -310,11 +310,11 @@ async function handleAdminNotify(body, adminUser = "scheduler") {
         const ANDROID_CONCURRENCY = Math.max(1, parseInt(process.env.ANDROID_NOTIFY_CONCURRENCY, 10) || 20);
         async function sendForAndroidRow(row) {
           if (!row?.fcm_token) return { sent: false };
-          if (settingKey) {
-            const settings = parseAndMergePlatformSettings(row.settings_json);
-            if (settings[settingKey] === false) return { sent: false, reason: "disabled" };
-          }
-          const result = await sendFcmNotification(fcm, row.fcm_token, data, type, settingKey);
+          const settings = parseAndMergePlatformSettings(row.settings_json);
+          if (settingKey && settings[settingKey] === false) return { sent: false, reason: "disabled" };
+          const transformedData = { ...data };
+          if (data.url) transformedData.url = transformUrl(data.url, settingKey || type, settings);
+          const result = await sendFcmNotification(fcm, row.fcm_token, transformedData, type, settingKey);
           if (!result.sent && result.error && isInvalidFcmError(result.error)) {
             db.run("DELETE FROM android_devices WHERE fcm_token = ?", [row.fcm_token]);
           }
@@ -333,11 +333,15 @@ async function handleAdminNotify(body, adminUser = "scheduler") {
 
 function transformUrl(url, platform, settings) {
   if (!url || !settings?.customLinks) return url;
-  const mapping = { twitcasting: "twitcasting", youtube: "youtube", youtubeCommunity: "youtube", twitch: "twitch", twitterMain: "twitter", twitterSub: "twitter", fanbox: "other", pixiv: "other", gipt: "other", bilibili: "other", milestone: "other", schedule: "other" };
+  const mapping = { twitcasting: "twitcasting", youtube: "youtube", youtubeCommunity: "youtube", "youtube-community": "youtube", twitch: "twitch", twitter: "twitter", twitterMain: "twitter", twitterSub: "twitter", "twitter-main": "twitter", "twitter-sub": "twitter", fanbox: "other", pixiv: "other", gipt: "other", bilibili: "other", milestone: "other", schedule: "other" };
   const linkKey = mapping[platform] || "other";
   const template = settings.customLinks[linkKey];
   if (!template?.trim()?.includes("{url}")) return url;
-  try { return template.replace(/\{url\}/g, url); } catch { return url; }
+  try {
+    const out = template.trim().replace(/\{url\}/g, url);
+    if (/^(?:javascript|data|vbscript):/i.test(out)) return url;
+    return out;
+  } catch { return url; }
 }
 
 function parseAndMergePlatformSettings(settingsJson) {

@@ -151,8 +151,11 @@ function register(app, db) {
             const ANDROID_CONCURRENCY = Math.max(1, parseInt(process.env.ANDROID_NOTIFY_CONCURRENCY, 10) || 20);
             async function sendForAndroidRow(row) {
               if (!row?.fcm_token) return { sent: false, reason: "no_token" };
-              if (settingKey) { const s = parseAndMergePlatformSettings(row.settings_json); if (s[settingKey] === false) return { sent: false, reason: "disabled" }; }
-              const result = await sendFcmNotification(fcm, row.fcm_token, data, type, settingKey);
+              const settings = parseAndMergePlatformSettings(row.settings_json);
+              if (settingKey && settings[settingKey] === false) return { sent: false, reason: "disabled" };
+              const transformedData = { ...data };
+              if (data.url) transformedData.url = transformUrl(data.url, settingKey || type, settings);
+              const result = await sendFcmNotification(fcm, row.fcm_token, transformedData, type, settingKey);
               if (!result.sent && result.error && isInvalidFcmError(result.error)) db.run("DELETE FROM android_devices WHERE fcm_token = ?", [row.fcm_token]);
               return { sent: result.sent };
             }
