@@ -893,11 +893,15 @@
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (data) {
           if (!data || !Array.isArray(data.videos)) return null;
-          // スナップショット同梱の has_minutes を badgeCache へ先入れしておく
+          // スナップショット同梱のバッジ判定（要約・字幕・チャプター）を badgeCache へ先入れしておく
           data.videos.forEach(function (v) {
-            if (v && v.video_id && typeof v.has_minutes === 'boolean') {
-              badgeMark(v.video_id, 'has_minutes', v.has_minutes);
+            if (!v || !v.video_id) return;
+            if (typeof v.has_minutes === 'boolean') badgeMark(v.video_id, 'has_minutes', v.has_minutes);
+            if (typeof v.has_transcript === 'boolean') {
+              badgeMark(v.video_id, 'has_transcript', v.has_transcript);
+              badgeMark(v.video_id, 'transcript_source', v.transcript_source || null);
             }
+            if (typeof v.has_chapters === 'boolean') badgeMark(v.video_id, 'has_chapters', v.has_chapters);
           });
           return data;
         })

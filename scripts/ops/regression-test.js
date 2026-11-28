@@ -239,10 +239,12 @@ async function main() {
     // 一時DB名から導出されたランタイムJSON（history / notification-stats / archive-snapshot）も削除する。
     // 残すと毎回 webui/*-regression-test-<ts>.json が溜まる。
     const histBase = path.basename(DB_NAME, path.extname(DB_NAME));
-    for (const prefix of ["history", "notification-stats", "archive-snapshot"]) {
-      try {
-        fs.unlinkSync(path.join(projectDir, "webui", `${prefix}-${histBase}.json`));
-      } catch (_) {}
+    for (const prefix of ["history", "notification-stats", "archive-snapshot", "events-snapshot"]) {
+      for (const ext of [".json", ".json.gz"]) {
+        try {
+          fs.unlinkSync(path.join(projectDir, "webui", `${prefix}-${histBase}${ext}`));
+        } catch (_) {}
+      }
     }
     if (failed > 0) {
       console.error("\n--- server log (tail) ---");

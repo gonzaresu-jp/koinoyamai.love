@@ -97,6 +97,7 @@ function register(app, db) {
         [normalizedTitle, scheduled_at, normalizedText ?? null, normalizedUrl ?? null, normalizedThumbUrl ?? null, platform || 'twitter', external_id ?? null, confirmedValue, normalizedPeriod]
       );
 
+      try { require('../services/events-snapshot').scheduleEventsSnapshotUpdate(); } catch (_) {}
       res.status(201).json({ success: true, id: result.lastID, platform: platform || 'twitter' });
     } catch (e) {
       const msg = String(e?.message || '');
@@ -199,6 +200,7 @@ function register(app, db) {
       );
 
       if (result.changes === 0) return res.status(404).json({ error: 'Event not found' });
+      try { require('../services/events-snapshot').scheduleEventsSnapshotUpdate(); } catch (_) {}
       res.json({ success: true, updated: true });
     } catch (e) {
       const msg = String(e?.message || '');

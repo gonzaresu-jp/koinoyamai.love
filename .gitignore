@@ -81,6 +81,9 @@ webui/notification-stats.json
 webui/notification-stats-*.json
 webui/archive-snapshot.json
 webui/archive-snapshot-*.json
+webui/events-snapshot.json
+webui/events-snapshot-*.json
+webui/*.json.gz
 webui/*.json.tmp.*
 
 # ---------- ランタイム状態ファイル（ルート直下のみ） ----------

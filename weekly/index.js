@@ -46,6 +46,7 @@ async function updateSchedule() {
         await upsertEvent(ev);
     }
 
+    try { require('../services/events-snapshot').scheduleEventsSnapshotUpdate(); } catch (_) {}
     console.log('[Schedule Update] Done');
 }
 

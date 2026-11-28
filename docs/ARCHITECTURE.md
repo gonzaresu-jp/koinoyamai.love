@@ -185,9 +185,10 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `notification.js` | VAPID/web push/FCM/管理者通知/ハッシュ判定 |
 | `sse.js` | SSE 配信（`sendSseEvent`） |
 | `history.js` | `history.json` 更新（アトミック書き出し） |
-| `atomic-write.js` | JSON ファイルのアトミック書き出し（一時ファイル→rename）と安全な同期読み込み |
+| `atomic-write.js` | JSON ファイルと事前圧縮 `.json.gz` のアトミック書き出し（一時ファイル→rename）と安全な同期読み込み |
 | `notification-stats.js` | 通知統計スナップショット（`webui/notification-stats.json`）生成・キャッシュ・日替わり更新 |
-| `archive-snapshot.js` | アーカイブ一覧・統計・流行語スナップショット（`webui/archive-snapshot.json`）同期・絞込/ソート |
+| `archive-snapshot.js` | アーカイブ一覧・統計・流行語・バッジ有無スナップショット（`webui/archive-snapshot.json`）同期・絞込/ソート |
+| `events-snapshot.js` | 週間・月間スケジュールスナップショット（`webui/events-snapshot.json`）生成・キャッシュ・日替わり更新 |
 | `scheduler.js` | 定期タスク（`startPeriodicTasks`） |
 | `milestone.js`（`src/core/`・再利用） | 記念日スケジューラ |
 | `minutes-sync.js` | 要約(`video_minutes`)→ベクトルDB 同期 |
