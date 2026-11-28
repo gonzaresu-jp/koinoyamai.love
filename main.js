@@ -12,7 +12,7 @@ const cron = require("node-cron");
 const axios = require("axios");
 const crypto = require("crypto");
 const { signNotifyPayload } = require("./src/core/notify-sign");
-const sqlite3 = require("sqlite3").verbose();
+const sqlite3 = require("./services/sqlite-compat").verbose();
 
 const youtube = require("./src/scrapers/youtube");
 const youtubeCommunity = require("./src/scrapers/ytcommunity");

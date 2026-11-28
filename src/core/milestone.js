@@ -1,7 +1,7 @@
 // milestone-scheduler.js
 // 記念日通知を自動送信するスケジューラー
 
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('../../services/sqlite-compat').verbose();
 const webpush = require('web-push');
 const { publicHttpUrl } = require('../../lib/validate');
 const { pushGuard } = require('../../lib/push-endpoint-guard');

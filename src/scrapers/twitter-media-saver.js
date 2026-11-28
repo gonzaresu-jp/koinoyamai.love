@@ -6,7 +6,7 @@ const path = require('path');
 const https = require('https');
 const http = require('http');
 const { execFile } = require('child_process');
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('../../services/sqlite-compat').verbose();
 const sharp = require('sharp');
 
 // 知覚ハッシュ(dHash)で画像の類似度を判定し、重複保存を防ぐ

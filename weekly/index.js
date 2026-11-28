@@ -2,7 +2,7 @@
 const twitch = require('./twitch');
 const twitcasting = require('./twitcasting');
 const youtube = require('./youtube');
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('../services/sqlite-compat').verbose();
 const path = require('path');
 // DB は環境ごとに分ける（main.js / server.js と同じ規則）。
 // 従来は data.db 固定で、staging では API が読む data-test.db と別の DB に
