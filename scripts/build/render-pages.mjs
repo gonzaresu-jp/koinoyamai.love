@@ -16,12 +16,13 @@
 //
 // ページ元ファイルの書式（webui/pages/<name>.html）:
 //   <!--page
-//   { "title": "…", "description": "…", "canonicalPath": "/info/", "extraHead": "<link …>" }
+//   { "title": "…", "description": "…", "canonicalPath": "/info/", "extraHead": "<link …>",
+//     "bodyAttrs": "id=\"app-body\"" }
 //   -->
-//   <main>…</main>                    ← header-slot と footer-slot の間に入る本文
-//   <!--scripts-->
-//   <script …></script>               ← </body> 直前に入るスクリプト
-//   本文・extraHead・スクリプト中の {{v:/path/from/webui}} は内容ハッシュに置換される。
+//   …<body> の中身…（{{header}} / {{footer}} の位置に header.php / footer.php が入る）
+//   本文・extraHead・extraHeadEnd・image 中の {{v:/path/from/webui}} は内容ハッシュに置換される。
+//   meta の項目: title / description / canonicalPath（必須）/ image / imageAlt / robotsNoindex /
+//     extraHead / extraHeadEnd / bodyAttrs / doctype / rawHead（head.php を使わないページは <head> の中身を直書き）
 //
 // 使い方:
 //   node scripts/build/render-pages.mjs          生成
@@ -108,7 +109,7 @@ export function renderHead(page) {
   const currentUrl = SITE + canonicalPath;
   const title = page.title ? `${page.title} | まいちゃん通知` : SITE_NAME;
   const description = page.description ?? DEFAULT_DESC;
-  const image = page.image ?? `${SITE}/social.jpg`;
+  const image = page.image != null ? expandVersions(page.image) : `${SITE}/social.jpg`;
   const imageAlt = page.imageAlt ?? "まいちゃん通知 ロゴ";
   const noindex = Boolean(page.robotsNoindex);
 
@@ -245,34 +246,30 @@ export function parsePageSource(file) {
   const src = readFileSync(join(PAGES, file), "utf8").replace(/\r\n/g, "\n");
   const m = src.match(/^<!--page\s*([\s\S]*?)-->\s*([\s\S]*)$/);
   if (!m) throw new Error(`${file}: 先頭に <!--page {…} --> が必要です`);
-  const meta = JSON.parse(m[1]);
-  const [body, scripts = ""] = m[2].split(/^<!--scripts-->\s*$/m);
-  return { meta, body: body.trimEnd(), scripts: scripts.trim() };
+  return { meta: JSON.parse(m[1]), body: m[2].trimEnd() };
 }
 
+/**
+ * ページを組み立てる。本文（<body> の中身）の {{header}} / {{footer}} に共通部品を差し込む。
+ * meta.rawHead があれば renderHead() の代わりにそれを <head> の中身にする（head.php を使わないページ用）。
+ */
 export function renderPage(file) {
-  const { meta, body, scripts } = parsePageSource(file);
-  const header = renderPhpPartial("header.php");
-  const footer = renderPhpPartial("footer.php");
-  return `<!doctype html>
+  const { meta, body } = parsePageSource(file);
+  let out = expandVersions(body);
+  if (out.includes("{{header}}")) out = out.replace("{{header}}", () => renderPhpPartial("header.php").trimEnd());
+  if (out.includes("{{footer}}")) out = out.replace("{{footer}}", () => renderPhpPartial("footer.php").trimEnd());
+  if (/\{\{[^}]*\}\}/.test(out)) throw new Error(`${file}: 未対応の差し込み {{…}} が残っています`);
+  if (/<\?/.test(out)) throw new Error(`${file}: PHP 構文が残っています`);
+  const head = meta.rawHead != null ? expandVersions(meta.rawHead) + "\n" : renderHead(meta);
+  return `${meta.doctype ?? "<!doctype html>"}
 <!-- このファイルは scripts/build/render-pages.mjs が webui/pages/${file} から生成する。直接編集しないこと -->
 <html lang="ja">
 
 <head>
-${renderHead(meta)}</head>
+${head}</head>
 
-<body id="app-body">
-  <div id="header-slot">
-${header.trimEnd()}
-  </div>
-
-${expandVersions(body)}
-
-  <div id="footer-slot">
-${footer.trimEnd()}
-  </div>
-
-${expandVersions(scripts)}
+<body${meta.bodyAttrs ? " " + meta.bodyAttrs : ""}>
+${out}
 
 </body>
 
@@ -284,27 +281,37 @@ export function listPages() {
   return existsSync(PAGES) ? readdirSync(PAGES).filter((f) => f.endsWith(".html")).sort() : [];
 }
 
-function main() {
-  const check = process.argv.includes("--check");
-  const stale = [];
+/** 全ページを生成して書き出す（build.mjs からも使う） */
+export function writePages({ log = true } = {}) {
   for (const file of listPages()) {
     const out = join(WEBUI, file);
     const html = renderPage(file);
-    if (check) {
-      const cur = existsSync(out) ? readFileSync(out, "utf8").replace(/\r\n/g, "\n") : null;
-      if (cur !== html) stale.push(`webui/${file}`);
-    } else {
-      writeFileSync(out, html);
-      console.log(`[render-pages] 生成: webui/${file}`);
+    // 手書きの既存ファイル（生成物の印が無いもの）を誤って上書きしない
+    if (existsSync(out) && !readFileSync(out, "utf8").includes("scripts/build/render-pages.mjs が webui/pages/")) {
+      throw new Error(`webui/${file} は生成物ではない既存ファイルです。内容を確認して移すか削除してから再実行すること`);
     }
+    writeFileSync(out, html);
+    if (log) console.log(`[render-pages] 生成: webui/${file}`);
   }
-  if (check) {
-    if (stale.length) {
-      console.error(`[render-pages] 生成物が古い: ${stale.join(", ")}（npm run build を実行してコミットすること）`);
-      process.exit(1);
-    }
-    console.log("[render-pages] 生成物は最新");
+}
+
+/** 生成物が最新でないページの一覧 */
+export function stalePages() {
+  return listPages().filter((file) => {
+    const out = join(WEBUI, file);
+    const cur = existsSync(out) ? readFileSync(out, "utf8").replace(/\r\n/g, "\n") : null;
+    return cur !== renderPage(file);
+  }).map((f) => `webui/${f}`);
+}
+
+function main() {
+  if (!process.argv.includes("--check")) return writePages();
+  const stale = stalePages();
+  if (stale.length) {
+    console.error(`[render-pages] 生成物が古い: ${stale.join(", ")}（npm run build を実行してコミットすること）`);
+    process.exit(1);
   }
+  console.log("[render-pages] 生成物は最新");
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

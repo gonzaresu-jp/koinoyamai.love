@@ -3,9 +3,14 @@
   "title": "このサービスについて",
   "description": "まいちゃん通知（恋乃夜まい非公式通知サービス）の概要や開発履歴、利用規約などの情報について説明しています。",
   "canonicalPath": "/info/",
-  "extraHead": "<link rel=\"stylesheet\" href=\"/css/info.css?v={{v:/css/info.css}}\" />"
+  "extraHead": "<link rel=\"stylesheet\" href=\"/css/info.css?v={{v:/css/info.css}}\" />",
+  "bodyAttrs": "id=\"app-body\""
 }
 -->
+  <div id="header-slot">
+    {{header}}
+  </div>
+
   <main>
     <section class="service-intro">
       <p class="intro-text">
@@ -51,8 +56,15 @@
       <i class="fa-solid fa-house" aria-hidden="true"></i> 通知ダッシュボードに戻る
     </a>
 
+
+
+
   </main>
-<!--scripts-->
+
+  <div id="footer-slot">
+    {{footer}}
+  </div>
+
   <!-- iOS Helper を main.js より先に読み込む -->
   <script src="/ios-helper.js" defer></script>
   <script type="module" src="/dist/main.bundle.min.js?v={{v:/dist/main.bundle.min.js}}" defer></script>
