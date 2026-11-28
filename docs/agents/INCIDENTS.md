@@ -17,6 +17,20 @@
 
 ---
 
+## 2026-11-29 webhook 経由の自動デプロイが、本番の auto-deploy.sh 自身を消した
+
+- **何が起きたか**: 2026-11-29 07:43:55 JST、本番ツリーの `scripts/ops/auto-deploy.sh` が消えた（`git status` で ` D`。git 操作ではなくファイル削除）。直前の 07:43:54 に、#145 で入った GitHub webhook（`routes/deploy-hook.js` → `scripts/ops/deploy-trigger.sh`）が auto-deploy.sh を起動していた。以後の cron は `auto-deploy.sh: not found` で失敗し、#146〜#148 の反映が止まった。
+- **影響**: 自動デプロイが約 30 分止まった（本番は直前のコミットのまま動作。利用者への影響なし）。サーバー側で `git checkout -- scripts/ops/auto-deploy.sh` で戻し、08:15 の cron で反映が再開した。
+- **原因**: auto-deploy.sh は「自分を /tmp にコピーし、環境変数 `AUTO_DEPLOY_SELF_COPY=1` を付けて実行し直し、終了時に `trap 'rm -f "$0"'` でコピーを消す」作りで、**コピーかどうかを環境変数だけで判定**していた。
+  1. コピー実行中の `pm2 restart mai-push-api --update-env` で、`AUTO_DEPLOY_SELF_COPY=1` が API プロセスの環境に残った。
+  2. #145 で、API プロセスが webhook を受けて deploy-trigger.sh → `bash auto-deploy.sh` を起動するようになり、その子が変数を受け継いだ。
+  3. 本物がコピー扱いで実行され、終了時の trap が本物を消した。
+  cron から起動する場合は変数が無いので起きず、webhook 経路で初めて表に出た。サーバー側の再現実験は変数の受け継ぎを含んでいなかったため、当初は「SMB 経由の外部操作」と推定された。
+- **再発防止**:
+  - auto-deploy.sh: コピーかどうかを**実行中のパス（`/tmp/auto-deploy.XXXXXX`）で判定**し、trap も一致するときだけ消す。冒頭で `AUTO_DEPLOY_SELF_COPY` を unset し、pm2 `--update-env` で広げない。
+  - deploy-trigger.sh: 起動時に `AUTO_DEPLOY_*` の環境変数を外す。`routes/deploy-hook.js`: 子プロセスへ `AUTO_DEPLOY_*` を渡さない。
+  - `scripts/ci/test-auto-deploy.sh` に「`AUTO_DEPLOY_SELF_COPY=1` を受け継いで起動しても本物が残る」「pm2 に変数を渡さない」を追加（修正前のスクリプトで FAIL することを確認）。
+
 ## 2026-11-29 staging ワーカー（mai-push-worker-test）が本番 API(8080) へ Fanbox 通知 2 件を誤送信した
 
 - **何が起きたか**: 2026-11-29 05:22:11 / 05:22:14 JST、staging 用ワーカー（`mai-push-worker-test`、常時停止運用だが稼働していた）が、2026-11-01 に通知済みの Fanbox 投稿 2 件を新着と判定し、本番 API（8080）の `/api/notify` へ送信した。
