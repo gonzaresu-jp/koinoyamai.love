@@ -224,7 +224,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `wave.php` | 「揺れるまいちゃん」（PixiJS 演出） |
 | `logs.php` / `updatelogs.php` | ログ・コード成長グラフ |
 | `info.php` / `guide.php` / `future.php` | 案内/FAQ/将来 |
-| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み: info / future / status / test / twitter-media / wave**（各 `.php` は生成物を `readfile` で返すだけ。編集は `pages/` 側） |
+| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み: info / future / status / test / twitter-media / wave / guide / wiki**（各 `.php` は生成物を `readfile` で返すだけ。編集は `pages/` 側） |
 | `download.php` | アプリDL（`dl/*.json` 参照） |
 | `twitter-media.php` | Twitter メディア |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |
