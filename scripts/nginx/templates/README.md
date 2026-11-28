@@ -22,7 +22,8 @@ ENV_FILE=/path/to/.env bash scripts/nginx/render.sh /tmp/nginx-render-out
 | `templates/mai-test.conf.tmpl` | `/etc/nginx/mai-test.conf` | 本番とリポジトリ既存ファイルが同一だったもの |
 | `templates/media.conf.tmpl` | `/etc/nginx/media.conf` | 従来リポジトリに正本が無く本番から新規取り込み |
 | `templates/discord.conf.tmpl` | `/etc/nginx/discord.conf` | 同上（旧 `default.conf` は退避済み） |
-| `templates/snippets/mai-security-headers.conf.tmpl` | `/etc/nginx/snippets/mai-security-headers.conf` | |
+| `templates/snippets/mai-security-headers.conf.tmpl` | `/etc/nginx/snippets/mai-security-headers.conf` | koinoyamai.love（webui / admin）用。CSP で `<style>` 要素を禁止 |
+| `templates/snippets/ext-security-headers.conf.tmpl` | `/etc/nginx/snippets/ext-security-headers.conf` | koinoyamai.love 以外（app / plik / media / `/upload/`）用。従来の CSP（PR #144 で分離） |
 | `templates/snippets/maintenance.conf.tmpl` | `/etc/nginx/snippets/maintenance.conf` | 現在はメンテナンス OFF のため本番に未配置。`deploy.sh` は配置しない（配置は `apply-maintenance.sh --on` の役割） |
 
 ## プレースホルダ
@@ -61,8 +62,9 @@ sudo bash scripts/nginx/deploy.sh --apply  # 配置（本番ツリーで実行�
 - `--apply` の流れ: render → メンテナンス ON 検出（ON なら中止）→ サンドボックスで
   `nginx -t` → 現行ファイルを `*.bak-template-<日時>` へバックアップ → 配置 →
   本番 `nginx -t` → `systemctl reload nginx`。失敗したらバックアップへ自動で戻す。
-- 配置対象は生成物のうち本番で有効な5ファイル（`nginx.conf` / `mai-test.conf` /
-  `media.conf` / `discord.conf` / `snippets/mai-security-headers.conf`）。
+- 配置対象は生成物のうち本番で有効な6ファイル（`nginx.conf` / `mai-test.conf` /
+  `media.conf` / `discord.conf` / `snippets/mai-security-headers.conf` /
+  `snippets/ext-security-headers.conf`）。
   `snippets/maintenance.conf` は配置しない（OFF 状態では本番に無いのが正で、
   配置は `apply-maintenance.sh --on` の役割）。
 - メンテナンス ON の間は配置できない: 生成結果は OFF 状態なので、ON のまま配置すると

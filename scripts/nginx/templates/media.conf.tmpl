@@ -14,7 +14,7 @@ server {
         add_header X-Content-Type-Options nosniff always;
         add_header Accept-Ranges bytes always;
         add_header Cache-Control "public, max-age=3600" always;
-    include /etc/nginx/snippets/mai-security-headers.conf;
+    include /etc/nginx/snippets/ext-security-headers.conf;
     }
 
     location / { return 403; }
@@ -46,7 +46,7 @@ server {
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
         add_header X-Content-Type-Options nosniff always;
-    include /etc/nginx/snippets/mai-security-headers.conf;
+    include /etc/nginx/snippets/ext-security-headers.conf;
     }
 
     location / { return 302 https://koinoyamai.love$request_uri; }

@@ -377,7 +377,7 @@ location ^~ /upload/ {
     proxy_read_timeout 3600s;
     proxy_send_timeout 3600s;
     add_header X-Content-Type-Options nosniff always;
-    include /etc/nginx/snippets/mai-security-headers.conf;
+    include /etc/nginx/snippets/ext-security-headers.conf;
 }
 
 
@@ -922,7 +922,7 @@ server {
         add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
         add_header Pragma "no-cache" always;
         add_header Expires "0" always;
-    include /etc/nginx/snippets/mai-security-headers.conf;
+    include /etc/nginx/snippets/ext-security-headers.conf;
     }
     
     location = / {
@@ -956,7 +956,7 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 
         add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
-    include /etc/nginx/snippets/mai-security-headers.conf;
+    include /etc/nginx/snippets/ext-security-headers.conf;
     }
 
     location / {
@@ -964,7 +964,7 @@ server {
         proxy_pass http://127.0.0.1:5000;
 
         add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
-    include /etc/nginx/snippets/mai-security-headers.conf;
+    include /etc/nginx/snippets/ext-security-headers.conf;
     }
 
 }
@@ -994,7 +994,7 @@ location / {
     add_header Cache-Control "public, max-age=2592000, immutable"; # 2592000秒 = 30日
     expires 30d;
 
-    include /etc/nginx/snippets/mai-security-headers.conf;
+    include /etc/nginx/snippets/ext-security-headers.conf;
 }
         error_page 500 502 503 504 /50x.html;
         error_page 404 /404.html;

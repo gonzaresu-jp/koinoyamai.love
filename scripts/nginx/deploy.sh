@@ -14,7 +14,8 @@
 #   6. いずれか失敗したらバックアップへ自動で戻し、nginx -t で復旧を確認してから終了する
 #
 # 配置対象（render の生成物のうち、本番で有効な設定だけ）:
-#   nginx.conf / mai-test.conf / media.conf / discord.conf / snippets/mai-security-headers.conf
+#   nginx.conf / mai-test.conf / media.conf / discord.conf / snippets/mai-security-headers.conf /
+#   snippets/ext-security-headers.conf（koinoyamai.love 以外のアプリ用。PR #144）
 # snippets/maintenance.conf は配置しない:
 #   メンテナンス OFF の通常状態では本番に存在しないのが正であり、
 #   配置は apply-maintenance.sh --on の役割（スニペット単体では include されないため無害だが、
@@ -43,6 +44,7 @@ TARGETS=(
   "media.conf"
   "discord.conf"
   "snippets/mai-security-headers.conf"
+  "snippets/ext-security-headers.conf"
 )
 # 配置先（既定 /etc/nginx。サンドボックス検証時のみ環境変数で差し替える）
 NGINX_DIR="${NGINX_DIR:-/etc/nginx}"
