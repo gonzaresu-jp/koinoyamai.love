@@ -6,6 +6,8 @@
  * - HTML コメント（<!-- ... -->）を除去したうえで、
  *   1) src 属性を持たず type="application/ld+json" でもない <script> タグが 0 件であること
  *   2) onclick= / onload= / onerror= 等のインラインイベントハンドラが 0 件であること
+ *   3) <style> 要素が 0 件であること（CSP style-src 強化の段階 1）
+ * - webui/js/*.js が <style> 要素を動的生成しないこと（createElement('style') / "<style" 文字列）
  */
 
 const fs = require("fs");
@@ -28,6 +30,7 @@ module.exports = {
 
     const inlineScriptHits = [];
     const inlineHandlerHits = [];
+    const inlineStyleElHits = [];
 
     for (const { label: file, fullPath } of targetFiles) {
       const raw = fs.readFileSync(fullPath, "utf8");
@@ -44,6 +47,9 @@ module.exports = {
         }
       }
 
+      // <style> 要素（style="" 属性は段階 2 以降で扱うため対象外）
+      if (/<style\b/i.test(cleaned)) inlineStyleElHits.push(file);
+
       // インラインイベントハンドラ
       const handlerMatches = cleaned.match(/\bon(?:click|load|error|change|submit|input|keydown|keyup|focus|blur|mouseover|mouseout)\s*=/gi) || [];
       for (const m of handlerMatches) {
@@ -53,6 +59,13 @@ module.exports = {
 
     ok("webui/*.php にインライン <script> が 0 件", inlineScriptHits.length === 0, inlineScriptHits.join(" | "));
     ok("webui/*.php にインラインイベントハンドラ（onclick/onload等）が 0 件", inlineHandlerHits.length === 0, inlineHandlerHits.join(" | "));
+    ok("webui/*.php・admin/login.html に <style> 要素が 0 件", inlineStyleElHits.length === 0, inlineStyleElHits.join(" | "));
+
+    const jsDir = path.join(webuiDir, "js");
+    const jsStyleHits = fs.readdirSync(jsDir)
+      .filter((f) => f.endsWith(".js"))
+      .filter((f) => /createElement\(\s*['"`]style['"`]\s*\)|<style\b/i.test(fs.readFileSync(path.join(jsDir, f), "utf8")));
+    ok("webui/js/*.js が <style> 要素を動的生成しない", jsStyleHits.length === 0, jsStyleHits.join(" | "));
     ok("webui/js/deferred-styles.js が存在する", fs.existsSync(path.join(webuiDir, "js", "deferred-styles.js")));
 
     const cspTmpl = fs.readFileSync(

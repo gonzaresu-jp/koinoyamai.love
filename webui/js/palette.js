@@ -34,7 +34,7 @@
   var rows = []; // {url, exec?} 選択可能行
   var selIdx = 0;
 
-  // スタイルは webui/style.css（#mai-palette-*）。CSP の style-src から 'unsafe-inline' を外せるよう <style> 注入はしない
+  // スタイルは webui/style.css（#mai-palette-*）。CSP の style-src から 'unsafe-inline' を外せるよう style 要素の動的注入はしない
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
