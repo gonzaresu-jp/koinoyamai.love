@@ -39,7 +39,6 @@ const KEY_PACKAGES = [
   "follow-redirects",
   "firebase-admin",
   "puppeteer",
-  "sqlite3",
   "bcrypt",
   "express",
   "body-parser",

@@ -70,6 +70,8 @@ nginx 設定変更時は `proxy_set_header X-Forwarded-For $proxy_add_x_forwarde
 
 ## sqlite3@6 昇格の手順（回帰テストは完成済み）
 
+> 2026-11-29 追記: sqlite3 npm パッケージは撤去し、Node v24 標準 `node:sqlite`（`services/sqlite-compat.js`）へ移行済み（PR #134 / #135 / #136）。本節は履歴として残す。
+
 現状 `npm audit --omit=dev`: critical 1（sqlite3@5 依存ツリーの tar）/ high 9 / total 21。
 **`npm audit fix --force` をテストなしで実行しない（AGENTS.md）**
 

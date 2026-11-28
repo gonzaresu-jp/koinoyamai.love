@@ -3,8 +3,6 @@ require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 // 日時の getHours/getDay や naive 文字列の new Date() 解釈を JST に固定する
 // （イベントの曜日配置・時刻表示のタイムゾーンずれ防止）
 process.env.TZ = process.env.TZ || "Asia/Tokyo";
-// sqlite3 の保護（コールバックなし文のエラーでプロセスを落とさない）
-require("./services/db-guard");
 const express = require("express");
 const sqlite3 = require("./services/sqlite-compat").verbose();
 const path = require("path");

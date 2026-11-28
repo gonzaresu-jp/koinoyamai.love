@@ -146,7 +146,7 @@ echo "==> 主要モジュールのロード確認"
 # （2026-10-23 実測: 本番が停止したまま再起動されなかった）。
 # puppeteer は v25 が ESM のみなので、require できる＝Node の版が仕様を満たす確認を兼ねる。
 "$NODE_BIN" -e '
-require("sqlite3"); require("bcrypt");
+const sc = require("./services/sqlite-compat"); if (sc.DRIVER !== "node:sqlite") throw new Error("node:sqlite なし"); require("bcrypt");
 const s = require("sharp"); if (!s.versions.vips) throw new Error("sharp vips なし");
 const fa = require("firebase-admin/app");
 if (typeof fa.initializeApp !== "function") throw new Error("firebase-admin/app.initializeApp なし");
@@ -155,7 +155,7 @@ if (typeof fa.cert !== "function") throw new Error("firebase-admin/app.cert な�
 const fm = require("firebase-admin/messaging");
 if (typeof fm.getMessaging !== "function") throw new Error("firebase-admin/messaging.getMessaging なし");
 const p = require("puppeteer"); if (typeof p.launch !== "function") throw new Error("puppeteer.launch なし");
-console.log("  ✓ sqlite3 / bcrypt / sharp / firebase-admin(app+messaging) / puppeteer");
+console.log("  ✓ node:sqlite / bcrypt / sharp / firebase-admin(app+messaging) / puppeteer");
 ' || { echo "[NG] モジュールのロードに失敗しました" >&2; exit 1; }
 
 # --- 5. 再起動 ---

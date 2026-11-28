@@ -3,7 +3,10 @@
 > `AGENTS.md` から分割した詳細（§番号は AGENTS.md と共通）。索引と必読ルールは リポジトリ直下の `AGENTS.md`。
 
 ## 5. 依存関係
-- **sqlite3 は 6.0.1 に昇格済み（2026-09-22 本番反映）**。npm audit critical は解消。
+- **sqlite3 npm パッケージは 2026-11-29 に撤去し、Node v24 標準 `node:sqlite`（`services/sqlite-compat.js`）へ完全移行済み**（旧 `sqlite3@6.0.1` のネイティブ依存・`allowScripts`・`services/db-guard.js` を削除）。
+  - 環境変数での切替弁（旧 `USE_LEGACY_SQLITE3=1`）は撤去済み。緊急時に旧ドライバへ戻すには、
+    撤去 PR（#136）を revert する PR → マージ → `bash scripts/deploy/npm-deploy.sh` → `--apply`
+    （sqlite3 のネイティブ再ビルドを伴う）の順で行う。
   依存を触る際は必ず staging で「実体 node_modules の npm install → 回帰テスト（`npm test`） → smoke」を通すこと。
 - **依存更新の反映は `scripts/deploy/npm-deploy.sh` で行う（2026-10-21 追加）**:
   - `git pull` は **package-lock.json しか更新しない**。node_modules が旧版のままでは
@@ -150,13 +153,14 @@
 - **`pm2 start ecosystem.config.js`（--only なし）は全アプリを起動する**:
   `mai-push-worker-test` は常時停止運用（x.com 等への負荷）なので、対象を `--only` で明示する
   （`scripts/deploy/restart.sh` の `all` は本番3プロセスだけを対象にしている）。
-- ネイティブモジュール（sqlite3 / bcrypt / sharp / esbuild）は N-API のため v22 でも v24 でもロードできる（実測済み）。
+- ネイティブモジュール（bcrypt / sharp / esbuild）は N-API のため v22 でも v24 でもロードできる（実測済み）。
+  SQLite は Node 本体の `node:sqlite` を使うため、ネイティブビルドは不要（2026-11-29 に sqlite3 パッケージを撤去）。
   **パッチ版（v24.22.0 → v24.22.1）も同一の `NODE_MODULE_VERSION`（napi 10 / modules 137）で互換**（実測済み）。
   ただし**ビルドと実行の Node を揃える**こと（major/minor を跨ぐ場合は再ビルドが必要）。
   ネイティブモジュールをビルドする際は `PATH` を v24 優先にして `npm install` すること。
 - **`package.json` の `allowScripts` を触らないこと**（npm 11 の install script 許可リスト）。
   Node 24 同梱の npm 11 は install script を「警告のみ」で実行するが、将来の Phase 2 で
-  unreviewed な package の script をブロックする。sqlite3 / bcrypt は N-API だが **install script 無しでは
+  unreviewed な package の script をブロックする。bcrypt は N-API だが **install script 無しでは
   ビルドされない**ため、approving 済みであることを維持する（`npm install-scripts ls` で未承認 0 を確認）。
   依存を追加/更新したら `npm install-scripts approve <pkg>` を実行する（**既定は version pin**。
   version を pin しているので、依存を更新したら承認も更新する:name-only で許可すると

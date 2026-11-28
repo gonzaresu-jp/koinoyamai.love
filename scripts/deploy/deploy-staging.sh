@@ -9,7 +9,7 @@
 #     --dry-run    実行せずに手順だけ表示
 #
 # 前提: staging worktree は /home/yuzuki/koinoyamai.love-test。
-#       node_modules は 2026-09-22 から staging 独自の実体（sqlite3@6 で npm install）。
+#       node_modules は 2026-09-22 から staging 独自の実体（staging ツリーで npm install）。
 #       .env は staging 実体（600）、本番と別値。※以前は node_modules/.env が本番への symlink だった
 
 set -euo pipefail

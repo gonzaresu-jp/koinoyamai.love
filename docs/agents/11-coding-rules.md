@@ -94,11 +94,9 @@
 - **秘密情報をコミットしない**: `.env`・鍵・cookie 等。`.gitignore` 済みでも `git add -A` に注意。
 - **DB 書込ロック耐性**: SQLite は `busy_timeout`/`timeout` を設定し、長時間書込はリトライ（nassy `§8` の load 由来）。
   - 接続は `db.configure("busyTimeout", 5000)` を設定する（`services/database.js` 以外も全部）
-  - **コールバックなしの `db.run()` はエラーでプロセスを落とす**
-    （node-sqlite3 は Statement の 'error' イベントを emit し、リスナが無ければ uncaught exception になる）。
-    `services/db-guard.js` が Database.prototype に既定のエラーコールバックを差すので、
-    これを require している（`server.js` / `main.js` / `services/context.js`）。
-    **新しい DB 実装でも require を忘れないこと**
+  - **DB 接続は必ず `services/sqlite-compat.js`（Node v24 標準 `node:sqlite`）を経由する**。
+    コールバック未指定のエラーはラッパーが `console.error` に記録してプロセス落ちを防ぐ（旧 `services/db-guard.js` は撤去済み）。
+    **新しい DB 実装でも `require("sqlite3")` を直接書かないこと**（回帰テスト [6] で固定）
 - **ネイティブビルドは Node v24 優先**: 全プロセスが v24.22.1（`§5`）。
   ビルドと実行の Node を揃えること（別の版でビルドして別の版で実行すると ABI 不一致）。
   `PATH` は `~/.nvm/versions/node/v24.22.1/bin` を先頭に置く。

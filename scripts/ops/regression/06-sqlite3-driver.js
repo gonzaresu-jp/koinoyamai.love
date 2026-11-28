@@ -62,11 +62,8 @@ module.exports = {
       caughtSentinel = e && e.message === "SENTINEL_CB_THROW";
     }
     ok("sqlite-compat コールバック内例外で二重コールバックしない", cbCalls === 1 && caughtSentinel, `calls=${cbCalls} caught=${caughtSentinel}`);
-    // Phase 2a 回帰固定: 現役コードに sqlite3 モジュールの直呼び出しが残っていないこと
-    const ALLOWED_DIRECT_SQLITE3 = new Set([
-      "services/sqlite-compat.js",
-      "services/db-guard.js",
-    ]);
+    // Phase 2b 回帰固定: 現役コードに sqlite3 モジュールの直呼び出しが一切残っていないこと
+    const ALLOWED_DIRECT_SQLITE3 = new Set();
     const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "Windows", "mai_notification"]);
     const directRe = new RegExp("require\\s*\\(\\s*['\"]sqlite" + "3['\"]\\s*\\)");
     const directCallers = [];
@@ -86,6 +83,11 @@ module.exports = {
       }
     })(projectDir);
     ok("現役JSに sqlite3 モジュール直呼び出しが0件", directCallers.length === 0, directCallers.join(", "));
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(projectDir, "package.json"), "utf8"));
+    const hasSqlite3Dep = Boolean(pkgJson.dependencies && pkgJson.dependencies.sqlite3);
+    const hasSqlite3Allow = Object.keys(pkgJson.allowScripts || {}).some((k) => k === "sqlite3" || k.startsWith("sqlite3@"));
+    ok("package.json に sqlite3 依存・allowScripts が残っていない", !hasSqlite3Dep && !hasSqlite3Allow);
+    ok("services/db-guard.js が撤去済み", !fs.existsSync(path.join(projectDir, "services/db-guard.js")));
     await new Promise((resolve) => db.close(() => resolve()));
     for (const suffix of ["", "-wal", "-shm"]) {
         try { fs.unlinkSync(driverDbPath + suffix); } catch (_) {}
