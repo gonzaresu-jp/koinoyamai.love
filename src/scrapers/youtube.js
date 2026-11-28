@@ -40,7 +40,7 @@ const PUBSUBHUBBUB_HUB = 'https://pubsubhubbub.appspot.com/subscribe';
 
 let NOTIFY_CONFIG = {
     token: null,
-    apiUrl: 'http://localhost:8080/api/notify',
+    apiUrl: process.env.NOTIFY_API_URL || 'http://localhost:8080/api/notify',
     hmacSecret: null
 };
 
@@ -160,10 +160,14 @@ function buildEventFromVideoItem(item, fallbackTitle) {
 
 /** 内部通知サーバ（NOTIFY_CONFIG.apiUrl）へ送る汎用関数 */
 async function sendNotifyApi(payload) {
+    if (DISABLE_INTERNAL_NOTIFY) {
+        console.log(`sendNotifyApi suppressed (DISABLE_NOTIFICATIONS): ${payload?.data?.title || payload?.type || 'unknown'}`);
+        return true;
+    }
     try {
         const bodyString = JSON.stringify(payload);
         const sig = require('../core/notify-sign').signNotifyPayload(NOTIFY_CONFIG.hmacSecret || null, bodyString);
-        await axios.post(NOTIFY_CONFIG.apiUrl, payload, {
+        await axios.post(NOTIFY_CONFIG.apiUrl, bodyString, {
             headers: {
                 'Content-Type': 'application/json',
                 'X-Notify-Token': NOTIFY_CONFIG.token || '',

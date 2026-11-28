@@ -20,12 +20,16 @@ const SEEN_PATH = path.join(__dirname, '..', '..', 'seen.json');
 const HEADLESS = true;
 const MAX_AGE_HOURS = 24;
 const CHECK_INTERVAL_MS = 120 * 1000;
-const NOTIFY_ENDPOINT = 'http://localhost:8080/api/notify';
+const DISABLE_NOTIFICATIONS = process.env.DISABLE_NOTIFICATIONS === '1' || process.env.DISABLE_NOTIFICATIONS === 'true';
+const NOTIFY_ENDPOINT = process.env.NOTIFY_API_URL || 'http://localhost:8080/api/notify';
+const API_ORIGIN = (() => {
+  try { return new URL(NOTIFY_ENDPOINT).origin; } catch { return 'http://localhost:8080'; }
+})();
 const ICON_URL = '/icon.webp';
 const NOTIFY_TOKEN = process.env.NOTIFY_API_TOKEN || process.env.LOCAL_API_TOKEN || null;
 
 // 🔧 スケジュール自動作成関連
-const SCHEDULE_ENDPOINT = 'http://localhost:8080/api/internal/events/create';
+const SCHEDULE_ENDPOINT = process.env.SCHEDULE_ENDPOINT || `${API_ORIGIN}/api/internal/events/create`;
 const SCHEDULE_TOKEN = process.env.INTERNAL_API_TOKEN || null;
 const ENABLE_SCHEDULE_AUTO_CREATE = process.env.ENABLE_SCHEDULE_AUTO_CREATE !== 'false'; // デフォルト: 有効
 const DEFAULT_SCHEDULE_USER_ID = process.env.SCHEDULE_USER_ID || 1; // デフォルト: user_id=1
@@ -183,6 +187,10 @@ function summarizeTweetForLog(t) {
 
 // --- 通知送信 ---
 async function sendNotify(username, tweet, settingKey, sendText) {
+  if (DISABLE_NOTIFICATIONS) {
+    console.log(`[${username}] notify suppressed (DISABLE_NOTIFICATIONS) - tweet ${tweet.id}`);
+    return;
+  }
   const notificationBody = (sendText && tweet.text)
         ? tweet.text.replace(/\s+/g, ' ').trim().slice(0, 200) + (tweet.text.length > 200 ? '…' : '')
         : "クリックでツイートを開きます";
@@ -200,7 +208,8 @@ async function sendNotify(username, tweet, settingKey, sendText) {
     }
   };
 
-  const agent = (new URL(NOTIFY_ENDPOINT).protocol === 'https:') ? _httpsAgent : _httpAgent;
+  const isHttps = (() => { try { return new URL(NOTIFY_ENDPOINT).protocol === 'https:'; } catch { return false; } })();
+  const agent = isHttps ? _httpsAgent : _httpAgent;
   const bodyString = JSON.stringify(payload);
   const sig = signNotifyPayload(process.env.NOTIFY_HMAC_SECRET || null, bodyString);
 
@@ -245,7 +254,7 @@ async function findDuplicateSchedule(username, scheduleInfo, tweetId, urls) {
       token: SCHEDULE_TOKEN
     });
 
-    const res = await retryAsync(() => fetch(`http://localhost:8080/api/internal/events/find-duplicate?${queryParams}`, {
+    const res = await retryAsync(() => fetch(`${API_ORIGIN}/api/internal/events/find-duplicate?${queryParams}`, {
       method: 'GET',
       headers: {
         'X-Notify-Token': SCHEDULE_TOKEN
@@ -281,7 +290,7 @@ async function updateSchedule(username, scheduleId, scheduleInfo, urls) {
   };
 
   try {
-    const res = await retryAsync(() => fetch('http://localhost:8080/api/internal/events/update', {
+    const res = await retryAsync(() => fetch(`${API_ORIGIN}/api/internal/events/update`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -653,9 +662,8 @@ async function check(username, isRetry = false) {
                 const analysisBody = { tweet_id: t.id, platform: settingKey, analysis };
                 const analysisPayload = JSON.stringify(analysisBody);
                 const analysisSig = signNotifyPayload(process.env.NOTIFY_HMAC_SECRET || null, analysisPayload);
-                // 分析APIは同一ホストの API プロセス宛。NOTIFY_API_URL の origin から組み立て
-                // （localhost:8080 固定だと staging が本番へ誤送するため）。
-                const analysisBase = (() => { try { return new URL(process.env.NOTIFY_API_URL || 'http://localhost:8080/api/notify').origin; } catch { return 'http://localhost:8080'; } })();
+                // 分析APIは同一ホストの API プロセス宛（先頭で NOTIFY_API_URL から解決した API_ORIGIN を再利用）
+                const analysisBase = API_ORIGIN;
                 await fetch(analysisBase + '/api/internal/twitter/analysis', {
                   method: 'POST',
                   headers: {
