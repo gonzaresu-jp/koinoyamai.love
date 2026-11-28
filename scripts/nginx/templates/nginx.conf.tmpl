@@ -637,6 +637,7 @@ add_header X-XSS-Protection "0" always;
     # Gzip & Brotli 圧縮
     # -------------------
     gzip on;
+    gzip_static on;
     gzip_vary on;
     gzip_min_length 256;
     gzip_comp_level 6;
@@ -1064,6 +1065,7 @@ add_header X-XSS-Protection "0" always;
     # Gzip & Brotli 圧縮
     # -------------------
     gzip on;
+    gzip_static on;
     gzip_vary on;
     gzip_min_length 256;
     gzip_comp_level 6;
