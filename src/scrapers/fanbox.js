@@ -6,7 +6,8 @@ const axios = require('axios');
 const cheerio = require('cheerio');
 const { signNotifyPayload } = require('../core/notify-sign');
 
-const LOCAL_API_URL = 'http://127.0.0.1:8080/api/notify';
+const DISABLE_NOTIFICATIONS = process.env.DISABLE_NOTIFICATIONS === '1' || process.env.DISABLE_NOTIFICATIONS === 'true';
+const LOCAL_API_URL = process.env.NOTIFY_API_URL || 'http://127.0.0.1:8080/api/notify';
 const FANBOX_USER = 'koinoya-mai';
 const ICON_URL = '/icon.webp';
 const PUBLIC_URL = `https://www.fanbox.cc/@${FANBOX_USER}`;
@@ -105,6 +106,10 @@ async function checkFanboxPosts() {
       const postTitle = postTitleMap.get(newId) || '';
 
       console.log('Fanbox: 新しい投稿発見:', postTitle, newPostUrl);
+      if (DISABLE_NOTIFICATIONS) {
+        console.log('Fanbox: notify suppressed (DISABLE_NOTIFICATIONS):', newPostUrl);
+        continue;
+      }
       const payload = {
         type: 'fanbox',
         settingKey: 'fanbox',
@@ -120,7 +125,7 @@ async function checkFanboxPosts() {
       try {
         const bodyString = JSON.stringify(payload);
         const sig = signNotifyPayload(process.env.NOTIFY_HMAC_SECRET || null, bodyString);
-        await axios.post(LOCAL_API_URL, payload, {
+        await axios.post(LOCAL_API_URL, bodyString, {
           timeout: 10000,
           headers: {
             'Content-Type': 'application/json',

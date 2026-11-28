@@ -17,6 +17,19 @@
 
 ---
 
+## 2026-11-29 staging ワーカー（mai-push-worker-test）が本番 API(8080) へ Fanbox 通知 2 件を誤送信した
+
+- **何が起きたか**: 2026-11-29 05:22:11 / 05:22:14 JST、staging 用ワーカー（`mai-push-worker-test`、常時停止運用だが稼働していた）が、2026-11-01 に通知済みの Fanbox 投稿 2 件を新着と判定し、本番 API（8080）の `/api/notify` へ送信した。
+- **影響**: 実ユーザーへ Web Push 5 件・Android FCM 4 件（各 9/11）が誤配信された（取り消し不可）。本番 `notifications` テーブルの `id=1277, 1278` は誤配信分として削除し、`history.json`・`notification-stats.json` を再生成した。
+- **原因**: 3 条件が重なった。
+  1. 常時停止運用の `mai-push-worker-test` が起動し、古い `fanbox-state.json` のままポーリングした。
+  2. `src/scrapers/fanbox.js` が `http://127.0.0.1:8080/api/notify` をハードコードしており、`ecosystem.config.js` が渡す `NOTIFY_API_URL`（8081）と `DISABLE_NOTIFICATIONS=1` を無視していた（`src/scrapers/twitter.js` にも同様の 8080 ハードコードがあった）。
+  3. staging と本番の `.env` で `NOTIFY_API_TOKEN` が同一値だったため認証を通過した（§3 違反）。
+- **再発防止**:
+  - `mai-push-worker-test` を停止・削除し、staging `.env` の通知トークン／HMAC 鍵を本番と分離する。
+  - `src/scrapers/fanbox.js`・`twitter.js`・`bilibili-dynamic.js`・`youtube.js` で `NOTIFY_API_URL`（`API_ORIGIN`）と `DISABLE_NOTIFICATIONS` を参照し、テスト環境から本番 8080 へ送れないように修正。
+  - 回帰テスト `[2]`（`02-notify-auth.js`）に「`src/scrapers/` 内にフォールバック以外の 8080 固定 URL を書かないこと」の検査を追加。
+
 ## 2026-11-27 自動デプロイが、前提の安全ガードを入れないまま有効になっていた
 
 - **何が起きたか**: `auto-deploy.sh`（5 分ごとの cron）は「dirty な作業ツリーなら中止・staging は `staging` ブランチへ反映、のガードを入れるまで有効化しない」方針（§7.6・回帰テスト [18] のコメント）だったが、PR #106 で実行権限が付き、ガードの無いまま動いていた。調査で次が分かった（実害の発生は未確認）:

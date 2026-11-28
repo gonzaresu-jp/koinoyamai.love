@@ -40,7 +40,7 @@ const PUBSUBHUBBUB_HUB = 'https://pubsubhubbub.appspot.com/subscribe';
 
 let NOTIFY_CONFIG = {
     token: null,
-    apiUrl: 'http://localhost:8080/api/notify',
+    apiUrl: process.env.NOTIFY_API_URL || 'http://localhost:8080/api/notify',
     hmacSecret: null
 };
 

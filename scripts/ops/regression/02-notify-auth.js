@@ -37,5 +37,28 @@ module.exports = {
       body, headers: { "x-notify-token": TOKEN, "x-notify-hmac": sig.hmac, "x-notify-timestamp": sig.ts },
     });
     ok("完全認証 -> 200 & suppressed:true (DISABLE_NOTIFICATIONS)", good.status === 200 && good.json && good.json.suppressed === true, `got ${good.status} ${good.raw.slice(0, 120)}`);
+
+    // 再発防止（2026-11-29 事故）: src/scrapers/ にポート 8080 固定の無条件 URL を書かないこと
+    const scrapersDir = path.join(projectDir, "src", "scrapers");
+    const bad8080 = [];
+    const url8080Re = /(?:localhost|127\.0\.0\.1):8080/;
+    for (const ent of fs.readdirSync(scrapersDir, { withFileTypes: true })) {
+      if (!ent.isFile() || !ent.name.endsWith(".js")) continue;
+      const lines = fs.readFileSync(path.join(scrapersDir, ent.name), "utf8").split(/\r?\n/);
+      lines.forEach((line, i) => {
+        const t = line.trim();
+        if (!t || t.startsWith("//") || t.startsWith("*")) return;
+        if (url8080Re.test(t) && !/(\|\||catch)/.test(t)) {
+          bad8080.push(`${ent.name}:${i + 1}`);
+        }
+      });
+    }
+    ok("src/scrapers/ に無条件の 8080 固定 URL が残っていない", bad8080.length === 0, bad8080.join(", "));
+    const fanboxSrc = fs.readFileSync(path.join(scrapersDir, "fanbox.js"), "utf8");
+    const twitterSrc = fs.readFileSync(path.join(scrapersDir, "twitter.js"), "utf8");
+    ok("fanbox.js が NOTIFY_API_URL と DISABLE_NOTIFICATIONS を参照する",
+      fanboxSrc.includes("NOTIFY_API_URL") && fanboxSrc.includes("DISABLE_NOTIFICATIONS"));
+    ok("twitter.js が NOTIFY_API_URL と DISABLE_NOTIFICATIONS を参照する",
+      twitterSrc.includes("NOTIFY_API_URL") && twitterSrc.includes("DISABLE_NOTIFICATIONS"));
   },
 };

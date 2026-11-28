@@ -25,7 +25,7 @@ const STATE_FILE = path.join(LOGS_DIR, 'bilibili-state.json');
 
 const DEFAULT_NOTIFY_CONFIG = {
   token: null,
-  apiUrl: 'http://localhost:8080/api/notify',
+  apiUrl: process.env.NOTIFY_API_URL || 'http://localhost:8080/api/notify',
   hmacSecret: null
 };
 
@@ -278,6 +278,10 @@ function getNextDelayMs() {
 ========================================================= */
 
 async function sendNotify(parsed) {
+  if (process.env.DISABLE_NOTIFICATIONS === '1' || process.env.DISABLE_NOTIFICATIONS === 'true') {
+    console.log('[bilibili-dynamic] notify suppressed (DISABLE_NOTIFICATIONS):', parsed?.id);
+    return;
+  }
   const payload = {
     type: 'bilibili',
     settingKey: 'bilibili',
