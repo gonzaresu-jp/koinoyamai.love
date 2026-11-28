@@ -40,6 +40,8 @@ async function writeJsonAtomic(filePath, data, { gzip = true } = {}) {
       const gzBuf = await gzipAsync(buf, { level: 6 });
       await writeBufferAtomic(`${filePath}.gz`, gzBuf);
     } catch (e) {
+      // 古い .gz が残ると nginx gzip_static が古い内容を返し続けるため削除する
+      try { await fs.promises.unlink(`${filePath}.gz`); } catch (_) {}
       console.warn("[atomic-write] gzip sidecar write skipped:", e && e.message ? e.message : e);
     }
   }

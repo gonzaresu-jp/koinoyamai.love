@@ -44,7 +44,14 @@ async function fetchJson(pathWithQuery, timeoutMs = FETCH_TIMEOUT_MS) {
   }
 }
 
-/** 1 動画分の字幕・チャプター有無を nassy から軽量取得する（失敗時は null） */
+/** HTTP ステータスから有無を判定する（200=true / 404=false / 5xx等は判定不能=null） */
+function badgeFlagFromStatus(status) {
+  if (status === 200) return true;
+  if (status === 404) return false;
+  return null;
+}
+
+/** 1 動画分の字幕・チャプター有無を nassy から軽量取得する（一時障害・5xx等は null を返し前回値を維持） */
 async function fetchVideoBadges(videoId) {
   try {
     const fetchStatus = async (p) => {
@@ -57,16 +64,16 @@ async function fetchVideoBadges(videoId) {
       fetchStatus(`/api/transcript/${videoId}?from_ms=1&to_ms=2`),
       fetchStatus(`/api/chapters/${videoId}`),
     ]);
-    let has_transcript = false;
+    const has_transcript = badgeFlagFromStatus(trRes.status);
+    const has_chapters = badgeFlagFromStatus(chRes.status);
+    if (has_transcript === null || has_chapters === null) return null;
     let transcript_source = null;
-    if (trRes.status === 200) {
-      has_transcript = true;
+    if (has_transcript) {
       try {
         const body = await trRes.json();
         transcript_source = (body && body.meta && body.meta.source) || null;
       } catch (_) {}
     }
-    const has_chapters = chRes.status === 200;
     return { has_transcript, transcript_source, has_chapters };
   } catch (_) {
     return null;
@@ -338,5 +345,6 @@ module.exports = {
   startArchiveSnapshotSync,
   querySnapshotVideos,
   compareVideos,
+  badgeFlagFromStatus,
   _setArchiveSnapshotForTest,
 };

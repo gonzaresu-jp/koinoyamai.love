@@ -200,6 +200,7 @@ function register(app, db) {
       );
 
       if (result.changes === 0) return res.status(404).json({ error: 'Event not found' });
+      try { require('../services/events-snapshot').scheduleEventsSnapshotUpdate(); } catch (_) {}
       res.json({ success: true, updated: true });
     } catch (e) {
       const msg = String(e?.message || '');

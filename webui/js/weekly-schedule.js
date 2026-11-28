@@ -121,13 +121,28 @@ function waitAuthResolved() {
   });
 }
 
+const EVENTS_SNAPSHOT_TTL_MS = 60 * 1000;
 let _eventsSnapshotPromise = null;
+let _eventsSnapshotFetchedAt = 0;
+function invalidateEventsSnapshot() {
+  _eventsSnapshotPromise = null;
+  _eventsSnapshotFetchedAt = 0;
+}
 function getEventsSnapshot() {
-  if (!_eventsSnapshotPromise) {
+  const now = Date.now();
+  if (!_eventsSnapshotPromise || (now - _eventsSnapshotFetchedAt) >= EVENTS_SNAPSHOT_TTL_MS) {
+    _eventsSnapshotFetchedAt = now;
     _eventsSnapshotPromise = fetch('/events-snapshot.json', { cache: 'no-cache' })
       .then(r => (r.ok ? r.json() : null))
-      .then(d => (d && Array.isArray(d.events) && d.rangeFrom && d.rangeTo ? d : null))
-      .catch(() => null);
+      .then(d => {
+        if (d && Array.isArray(d.events) && d.rangeFrom && d.rangeTo) return d;
+        invalidateEventsSnapshot();
+        return null;
+      })
+      .catch(() => {
+        invalidateEventsSnapshot();
+        return null;
+      });
   }
   return _eventsSnapshotPromise;
 }
@@ -868,6 +883,7 @@ function resetToCurrentWeek() {
 
 function enableAutoReload(intervalMinutes = 5) {
   setInterval(() => {
+    invalidateEventsSnapshot();
     if (currentViewMode === 'month') {
       loadMonthlySchedule('weekly-schedule');
     } else {

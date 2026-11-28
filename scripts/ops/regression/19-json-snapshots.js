@@ -23,7 +23,7 @@ module.exports = {
     console.log("\n[19] JSON スナップショット（通知統計 / アーカイブ / スケジュール / gzip）");
 
     const { writeJsonAtomic, readJsonSyncSafe } = require(path.join(projectDir, "services/atomic-write"));
-    const { querySnapshotVideos } = require(path.join(projectDir, "services/archive-snapshot"));
+    const { querySnapshotVideos, badgeFlagFromStatus } = require(path.join(projectDir, "services/archive-snapshot"));
 
     // 1. アトミック書き込み + 事前 gzip 圧縮の検証
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mai-snap-test-"));
@@ -54,6 +54,8 @@ module.exports = {
 
     const paged = querySnapshotVideos(sampleSnap, { sort: "duration_desc", limit: 1, offset: 1 });
     ok("querySnapshotVideos: 配信時間降順 + ページング", paged.total === 3 && paged.videos.length === 1 && paged.videos[0].video_id === "aaaaaaaaaaa");
+    ok("badgeFlagFromStatus: 200=true / 404=false / 500・429=null（一時障害を false 扱いしない）",
+      badgeFlagFromStatus(200) === true && badgeFlagFromStatus(404) === false && badgeFlagFromStatus(500) === null && badgeFlagFromStatus(429) === null);
 
     // 3. 通知統計・スケジュールスナップショット JSON の分離生成と snapshot 返却
     const histBase = path.basename(DB_NAME, path.extname(DB_NAME));
