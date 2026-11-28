@@ -31,7 +31,7 @@ include __DIR__ . '/head.php';
 
         <p class="wk-note">
             このページは<strong>仮公開</strong>です。検索エンジンには表示されず、URLを知っている人だけが閲覧できます。
-            記事本文は手作成（最終更新: 2026年10月16日）。本文中の<span class="wk-cite">[数字]</span>はページ末尾の出典に対応します。
+            記事本文は手作成（最終更新: 2026年11月29日）。本文中の<span class="wk-cite">[数字]</span>はページ末尾の出典に対応します。
         </p>
 
         <div class="wk-layout">
@@ -129,15 +129,15 @@ include __DIR__ . '/head.php';
                         <li><b>2022年3月</b> — 12日、<a href="https://vtuberfesjapan.jp/" target="_blank" rel="noopener">VTuber Fes Japan 2022</a>のアンバサダーに就任<a class="wk-cite" href="#src-3">[3]</a>。</li>
                         <li><b>4月</b> — ファンクラブ「舞踏会」（Fanicon）を開設<a class="wk-cite" href="#src-3">[3]</a>。15日に渋谷モディでポップアップストアを開催<a class="wk-cite" href="#src-3">[3]</a>。29日・30日、VTuber Fes Japan 2022が幕張メッセで開催<a class="wk-cite" href="#src-3">[3]</a>。</li>
                         <li><b>5月</b> — YouTubeの誤BANでチャンネルが停止し、11日には「<a href="https://www.youtube.com/watch?v=8pqXDc6xkSI" target="_blank" rel="noopener">誤BANからの爆速復活</a>」と謳った配信で復帰を果たした<a class="wk-cite" href="#src-4">[4]</a>。16日、カプとれ×プロプロプロダクション2期生コラボが決定<a class="wk-cite" href="#src-3">[3]</a>。22日、<a href="https://camp-fire.jp/projects/512162/view" target="_blank" rel="noopener">CAMPFIRE</a>で「恋乃夜まい3D化支援プロジェクト！」を開始し、開始1時間で300万円の目標を達成<a class="wk-cite" href="#src-3">[3]</a><a class="wk-cite" href="#src-8">[8]</a>。</li>
-                        <li><b>6月</b> — 21日、3D化支援プロジェクトを終了し、最終調達額809万円<a class="wk-cite" href="#src-8">[8]</a>。25日、ニコニコのスペシャル生放送『VTuberのあそびば〜ニコニコVパーク〜 Vの占い館 #3』に出演<a class="wk-cite" href="#src-15">[15]</a>。</li>
+                        <li><b>6月</b> — 3D化支援プロジェクトが終了し、最終調達額809万円。ストレッチゴール500万円の達成で新衣装の制作も決定した<a class="wk-cite" href="#src-8">[8]</a>。25日、ニコニコのスペシャル生放送『VTuberのあそびば〜ニコニコVパーク〜 Vの占い館 #3』に出演<a class="wk-cite" href="#src-15">[15]</a>。</li>
                         <li><b>7月</b> — チャンネルの総再生回数が累計1000万回を突破<a class="wk-cite" href="#src-3">[3]</a>。</li>
-                        <li><b>8月</b> — 20日、新衣装をお披露目。「#恋乃夜まい新衣装」がトレンド入りした<a class="wk-cite" href="#src-1">[1]</a>。</li>
-                        <li><b>11月</b> — 12日から20日までパセラリゾーツ×プロプロプロダクション「プロプロカフェ」に参加<a class="wk-cite" href="#src-3">[3]</a>。16日に1stアルバム『PROPRISM』（収録曲「喜劇」）をリリース<a class="wk-cite" href="#src-3">[3]</a>。</li>
+                        <li><b>8月</b> — 20日、1st新衣装をお披露目。「#恋乃夜まい新衣装」がトレンド入りした<a class="wk-cite" href="#src-1">[1]</a>。</li>
+                        <li><b>11月</b> — 12日から20日までパセラリゾーツ×プロプロプロダクション「プロプロカフェ」に参加<a class="wk-cite" href="#src-3">[3]</a>。16日、プロプロプロダクション所属VTuber10名によるコンピレーション・カバーアルバム『PROPRISM』が発売され、星野源「喜劇」のカバーで参加<a class="wk-cite" href="#src-33">[33]</a>（サブスクリプション配信は12月23日に解禁<a class="wk-cite" href="#src-33">[33]</a>）。</li>
                         <li><b>12月</b> — 17日、録り下ろしASMRボイス搭載イヤフォンの予約販売が開始<a class="wk-cite" href="#src-11">[11]</a>。</li>
                         <li><b>2023年2月</b> — 18日、プロプロプロダクションとして『ひぐらしのなく頃に』同時視聴番組に出演（咲夜あずさ・白瀬あおい・猟奇ちゃきと）<a class="wk-cite" href="#src-3">[3]</a>。</li>
                         <li><b>3月</b> — 1日、プロプロプロダクションのグループ再編によりめるれっとへ移籍<a class="wk-cite" href="#src-1">[1]</a>。</li>
                         <li><b>5月</b> — 18日から6月7日にかけて渋谷・MAGNET by SHIBUYA109で開催されたVTuberイベント『渋谷をジャックせよ！』のアンバサダーを務め、6月3日に個人のリアルイベント回を開催<a class="wk-cite" href="#src-17">[17]</a>。</li>
-                        <li><b>6月</b> — 18日、3Dモデルが完成し、単独初ライブを実施<a class="wk-cite" href="#src-3">[3]</a>。20日、ニコニコ公式番組『あつまれ！ばーちゃる！ Vol.7』に急遽代理（MC代打）として出演（<a href="https://live.nicovideo.jp/watch/lv341460582" target="_blank" rel="noopener">放送アーカイブ</a>）。</li>
+                        <li><b>6月</b> — 18日、3Dお披露目配信を実施（歌唱・胸キュンセリフ企画・運動会・リアル膝枕ASMRなど）<a class="wk-cite" href="#src-31">[31]</a>。3Dモデルの制作はWonderful Works（メインモデラー：pfy）<a class="wk-cite" href="#src-8">[8]</a>。20日、ニコニコ公式番組『あつまれ！ばーちゃる！ Vol.7』に急遽代理（MC代打）として出演（<a href="https://live.nicovideo.jp/watch/lv341460582" target="_blank" rel="noopener">放送アーカイブ</a>）。</li>
                         <li><b>9月</b> — 21日、2年半記念配信で「まい母」が初登場し、母とのコラボを実施<a class="wk-cite" href="#src-6">[6]</a>（<a href="https://www.youtube.com/live/H8WDVT1VOcU" target="_blank" rel="noopener">配信アーカイブ</a>）。</li>
                         <li><b>10月</b> — 15日、2nd新衣装をお披露目<a class="wk-cite" href="#src-6">[6]</a>。24日から30日、SHIBUYA TSUTAYA（スクランブル交差点前店舗）で開催のVTuberイベント『V-Stage SHIBUYA TSUTAYA』に咲夜あずさと並んで出演<a class="wk-cite" href="#src-16">[16]</a>。</li>
                         <li><b>11月</b> — 18日、大阪・心斎橋の4会場で開催されたサーキットフェス『Osaka VTuberCircuit FES vol.2』に第一弾出演者として参加（めるれっと枠）<a class="wk-cite" href="#src-5">[5]</a>。</li>
@@ -147,7 +147,7 @@ include __DIR__ . '/head.php';
                         <li><b>4月</b> — 5日、チャンネル登録者28万人を突破<a class="wk-cite" href="#src-30">[30]</a>。</li>
                         <li><b>7月</b> — 15日、メインチャンネルの退避先としてサブチャンネルを開設したことを配信で発表（<a href="https://www.youtube.com/watch?v=GFdbYwbicDs" target="_blank" rel="noopener">発表配信</a>・<a href="https://www.youtube.com/@koinoyamaisub" target="_blank" rel="noopener">サブチャンネル</a>）。</li>
                         <li><b>9月</b> — 17日、チャンネル登録者29万人を突破<a class="wk-cite" href="#src-30">[30]</a><a class="wk-cite" href="#src-18">[18]</a>。</li>
-                        <li><b>2025年1月</b> — 11日、配信でプロフィールに関するクイズ企画を実施<a class="wk-cite" href="#src-6">[6]</a>。17日、誕生日配信「#まい誕生祭」を開催（光回線工事の都合で本来の1月7日から延期）<a class="wk-cite" href="#src-6">[6]</a>。23日、新衣装をお披露目<a class="wk-cite" href="#src-6">[6]</a>。</li>
+                        <li><b>2025年1月</b> — 11日、配信でプロフィールに関するクイズ企画を実施<a class="wk-cite" href="#src-6">[6]</a>。17日、誕生日配信「#まい誕生祭」を開催（光回線工事の都合で本来の1月7日から延期）<a class="wk-cite" href="#src-6">[6]</a>。23日、3rd新衣装をお披露目<a class="wk-cite" href="#src-6">[6]</a>。</li>
                         <li><b>3月</b> — 20日から23日にかけて、4周年記念配信「だーりんのお名前書き」を3日間開催<a class="wk-cite" href="#src-6">[6]</a>。</li>
                         <li><b>7月</b> — 17日、恋乃夜まいを0期生兼コンテンツプロデューサーとしてVTuber事務所「<a href="https://vkano.jp/" target="_blank" rel="noopener">ぶいカノ</a>」が設立され、移籍<a class="wk-cite" href="#src-2">[2]</a>。19日、ぶいカノのタレント「澄白レイ」がデビュー<a class="wk-cite" href="#src-2">[2]</a>。</li>
                         <li><b>9月</b> — 1日、澄白レイとのコラボ「#あましお」に出演<a class="wk-cite" href="#src-19">[19]</a>。6日、ぶいカノのタレント「休癒ゆい」がデビュー<a class="wk-cite" href="#src-2">[2]</a>。</li>
@@ -168,7 +168,7 @@ include __DIR__ . '/head.php';
 
                     <p>一人称は「まい」<a class="wk-cite" href="#src-31">[31]</a>、リスナーのことを「だーりん」と呼び<a class="wk-cite" href="#src-2">[2]</a>、配信開始時の挨拶は「こんまい！」、終了時は「おつゆゆ」<a class="wk-cite" href="#src-3">[3]</a>。「おつゆゆ」に公式な意味はない（本人曰く「可愛いから」）が、由来は中国語の配信で「ゆゆ」という謎の発音が爆笑を呼んだ流れであると語っている。中国語で「ゆ」は魚という意味だと語り<button type="button" class="wk-say" data-text="鱼" data-lang="zh-CN" aria-label="中国語「魚」の発音を再生"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3z"/><path fill="currentColor" d="M16.5 12a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/><path d="M19 8.6a6.8 6.8 0 0 1 0 6.8" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>、実際には終わりの挨拶ではリスナーから「おつ魚」と呼ばれていることもある<a class="wk-cite" href="#src-31">[31]</a>（<a href="https://www.youtube.com/watch?v=3ZMpmHoZp7U&amp;t=1831s" target="_blank" rel="noopener">2025年1月11日の配信</a> 30:31〜）。この終わりの挨拶は、配信後に合言葉をアーカイブ用へ切り替え忘れしないための合図であることもあると説明されている<a class="wk-cite" href="#src-31">[31]</a>。ASMRや囁きの配信では低めの声でゆっくり喋る<a class="wk-cite" href="#src-2">[2]</a>。</p>
 
-                    <p>保育の資格を所持しており、ピアノが特技。趣味は謎解きやバチェラーの視聴で、好きなお酒はモーツァルトのチョコレートリキュール。ゲームは苦手な方面んでいたが、好きになってきていると語っている<a class="wk-cite" href="#src-3">[3]</a>。猫を飼っており、以前は「てち」、今は「プディくん」と暮らしている。どちらもスコティッシュフォールドで、プディくんは「鼻が低くてまん丸いお顔」が好きなようだ<a class="wk-cite" href="#src-31">[31]</a>（<a href="https://www.youtube.com/live/Vb9rE7toZ-8" target="_blank" rel="noopener">2023年10月17日の配信</a>）。VTuberになってからは引っ越しを3回も経験している<a class="wk-cite" href="#src-31">[31]</a>。最近は<a href="https://ja.wikipedia.org/wiki/%E3%83%91%E3%83%9A%E3%83%83%E3%83%88%E3%82%B9%E3%83%B3%E3%82%B9%E3%83%B3" target="_blank" rel="noopener">パペットスンスン</a>にハマっている。</p>
+                    <p>保育の資格を所持しており、ピアノが特技。趣味は謎解きやバチェラーの視聴で、好きなお酒はモーツァルトのチョコレートリキュール。ゲームは苦手な方だったが、好きになってきていると語っている<a class="wk-cite" href="#src-3">[3]</a>。猫を飼っており、以前は「てち」、今は「プディくん」と暮らしている。どちらもスコティッシュフォールドで、プディくんは「鼻が低くてまん丸いお顔」が好きなようだ<a class="wk-cite" href="#src-31">[31]</a>（<a href="https://www.youtube.com/live/Vb9rE7toZ-8" target="_blank" rel="noopener">2023年10月17日の配信</a>）。VTuberになってからは引っ越しを3回も経験している<a class="wk-cite" href="#src-31">[31]</a>。最近は<a href="https://ja.wikipedia.org/wiki/%E3%83%91%E3%83%9A%E3%83%83%E3%83%88%E3%82%B9%E3%83%B3%E3%82%B9%E3%83%B3" target="_blank" rel="noopener">パペットスンスン</a>にハマっている。</p>
 
                      <p>ADHD（注意欠如・多動症）と診断されており、自身の配信で公表している。2024年9月の29万人大感謝ASMR配信では「昔からADHDで文章読むの苦手だけど100点とか取ってた」と学生時代の努力のエピソードを語り、聞いた曲をそっくり再現する耳コピや脳が覚醒して眠れない夜については「ADHDのフル活用」と表現するなど、特性をユーモアを交えて話す場面がある<a class="wk-cite" href="#src-18">[18]</a>。2025年9月のコラボ配信では精神的な検査でオールクリアの結果とADHDとの診断を受けたことを明かし<a class="wk-cite" href="#src-19">[19]</a>、2026年4月には薬を飲まないという選択や、ADHDによる短期記憶の困難さについても語っている<a class="wk-cite" href="#src-20">[20]</a>。</p>
 
@@ -189,7 +189,8 @@ include __DIR__ . '/head.php';
                                 <figcaption>立ち絵</figcaption>
                             </figure>
                         </div>
-                        <p>デビュー時からの衣装。黒のロングヘアーにパープルのツートンメッシュ、左目近くに泣きぼくろ、右耳に大きめのピアスという容姿はこの初期アバターの特徴として知られる<a class="wk-cite" href="#src-1">[1]</a>。</p>
+                        <p>デビュー時からの衣装。黒のロングヘアーにパープルのツートンメッシュ、左目近くに泣きぼくろ、ピアスは右耳に2つ・左耳に1つという容姿はこの初期アバターの特徴として知られる<a class="wk-cite" href="#src-1">[1]</a><a class="wk-cite" href="#src-31">[31]</a>。</p>
+                        <p>服装は、グレーのオフショルダーのリブニット＋黒のタイトミニスカート（紫のベルト・裾レース）に黒のボディハーネスを合わせ、その上に裏地が赤紫〜ピンクのグラデーションになった黒のロングローブ（背中の編み上げ、赤リボンと紫の宝石）を羽織る構成。足元は透け感のある黒ストッキング（左太ももにベルト、右脚にツタの装飾）と黒の編み上げヒール<a class="wk-cite" href="#src-31">[31]</a>。ASMRやゲーム配信では、ローブの装飾が画面に刺さるため、ローブを脱いだ軽装でいることが多い<a class="wk-cite" href="#src-31">[31]</a>。</p>
                         <div class="wk-video-list">
                             <div class="wk-video-card">
                                 <a class="wk-video-thumb" href="https://www.youtube.com/watch?v=9_NKkfrQODc" target="_blank" rel="noopener" aria-label="初配信アーカイブをYouTubeで開く">
@@ -215,7 +216,7 @@ include __DIR__ . '/head.php';
                                 <figcaption>新衣装の3色バリエーション</figcaption>
                             </figure>
                         </div>
-                        <p>長い髪をポニーテールで一纏めにした、ナイトガウン風のデザイン。リボンとバラの装飾が施され、黒・白・グレーの3種のバリエーションがあり、初期の髪型とも互換とされる<a class="wk-cite" href="#src-31">[31]</a>。「#恋乃夜まい新衣装」がトレンド入りするなど話題を集めた<a class="wk-cite" href="#src-1">[1]</a>。お披露目はASMRでの「お披露目パーティー」で行っている（<a href="https://www.youtube.com/live/F2QbliQEkLA" target="_blank" rel="noopener">配信アーカイブ</a>）<a class="wk-cite" href="#src-6">[6]</a>。</p>
+                        <p>本人呼称は「ベビードール」。長い髪をポニーテールにまとめた、キャミソール型のワンピースである。制作はイラスト：MAIRO／Live2D：はちゃち<a class="wk-cite" href="#src-1">[1]</a>。胸元のリボンとバラ、サイドの透けレース、左肩紐のずり落ちが特徴で、お揃いのフリルガーターとTストラップヒールを合わせる<a class="wk-cite" href="#src-31">[31]</a>。当初は別案で迷走し、最終的にプロプロ社長に相談して決まったデザインで、左肩紐をずらすアイデアのみ本人の発案<a class="wk-cite" href="#src-31">[31]</a>。黒・白・グレーの3色切替があり、初期のロング髪との互換、ピアスの着脱、照れ顔・ハイライト消しの表情差分のほか、ファンクラブ限定のおへそ差分も用意された<a class="wk-cite" href="#src-31">[31]</a>。「#恋乃夜まい新衣装」がトレンド入りするなど話題を集めた<a class="wk-cite" href="#src-1">[1]</a>。お披露目はASMRでの「お披露目パーティー」で行っている（<a href="https://www.youtube.com/live/F2QbliQEkLA" target="_blank" rel="noopener">配信アーカイブ</a>）<a class="wk-cite" href="#src-6">[6]</a>。</p>
                         <p>配信中の字幕でもディテールが次々と語られており、リボンの多いスカート（<a href="https://www.youtube.com/watch?v=F2QbliQEkLA&t=2191s" target="_blank" rel="noopener">36:31</a>）、サイドから透けて見える紐（<a href="https://www.youtube.com/watch?v=F2QbliQEkLA&t=2406s" target="_blank" rel="noopener">40:06</a>）、ハイヒール（<a href="https://www.youtube.com/watch?v=F2QbliQEkLA&t=3625s" target="_blank" rel="noopener">60:25</a>）、ガーター（<a href="https://www.youtube.com/watch?v=F2QbliQEkLA&t=5494s" target="_blank" rel="noopener">91:34</a>）といったパーツを本人が紹介している<a class="wk-cite" href="#src-31">[31]</a>。</p>
                         <div class="wk-video-list">
                             <div class="wk-video-card">
@@ -250,6 +251,7 @@ include __DIR__ . '/head.php';
                                 <figcaption>新衣装と初期衣装</figcaption>
                             </figure>
                         </div>
+                        <p>CAMPFIRE「3D化支援プロジェクト」のストレッチゴール500万円達成で制作が決まった、冬のデート服<a class="wk-cite" href="#src-8">[8]</a>。制作はイラスト：MAIRO／Live2D：はちゃち<a class="wk-cite" href="#src-1">[1]</a>。本体は黒のホルターネック・肩出し長袖のタイトなロングワンピース（左脚にスリット、ウエストにリボン）に黒のショートブーツ。白のファーコートは「前を閉じる・肩掛け・脱ぐ」の3パターンの切り替えと「寒いよ」ポーズが付く<a class="wk-cite" href="#src-31">[31]</a>。ファンクラブ限定の過激な差分もある<a class="wk-cite" href="#src-31">[31]</a>。</p>
                         <p>お披露目もASMR配信で実施され（<a href="https://www.youtube.com/live/dre1nHDH148" target="_blank" rel="noopener">配信アーカイブ</a>）、2日後の17日には「新衣装で初めての昼雑談」を行った<a class="wk-cite" href="#src-31">[31]</a>。お披露目配信ではファンによる衣装予想コーナーが実施され、カーディガンにコートを描いた予想は「大正解」とされた（<a href="https://www.youtube.com/watch?v=dre1nHDH148&t=1098s" target="_blank" rel="noopener">18:18</a>）<a class="wk-cite" href="#src-31">[31]</a>。昼雑談では「インナーカラーが際立つ衣装」という視聴者の評を読み上げて喜んでいる（<a href="https://www.youtube.com/watch?v=Vb9rE7toZ-8&t=1287s" target="_blank" rel="noopener">21:27</a>）<a class="wk-cite" href="#src-31">[31]</a>。</p>
                         <p>さらにこの配信では、新衣装の髪型を「今までの衣装」と組み合わせられる仕様（初期衣装や「ベビードール」との組み合わせ）も発表されている（<a href="https://www.youtube.com/watch?v=dre1nHDH148&t=3971s" target="_blank" rel="noopener">66:11</a>）<a class="wk-cite" href="#src-31">[31]</a>。</p>
                         <div class="wk-video-list">
@@ -277,8 +279,9 @@ include __DIR__ . '/head.php';
                                 <figcaption>胸露出スタイル</figcaption>
                             </figure>
                         </div>
-                        <p>「ドキドキ可愛いよ…」をキャッチコピーにしたお披露目配信で公開（<a href="https://www.youtube.com/live/H57owTotDiQ" target="_blank" rel="noopener">配信アーカイブ</a>）<a class="wk-cite" href="#src-31">[31]</a>。誕生日直後の配信日程で登場した<a class="wk-cite" href="#src-31">[31]</a>。</p>
-                        <p>本人説明では、<strong>ホットパンツ仕様でスカートではなく「下から覗けない」絶対領域ガード付き</strong>（<a href="https://www.youtube.com/watch?v=H57owTotDiQ&t=4624s" target="_blank" rel="noopener">77:04</a>）、前髪のピンを外せる設計（<a href="https://www.youtube.com/watch?v=H57owTotDiQ&t=3185s" target="_blank" rel="noopener">53:05</a>）、腕にリードを持たせるパーツ（モデラーが頼みもしないのに追加し「正解」と喜んだ）、イヤリング着用、クロマキー素材づくり用のグリーンバッグ同梱（<a href="https://www.youtube.com/watch?v=H57owTotDiQ&t=3845s" target="_blank" rel="noopener">64:05</a>）などが明かされている<a class="wk-cite" href="#src-31">[31]</a>。予想コーナーでは透け感・露出度の高さも「めっちゃ露出度高め」と同意されている（<a href="https://www.youtube.com/watch?v=H57owTotDiQ&t=1136s" target="_blank" rel="noopener">18:56</a>）<a class="wk-cite" href="#src-31">[31]</a>。髪型は複数（おさげなど）に切り替え可能<a class="wk-cite" href="#src-31">[31]</a>。</p>
+                        <p>コンセプトは「おうち用わんこ（子犬／まいぬ）」衣装。約1年半前に友人がデザイン案を考案し、2nd新衣装より先に制作が進んでいた<a class="wk-cite" href="#src-31">[31]</a>。制作はイラスト：MAIRO／Live2D：はちゃち<a class="wk-cite" href="#src-1">[1]</a>。「ドキドキ可愛いよ…」をキャッチコピーにしたお披露目配信で公開（<a href="https://www.youtube.com/live/H57owTotDiQ" target="_blank" rel="noopener">配信アーカイブ</a>）<a class="wk-cite" href="#src-31">[31]</a>。誕生日直後の配信日程で登場した<a class="wk-cite" href="#src-31">[31]</a>。</p>
+                        <p>黒のもふもふベアトップ（ビジュー付き）＋もふもふのホットパンツ＋リストバンド＋白のガーター付き網タイツ＋スリッパという構成で、動く黒い垂れ犬耳、揺れる尻尾、ピンクの首輪とリードはいずれも着脱可能<a class="wk-cite" href="#src-31">[31]</a>。髪は三つ編みのおさげで、インナーカラーがピンク寄りに薄いのは「耳と尻尾を生やすのに髪の魔力を使ったため」という設定<a class="wk-cite" href="#src-31">[31]</a>。YouTubeのお披露目では胸元を引き上げて隠しており、本来の胸開きや脱衣系の差分は<a href="https://twitcasting.tv/c:koinoya_mai/movie/809744596" target="_blank" rel="noopener">ツイキャス（FANBOX限定配信）</a>で公開された<a class="wk-cite" href="#src-34">[34]</a>。</p>
+                        <p>本人説明では、<strong>ホットパンツ仕様でスカートではなく「下から覗けない」絶対領域ガード付き</strong>（<a href="https://www.youtube.com/watch?v=H57owTotDiQ&t=4624s" target="_blank" rel="noopener">77:04</a>）、前髪のピンを外せる設計（<a href="https://www.youtube.com/watch?v=H57owTotDiQ&t=3185s" target="_blank" rel="noopener">53:05</a>）、腕にリードを持たせるパーツ（モデラーが頼みもしないのに追加し「正解」と喜んだ）、イヤリング着用、クロマキー素材づくり用のグリーンバック同梱（<a href="https://www.youtube.com/watch?v=H57owTotDiQ&t=3845s" target="_blank" rel="noopener">64:05</a>）などが明かされている<a class="wk-cite" href="#src-31">[31]</a>。予想コーナーでは透け感・露出度の高さも「めっちゃ露出度高め」と同意されている（<a href="https://www.youtube.com/watch?v=H57owTotDiQ&t=1136s" target="_blank" rel="noopener">18:56</a>）<a class="wk-cite" href="#src-31">[31]</a>。髪型は複数（おさげなど）に切り替え可能<a class="wk-cite" href="#src-31">[31]</a>。</p>
                         <div class="wk-video-list">
                             <div class="wk-video-card">
                                 <a class="wk-video-thumb" href="https://www.youtube.com/watch?v=H57owTotDiQ" target="_blank" rel="noopener" aria-label="3rd新衣装お披露目配信をYouTubeで開く">
@@ -287,6 +290,28 @@ include __DIR__ . '/head.php';
                                 <div class="wk-video-body">
                                     <a class="wk-video-title" href="https://www.youtube.com/watch?v=H57owTotDiQ" target="_blank" rel="noopener"><b>【新衣装お披露目👗✨】ドキドキ可愛いよ…💖最後まで見てね🥰【#恋乃夜まい】KU100/Whispering/Japanese</b></a>
                                     <span>2025年1月23日・新衣装お披露目配信<a class="wk-cite" href="#src-6">[6]</a></span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="wk-card">
+                        <h3>3Dモデル（2023年6月18日）</h3>
+                        <div class="wk-costume-gallery">
+                            <figure class="wk-costume-item">
+                                <a href="/3dmai_big.webp"><img src="/3dmai.webp" alt="恋乃夜まいの3Dモデル" loading="lazy" decoding="async" /></a>
+                                <figcaption>3Dモデル（初期衣装ベース）</figcaption>
+                            </figure>
+                        </div>
+                        <p>2023年6月18日の3Dお披露目配信で初公開された3Dモデル。初期衣装がベースで、背中の大きなマントは着脱可能<a class="wk-cite" href="#src-31">[31]</a>。制作は株式会社Wonderful Works、メインモデラーはpfy氏が担当した<a class="wk-cite" href="#src-8">[8]</a>。お披露目配信では歌唱3曲（東京事変「女の子は誰でも」、RIP SLYME「楽園ベイベー」、椎名林檎「ギブス」）、胸キュンセリフ企画、運動会、リアル膝枕ASMRなどが行われた<a class="wk-cite" href="#src-31">[31]</a>。</p>
+                        <div class="wk-video-list">
+                            <div class="wk-video-card">
+                                <a class="wk-video-thumb" href="https://www.youtube.com/watch?v=fA2E44rtsXM" target="_blank" rel="noopener" aria-label="3Dお披露目配信をYouTubeで開く">
+                                    <img src="https://i.ytimg.com/vi/fA2E44rtsXM/mqdefault.jpg" alt="" width="160" height="90" loading="lazy" decoding="async" />
+                                </a>
+                                <div class="wk-video-body">
+                                    <a class="wk-video-title" href="https://www.youtube.com/watch?v=fA2E44rtsXM" target="_blank" rel="noopener"><b>3Dお披露目配信</b></a>
+                                    <span>2023年6月18日・3Dモデルお披露目（歌唱・ASMR企画など）<a class="wk-cite" href="#src-6">[6]</a></span>
                                 </div>
                             </div>
                         </div>
@@ -322,7 +347,7 @@ include __DIR__ . '/head.php';
                              <li id="src-31">本サイトの字幕・コメント全文検索・配信要約 — 配信内の発言引用（一人称・24万歳・記念日・おつゆゆ・衣装ディテール等）</li>
                              <li id="src-32">本サイトの集計統計（カテゴリ比率・収録本数・総配信時間）— ASMR最多約4割・主な活動・約820本・2,000時間以上</li>
                             <li id="src-7"><a href="https://web.archive.org/web/20240316073448/https://koinoya-mai.fanbox.cc/" target="_blank" rel="noopener">Wayback Machine</a>（koinoya-mai.fanbox.cc 最初の記録 2024年3月16日／fanicon.net/fancommunities/4401 は2022年から記録）— ファンクラブのFanicon「舞踏会」からPixiv Fanboxへの移行時期</li>
-                             <li id="src-8"><a href="https://camp-fire.jp/projects/512162/view" target="_blank" rel="noopener">CAMPFIRE「恋乃夜まい3D化支援プロジェクト！」</a> — 開始1時間で300万円達成・最終調達額809万円</li>
+                             <li id="src-8"><a href="https://camp-fire.jp/projects/512162/view" target="_blank" rel="noopener">CAMPFIRE「恋乃夜まい3D化支援プロジェクト！」</a> — 開始1時間で300万円達成・最終調達額809万円・ストレッチゴール500万円達成（新衣装制作決定）・3Dモデル制作：株式会社Wonderful Works（メインモデラー：pfy）</li>
                             <li id="src-9"><a href="https://www.dlsite.com/maniax-touch/work/=/product_id/RJ01566347.html" target="_blank" rel="noopener">DLsite「【ドMボイス】押しに弱い彼女をいじめたい。CV.恋乃夜まい」（2026年2月14日発売・R18）</a> — サークル「ぶいカノ」名義のシチュエーションボイス販売</li>
                             <li id="src-10"><a href="https://www.dlsite.com/maniax/work/=/product_id/RJ01720281.html" target="_blank" rel="noopener">DLsite「【総フォロワー90万VTuberの初R18♡】高嶺の花と社内SEXで連続絶頂…！」（2026年9月17日発売・R18）</a> — 初のR18音声作品（サークル名義「恋乃夜まい」）</li>
                             <li id="src-11"><a href="https://prtimes.jp/main/html/rd/p/000000233.000013188.html" target="_blank" rel="noopener">PR TIMES（2022年12月17日）「録り下ろしASMRボイス搭載イヤフォン予約販売開始」</a> — イヤフォン商品化</li>
@@ -343,7 +368,9 @@ include __DIR__ . '/head.php';
                              <li id="src-26"><a href="https://www.youtube.com/watch?v=-gkbRIo0qmk" target="_blank" rel="noopener">YouTube「【ごごまい！】お昼は元気いっぱいまいの声～～！！💗【恋乃夜まい/VTuber】雑談 初見歓迎」（2026年1月20日）</a> — イメージカラーは「赤紫」ではなく「ラズベリー」だと訂正</li>
                              <li id="src-27"><a href="https://www.youtube.com/watch?v=O4wJVJXsUps" target="_blank" rel="noopener">YouTube「【ごごまい】おはようだけでも言いに来て💗【恋乃夜まい/Vtuber】」（2025年7月30日）</a> — 配信中のMBTIはINFP-A（仲介者型）</li>
                              <li id="src-28"><a href="https://www.youtube.com/watch?v=SfojWp7W4d4" target="_blank" rel="noopener">YouTube「【ごごまい】雑談がいっちばん面白いよね💗【恋乃夜まい/Vtuber】」（2025年7月19日）</a> — Vカノのロゴのハートマークには「まいの色」が使われていると明かす</li>
-                             <li id="src-29"><a href="https://www.youtube.com/watch?v=hwrXnwKtHDw" target="_blank" rel="noopener">YouTube「【ごごまい！】久しぶりになっちゃった；；；；💗マシュマロ/雑談/VTuber【恋乃夜まい/ぶいカノ】」（2026年9月1日）</a> — 「まいの血液型知っている？」の問いかけに視聴者の「同じO」へ「あ、同じ。うん。Oなんだけどさ」と肯定（字幕では「王」と誤変換）</li>
+                             <li id="src-33"><a href="https://chet.com/news/publishing/1658/" target="_blank" rel="noopener">CHET Group「プロプロプロダクション所属のVTuber10名によるコンピレーションアルバム『PROPRISM』のサブスクリプションを解禁！」</a>（2022年12月22日）— 『PROPRISM』は所属VTuber10名によるコンピレーション・カバーアルバム（2022年11月16日発売、12月23日にサブスク解禁）</li>
+                            <li id="src-34"><a href="https://twitcasting.tv/c:koinoya_mai/movie/809744596" target="_blank" rel="noopener">ツイキャス（FANBOX限定配信）</a> — 3rd新衣装の本来の胸開き・脱衣系差分の公開</li>
+                            <li id="src-29"><a href="https://www.youtube.com/watch?v=hwrXnwKtHDw" target="_blank" rel="noopener">YouTube「【ごごまい！】久しぶりになっちゃった；；；；💗マシュマロ/雑談/VTuber【恋乃夜まい/ぶいカノ】」（2026年9月1日）</a> — 「まいの血液型知っている？」の問いかけに視聴者の「同じO」へ「あ、同じ。うん。Oなんだけどさ」と肯定（字幕では「王」と誤変換）</li>
                          </ol>
                         <p class="wk-src-note">
                             本ページはファンによる非公式の整理であり、公式情報ではありません。
