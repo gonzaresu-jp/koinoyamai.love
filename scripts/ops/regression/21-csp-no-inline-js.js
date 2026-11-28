@@ -77,6 +77,16 @@ module.exports = {
     ok("CSP script-src に 'unsafe-eval' が含まれない", Boolean(scriptSrc) && !scriptSrc.includes("'unsafe-eval'"), scriptSrc);
     ok("CSP script-src に 'unsafe-inline' が含まれない", Boolean(scriptSrc) && !scriptSrc.includes("'unsafe-inline'"), scriptSrc);
 
+    // style-src-elem（<style> 要素・外部 CSS）は 'unsafe-inline' なし。style="" 属性は style-src-attr で当面許可
+    const styleSrcElem = (cspLine.match(/style-src-elem\s+([^;]+)/i) || [])[1] || "";
+    ok("CSP style-src-elem が存在し 'unsafe-inline' を含まない", Boolean(styleSrcElem) && !styleSrcElem.includes("'unsafe-inline'"), styleSrcElem);
+    const vhostTmpl = ["nginx.conf.tmpl", "mai-test.conf.tmpl"]
+      .map((f) => fs.readFileSync(path.join(projectDir, "scripts", "nginx", "templates", f), "utf8"))
+      .join("\n");
+    const vhostCspLines = vhostTmpl.split(/\r?\n/).filter((l) => /^\s*add_header\s+Content-Security-Policy\b/.test(l));
+    const badVhostCsp = vhostCspLines.filter((l) => !/style-src-elem\s+'self'\s*;/.test(l));
+    ok("vhost 直書きの CSP も style-src-elem 'self' を持つ", vhostCspLines.length > 0 && badVhostCsp.length === 0, badVhostCsp.join(" | "));
+
     const wavePhp = fs.readFileSync(path.join(webuiDir, "wave.php"), "utf8");
     const pixiIdx = wavePhp.indexOf("pixi.min.js");
     const unsafeEvalIdx = wavePhp.indexOf("@pixi/unsafe-eval@7.4.0");

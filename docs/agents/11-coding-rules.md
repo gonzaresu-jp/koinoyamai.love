@@ -119,9 +119,17 @@
       **全ページのログイン/ログアウトボタンと週次ナビゲーションが動かなくなる**（実測）。
     - 外部 JS は `cdnjs.cloudflare.com`（wave.php の pixi.js）と `unpkg.com`
       （test.php の lottie-player）を使うため許可している。
-    - **future work**: インライン script / ハンドラを `webui/js/*.js` へ外部化し、
-      `script-src 'unsafe-inline'` を外す。`§11` の「webui は CSP `script-src 'self'`」の
-      最終形。対象一覧は `scripts/nginx/templates/snippets/mai-security-headers.conf.tmpl` のコメントを参照。
+    - インライン script / ハンドラの外部化は完了（PR #132）。回帰テスト [21] で再混入を防いでいる。
+  - **CSP の style は `style-src-elem` / `style-src-attr` に分割（2026-11-29、PR #143 → 段階 2）**:
+    - `style-src-elem 'self' https://fonts.googleapis.com` … **インライン `<style>` 要素は禁止**。
+      `<style>` はセレクタを使った CSS インジェクション（属性値の外部送信）の経路になるため。
+      ページ固有の CSS は `webui/css/*.css`、全ページ共通は `webui/style.css`（`style.min.css` にビルド）へ書く。
+      **JS で `document.createElement('style')` を使わない**（回帰テスト [21] が検出する）。
+    - `style-src-attr 'unsafe-inline'` … `style=""` 属性だけ当面許可（セレクタを持てず低リスク）。
+      JS の `el.style.x = …` / `style.cssText` は CSSOM 操作で CSP の対象外。
+    - `style-src`（`'unsafe-inline'` 付き）は `-elem` / `-attr` 未対応ブラウザ用のフォールバック。
+    - **future work**: `style=""` 属性（HTML 約 70・JS テンプレート約 180 箇所。admin 系が大半）を
+      クラスへ置き換え、`style-src-attr` と `style-src` の `'unsafe-inline'` を外す。
     - CSP を変更するときは **headless Chrome で 11 ページの実測**を必ず行う
       （`grep -c "<script>" webui/*.php` だけでは判定できない）。
   - **Node API へ proxy する Location は include しない**（API 側は helmet が同等のヘッダを返す。
