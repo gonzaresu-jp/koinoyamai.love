@@ -200,8 +200,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `pressure.js` | 気圧予測（管理表示用） |
 | `system-cpu.js` | CPU/リソース計測 |
 | `ai-quota.js` | AI 呼び出しのクォータ/使用量 |
-| `sqlite-compat.js` | Node v24 標準 `node:sqlite` の `node-sqlite3` 互換ラッパー（`USE_LEGACY_SQLITE3=1` で旧ドライバへ切替可） |
-| `db-guard.js` | 旧 sqlite3 使用時の保護（既定の `node:sqlite` モードでは no-op） |
+| `sqlite-compat.js` | Node v24 標準 `node:sqlite` の `node-sqlite3` 互換ラッパー（コールバック未指定エラーもログ記録で吸収） |
 | `honeypot-report.js` | ハニーポットの集計（`honey.log` → 国/パス/日別/直近イベント。HTTP 非依存＝テスト可能） |
 | `geoip.js` | IP → 国/ASN/組織名（Team Cymru の DNS + JSON キャッシュ。mmdb・CLI・外部 HTTP API 不要） |
 

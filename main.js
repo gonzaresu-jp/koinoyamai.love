@@ -1,6 +1,4 @@
 // main.js - 起動専用版(改良版 + notifyConfig 注入 + listen修正)
-// sqlite3 の保護（コールバックなし文のエラーでプロセスを落とさない）
-require("./services/db-guard");
 const path = require("path");
 // .env は各環境のディレクトリから読む（staging が本番を読む事故防止）
 require("dotenv").config({ path: path.join(__dirname, ".env") });

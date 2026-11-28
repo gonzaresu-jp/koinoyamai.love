@@ -44,7 +44,6 @@
     "puppeteer": "^25.16.0",
     "querystring": "^0.2.1",
     "sharp": "^0.35.4",
-    "sqlite3": "^6.0.1",
     "web-push": "^3.6.7",
     "xml2js": "^0.6.2"
   },
@@ -54,7 +53,6 @@
   "allowScripts": {
     "bcrypt@6.0.0": true,
     "protobufjs@7.6.6": true,
-    "sqlite3@6.0.1": true,
     "esbuild@0.28.2": true,
     "@firebase/util@1.15.3": true,
     "puppeteer@25.16.0": true

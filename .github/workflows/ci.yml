@@ -112,13 +112,15 @@ jobs:
               const vapid = require('./vapid.json');
               wp.setVapidDetails('mailto:ci@example.com', vapid.vapidPublicKey, vapid.vapidPrivateKey);
               console.log('[smoke] web-push OK');
-              // sqlite3 / bcrypt: ネイティブのロードと実際の演算
-              const sqlite3 = require('sqlite3');
-              if (typeof sqlite3.Database !== 'function') throw new Error('sqlite3.Database が無い');
+              // node:sqlite (sqlite-compat) / bcrypt: ロードと実際の演算
+              const sqliteCompat = require('./services/sqlite-compat');
+              if (sqliteCompat.DRIVER !== 'node:sqlite' || typeof sqliteCompat.Database !== 'function') {
+                throw new Error('sqlite-compat (node:sqlite) が異常');
+              }
               const bcrypt = require('bcrypt');
               const h = bcrypt.hashSync('smoke', 4);
               if (!bcrypt.compareSync('smoke', h)) throw new Error('bcrypt の照合が失敗');
-              console.log('[smoke] sqlite3 / bcrypt OK');
+              console.log('[smoke] node:sqlite / bcrypt OK');
             })
             .catch((e) => { console.error('[smoke] NG:', e.message); process.exit(1); });
           "

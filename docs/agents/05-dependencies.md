@@ -3,7 +3,7 @@
 > `AGENTS.md` から分割した詳細（§番号は AGENTS.md と共通）。索引と必読ルールは リポジトリ直下の `AGENTS.md`。
 
 ## 5. 依存関係
-- **sqlite3 は 6.0.1 に昇格済み（2026-09-22 本番反映）**。npm audit critical は解消。
+- **sqlite3 npm パッケージは 2026-11-29 に撤去し、Node v24 標準 `node:sqlite`（`services/sqlite-compat.js`）へ完全移行済み**（旧 `sqlite3@6.0.1` のネイティブ依存・`allowScripts`・`services/db-guard.js` を削除）。
   依存を触る際は必ず staging で「実体 node_modules の npm install → 回帰テスト（`npm test`） → smoke」を通すこと。
 - **依存更新の反映は `scripts/deploy/npm-deploy.sh` で行う（2026-10-21 追加）**:
   - `git pull` は **package-lock.json しか更新しない**。node_modules が旧版のままでは
