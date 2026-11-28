@@ -295,19 +295,26 @@
     });
     if (!pending.length) return;
 
-    // minutes はローカルDB一括判定（安価なので全カード分をまとめて1リクエスト）
-    var allIds = pending.map(function (p) { return p.id; });
-    fetch('/api/archive/minutes?ids=' + encodeURIComponent(allIds.join(',')))
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        var flags = (data && data.flags) || {};
-        allIds.forEach(function (id) { badgeMark(id, 'has_minutes', !!(flags[id] && flags[id].has_minutes)); });
-        renderBadgeLine();
-      })
-      .catch(function () {
-        allIds.forEach(function (id) { badgeMark(id, 'has_minutes', false); });
-        renderBadgeLine();
+    // minutes はスナップショットで未確定のカードだけローカルDB一括判定する
+    var needMinutesIds = pending
+      .map(function (p) { return p.id; })
+      .filter(function (id) {
+        var info = badgeCache[id];
+        return !info || !Object.prototype.hasOwnProperty.call(info, 'has_minutes');
       });
+    if (needMinutesIds.length) {
+      fetch('/api/archive/minutes?ids=' + encodeURIComponent(needMinutesIds.join(',')))
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          var flags = (data && data.flags) || {};
+          needMinutesIds.forEach(function (id) { badgeMark(id, 'has_minutes', !!(flags[id] && flags[id].has_minutes)); });
+          renderBadgeLine();
+        })
+        .catch(function () {
+          needMinutesIds.forEach(function (id) { badgeMark(id, 'has_minutes', false); });
+          renderBadgeLine();
+        });
+    }
 
     // 可視になったカードだけ判定する（字幕・チャプターは上流APIなので遅延）
     if (!('IntersectionObserver' in window)) {
@@ -875,6 +882,73 @@
     });
   }
 
+  // ---------------------------------------------------------------- snapshot
+
+  // 事前生成の静的スナップショット（/archive-snapshot.json）を初回 1 回だけ取得し、
+  // 一覧表示・並び替え・カテゴリ絞込・ページングをクライアント側で完結させる。
+  var snapshotPromise = null;
+  function getSnapshot() {
+    if (!snapshotPromise) {
+      snapshotPromise = fetch('/archive-snapshot.json', { cache: 'no-cache' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !Array.isArray(data.videos)) return null;
+          // スナップショット同梱の has_minutes を badgeCache へ先入れしておく
+          data.videos.forEach(function (v) {
+            if (v && v.video_id && typeof v.has_minutes === 'boolean') {
+              badgeMark(v.video_id, 'has_minutes', v.has_minutes);
+            }
+          });
+          return data;
+        })
+        .catch(function () { return null; });
+    }
+    return snapshotPromise;
+  }
+
+  function sortVideos(videos) {
+    var sort = state.sort;
+    if (sort === 'stream_at_desc') return videos; // スナップショットは stream_at_desc 済み
+    return videos.sort(function (av, bv) {
+      var diff = 0;
+      if (sort === 'stream_at_asc') {
+        if (!dateKey(av) !== !dateKey(bv)) return dateKey(av) ? -1 : 1;
+        diff = dateKey(av).localeCompare(dateKey(bv));
+      } else if (sort === 'view_desc') {
+        diff = numOr(bv.view_count, -1) - numOr(av.view_count, -1);
+      } else if (sort === 'like_desc') {
+        diff = numOr(bv.like_count, -1) - numOr(av.like_count, -1);
+      } else if (sort === 'duration_desc' || sort === 'duration_asc' || sort === 'size_desc' || sort === 'size_asc') {
+        var field = sort.indexOf('duration') === 0 ? 'duration_sec' : 'file_size_bytes';
+        var an = numOr(av[field], null);
+        var bn = numOr(bv[field], null);
+        if ((an === null) !== (bn === null)) return an === null ? 1 : -1;
+        if (an !== null) diff = sort.slice(-4) === 'desc' ? bn - an : an - bn;
+      } else {
+        if (!dateKey(av) !== !dateKey(bv)) return dateKey(av) ? -1 : 1;
+        diff = dateKey(bv).localeCompare(dateKey(av));
+      }
+      if (diff !== 0) return diff;
+      return dateKey(bv).localeCompare(dateKey(av));
+    });
+  }
+
+  function renderListData(data) {
+    var videos = data.videos || [];
+    if (!videos.length) {
+      renderCards('<p class="ar-empty">該当する動画がありませんでした。</p>');
+      el.pager.hidden = true;
+      setStatus('0 件');
+      return;
+    }
+    renderCards(videos.map(function (v) { return cardHtml(v); }).join(''));
+    var total = data.total || videos.length;
+    var from = state.page * PAGE_SIZE + 1;
+    var to = Math.min(from + videos.length - 1, total);
+    setStatus('全 ' + total.toLocaleString('ja-JP') + ' 本中 ' + from + '〜' + to + ' 件を表示');
+    renderPager(total);
+  }
+
   // ---------------------------------------------------------------- data
 
   function apiGet(path, params) {
@@ -897,25 +971,23 @@
   function loadList() {
     showSkeleton(6);
     setStatus('読み込み中…');
-    return apiGet('/api/archive/videos', {
-      limit: PAGE_SIZE,
-      offset: state.page * PAGE_SIZE,
-      category: state.category,
-      sort: state.sort,
-    }).then(function (data) {
-      var videos = data.videos || [];
-      if (!videos.length) {
-        renderCards('<p class="ar-empty">該当する動画がありませんでした。</p>');
-        el.pager.hidden = true;
-        setStatus('0 件');
+    return getSnapshot().then(function (snap) {
+      if (snap && Array.isArray(snap.videos)) {
+        var cat = state.category;
+        var list = cat
+          ? snap.videos.filter(function (v) { return Array.isArray(v.categories) && v.categories.indexOf(cat) >= 0; })
+          : snap.videos.slice();
+        sortVideos(list);
+        var offset = state.page * PAGE_SIZE;
+        renderListData({ total: list.length, videos: list.slice(offset, offset + PAGE_SIZE) });
         return;
       }
-      renderCards(videos.map(function (v) { return cardHtml(v); }).join(''));
-      var total = data.total || videos.length;
-      var from = state.page * PAGE_SIZE + 1;
-      var to = Math.min(from + videos.length - 1, total);
-      setStatus('全 ' + total.toLocaleString('ja-JP') + ' 本中 ' + from + '〜' + to + ' 件を表示');
-      renderPager(total);
+      return apiGet('/api/archive/videos', {
+        limit: PAGE_SIZE,
+        offset: state.page * PAGE_SIZE,
+        category: state.category,
+        sort: state.sort,
+      }).then(renderListData);
     });
   }
 
@@ -1143,21 +1215,28 @@
     });
   }
 
+  function populateCategories(data) {
+    var cats = data && data.categories ? data.categories : {};
+    var names = Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; });
+    names.forEach(function (name) {
+      var opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name + '（' + cats[name] + '）';
+      el.category.appendChild(opt);
+    });
+    if (state.category) el.category.value = state.category;
+  }
+
   function loadCategories() {
-    fetch('/api/archive/stats')
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        var cats = data && data.categories ? data.categories : {};
-        var names = Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; });
-        names.forEach(function (name) {
-          var opt = document.createElement('option');
-          opt.value = name;
-          opt.textContent = name + '（' + cats[name] + '）';
-          el.category.appendChild(opt);
-        });
-        if (state.category) el.category.value = state.category;
-      })
-      .catch(function () { /* カテゴリが取れなくても検索自体は使える */ });
+    getSnapshot().then(function (snap) {
+      if (snap && snap.stats && snap.stats.categories) {
+        populateCategories(snap.stats);
+        return;
+      }
+      return fetch('/api/archive/stats')
+        .then(function (r) { return r.json(); })
+        .then(populateCategories);
+    }).catch(function () { /* カテゴリが取れなくても検索自体は使える */ });
   }
 
   // ---------------------------------------------------------------- state <-> URL

@@ -19,6 +19,7 @@ const path = require("path");
 const { execFile } = require("child_process");
 const ctx = require("../services/context");
 const adminAuth = require("../lib/admin");
+const { scheduleArchiveSnapshotRefresh, refreshArchiveSnapshot } = require("../services/archive-snapshot");
 
 const ARCHIVE_API_BASE = (process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766").replace(/\/+$/, "");
 const ADMIN_TOKEN = process.env.ARCHIVE_ADMIN_TOKEN || "";
@@ -131,6 +132,7 @@ function register(app) {
     const body = allowedVideoUpdate(req.body || {});
     if (!Object.keys(body).length) return res.status(400).json({ error: "更新するフィールドがありません" });
     const r = await adminFetch(`/api/admin/video/${id}`, { method: "PUT", body });
+    if (r.status >= 200 && r.status < 300) scheduleArchiveSnapshotRefresh(1000, { includeBuzzwords: false });
     return res.status(r.status).json(r.data || { error: `upstream ${r.status}` });
   });
 
@@ -139,7 +141,18 @@ function register(app) {
     if (!VIDEO_ID_RE.test(id)) return res.status(400).json({ error: "invalid video_id" });
     if (!tokenEnabled()) return adminUnconfigured(res);
     const r = await adminFetch(`/api/admin/video/${id}`, { method: "DELETE" });
+    if (r.status >= 200 && r.status < 300) scheduleArchiveSnapshotRefresh(1000, { includeBuzzwords: false });
     return res.status(r.status).json(r.data || { error: `upstream ${r.status}` });
+  });
+
+  // 管理画面からアーカイブスナップショット JSON を即時再生成する
+  app.post("/api/admin/archive/refresh", adminAuth.requireAuth, async (req, res) => {
+    const snap = await refreshArchiveSnapshot({ includeBuzzwords: req.query.buzzwords !== "0" });
+    return res.json({
+      ok: !!snap,
+      generatedAt: snap ? snap.generatedAt : null,
+      videos: snap && Array.isArray(snap.videos) ? snap.videos.length : 0,
+    });
   });
 
   // カテゴリのマスター一覧（.70 /api/categories 優先、未実装なら stats から合成）

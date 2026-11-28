@@ -278,6 +278,9 @@ else startPeriodicTasks();
 const archiveRoutes = require("./routes/archive");
 setInterval(() => { archiveRoutes.refreshHealth().catch(() => {}); }, 20000);
 
+// --- アーカイブ一覧・統計・流行語のスナップショット JSON 定期同期（テスト環境では停止） ---
+if (!isTestInstance) require("./services/archive-snapshot").startArchiveSnapshotSync();
+
 // --- ベクトルDB同期（VECTOR_DB_URL / EMBEDDING_ENDPOINT 設定時のみ稼働・テスト環境では停止） ---
 if (!isTestInstance) require("./services/vector-sync").startVectorSync();
 

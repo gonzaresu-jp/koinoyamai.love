@@ -5,6 +5,7 @@ const notif = require("../services/notification");
 const sse = require("../services/sse");
 const { isPlainObject, str, ValidationError } = require("../lib/validate");
 const { scheduleHistoryJsonUpdate } = require("../services/history");
+const { scheduleNotificationStatsUpdate } = require("../services/notification-stats");
 
 const notifyLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, message: { error: "Too many notify requests, please try again later." } });
 
@@ -87,6 +88,7 @@ function register(app, db) {
       db.run("INSERT INTO notifications (title, body, url, icon, image, platform, status, tweet_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         [data.title || "テスト", data.body || "", data.url || null, data.icon || null, data.image || null, settingKey || type, "test", data.tweet_id || null]);
       scheduleHistoryJsonUpdate();
+      scheduleNotificationStatsUpdate();
       console.log("[/api/notify] suppressed (DISABLE_NOTIFICATIONS) — logged to test DB only");
       return res.json({ success: true, message: "Notification suppressed (test env)", sentCount: 0, totalCount: 0, suppressed: true });
     }
@@ -110,6 +112,7 @@ function register(app, db) {
       function (insertErr) {
         if (!insertErr) {
           scheduleHistoryJsonUpdate();
+          scheduleNotificationStatsUpdate();
           sse.sendSseEvent({ type: "history-updated", lastUpdated: Math.floor(Date.now() / 1000), added: [this.lastID] });
         }
       });
