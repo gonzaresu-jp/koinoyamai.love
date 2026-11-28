@@ -7,10 +7,11 @@
  *   db.configure / db.close / this.lastID / this.changes）をそのまま無改修で動かせる。
  * - 緊急ロールバック安全弁: 環境変数 `USE_LEGACY_SQLITE3=1` を指定すると従来の `sqlite3` パッケージへ切替。
  * - `node:sqlite` の仕様差を吸収:
- *   1) バインド値: `undefined` -> `null`、`boolean` -> `1/0`、非有限数 -> `null`
+ *   1) バインド値: `undefined` -> `null`、`boolean` -> `1/0`、非有限数 -> `null`、`Date` -> ISO 文字列
  *   2) 戻り値の行: `Object.create(null)` 相当を通常のプレーンオブジェクト `{ ...row }` へ正規化
  *   3) コールバック未指定エラー: 例外でプロセスを落とさず `console.error` に記録（db-guard 相当）
  *   4) コンストラクタのコールバック: `queueMicrotask` で非同期通知（`const db = new Database(..., () => db.close())` 互換）
+ *   5) コールバック呼び出しは `try / catch` の外側で行い、コールバック内例外による二重コールバックを防止
  */
 
 if (process.env.USE_LEGACY_SQLITE3 === "1") {
@@ -43,7 +44,6 @@ if (process.env.USE_LEGACY_SQLITE3 === "1") {
 
   /**
    * node-sqlite3 の可変長引数 (sql, [params...], [cb]) を { bindArgs, cb } に分解する。
-   * bindArgs は stmt.run(...bindArgs) へそのまま渡せる配列（位置パラメータ配列または名前付きオブジェクト1要素）。
    */
   function parseArgs(args) {
     let cb = null;
@@ -81,6 +81,7 @@ if (process.env.USE_LEGACY_SQLITE3 === "1") {
       this._sql = sql;
       this._stmt = null;
       this._prepareErr = null;
+      this._finalized = false;
       try {
         if (compatDb._openError) throw compatDb._openError;
         if (!compatDb._db) throw new Error("Database is closed");
@@ -90,47 +91,58 @@ if (process.env.USE_LEGACY_SQLITE3 === "1") {
       }
     }
 
+    _ensureStmt() {
+      if (this._prepareErr) throw this._prepareErr;
+      if (this._finalized || !this._stmt) throw new Error("Statement is finalized");
+      return this._stmt;
+    }
+
     run(...args) {
       const { bindArgs, cb } = parseArgs(args);
+      let ctx;
       try {
-        if (this._prepareErr) throw this._prepareErr;
-        const res = this._stmt.run(...bindArgs);
-        const ctx = {
+        const res = this._ensureStmt().run(...bindArgs);
+        ctx = {
           lastID: res && res.lastInsertRowid != null ? Number(res.lastInsertRowid) : 0,
           changes: res && res.changes != null ? Number(res.changes) : 0,
         };
-        if (typeof cb === "function") cb.call(ctx, null);
       } catch (err) {
         reportErr("stmt.run", err, cb);
+        return this;
       }
+      if (typeof cb === "function") cb.call(ctx, null);
       return this;
     }
 
     get(...args) {
       const { bindArgs, cb } = parseArgs(args);
+      let row;
       try {
-        if (this._prepareErr) throw this._prepareErr;
-        const row = this._stmt.get(...bindArgs);
-        if (typeof cb === "function") cb(null, row === undefined ? undefined : normalizeRow(row));
+        const raw = this._ensureStmt().get(...bindArgs);
+        row = raw === undefined ? undefined : normalizeRow(raw);
       } catch (err) {
         reportErr("stmt.get", err, cb);
+        return this;
       }
+      if (typeof cb === "function") cb(null, row);
       return this;
     }
 
     all(...args) {
       const { bindArgs, cb } = parseArgs(args);
+      let rows;
       try {
-        if (this._prepareErr) throw this._prepareErr;
-        const rows = this._stmt.all(...bindArgs).map(normalizeRow);
-        if (typeof cb === "function") cb(null, rows);
+        rows = this._ensureStmt().all(...bindArgs).map(normalizeRow);
       } catch (err) {
         reportErr("stmt.all", err, cb);
+        return this;
       }
+      if (typeof cb === "function") cb(null, rows);
       return this;
     }
 
-    finalize(cb) {
+    finalize(cb = undefined) {
+      this._finalized = true;
       this._stmt = null;
       if (typeof cb === "function") cb(null);
       return this;
@@ -138,7 +150,7 @@ if (process.env.USE_LEGACY_SQLITE3 === "1") {
   }
 
   class CompatDatabase {
-    constructor(filename, modeOrCb, maybeCb) {
+    constructor(filename, modeOrCb = undefined, maybeCb = undefined) {
       let mode = OPEN_READWRITE | OPEN_CREATE;
       let cb = null;
       if (typeof modeOrCb === "function") {
@@ -173,7 +185,8 @@ if (process.env.USE_LEGACY_SQLITE3 === "1") {
     }
 
     configure(option, value) {
-      if (option === "busyTimeout" && this._db && Number.isFinite(Number(value))) {
+      const validVal = typeof value === "number" || (typeof value === "string" && value.trim() !== "");
+      if (option === "busyTimeout" && this._db && validVal && Number.isFinite(Number(value))) {
         const ms = Math.max(0, Math.floor(Number(value)));
         try { this._db.exec(`PRAGMA busy_timeout = ${ms}`); } catch (err) {
           console.error("[db:node:sqlite] busyTimeout err:", err.message);
@@ -192,10 +205,10 @@ if (process.env.USE_LEGACY_SQLITE3 === "1") {
       return this;
     }
 
-    on() { return this; }
-    once() { return this; }
-    off() { return this; }
-    removeListener() { return this; }
+    on(..._args) { return this; }
+    once(..._args) { return this; }
+    off(..._args) { return this; }
+    removeListener(..._args) { return this; }
 
     _ensureOpen() {
       if (this._openError) throw this._openError;
@@ -205,44 +218,48 @@ if (process.env.USE_LEGACY_SQLITE3 === "1") {
 
     run(sql, ...args) {
       const { bindArgs, cb } = parseArgs(args);
+      let ctx;
       try {
         const db = this._ensureOpen();
-        const stmt = db.prepare(sql);
-        const res = stmt.run(...bindArgs);
-        const ctx = {
+        const res = db.prepare(sql).run(...bindArgs);
+        ctx = {
           lastID: res && res.lastInsertRowid != null ? Number(res.lastInsertRowid) : 0,
           changes: res && res.changes != null ? Number(res.changes) : 0,
         };
-        if (typeof cb === "function") cb.call(ctx, null);
       } catch (err) {
         reportErr("run", err, cb);
+        return this;
       }
+      if (typeof cb === "function") cb.call(ctx, null);
       return this;
     }
 
     get(sql, ...args) {
       const { bindArgs, cb } = parseArgs(args);
+      let row;
       try {
         const db = this._ensureOpen();
-        const stmt = db.prepare(sql);
-        const row = stmt.get(...bindArgs);
-        if (typeof cb === "function") cb(null, row === undefined ? undefined : normalizeRow(row));
+        const raw = db.prepare(sql).get(...bindArgs);
+        row = raw === undefined ? undefined : normalizeRow(raw);
       } catch (err) {
         reportErr("get", err, cb);
+        return this;
       }
+      if (typeof cb === "function") cb(null, row);
       return this;
     }
 
     all(sql, ...args) {
       const { bindArgs, cb } = parseArgs(args);
+      let rows;
       try {
         const db = this._ensureOpen();
-        const stmt = db.prepare(sql);
-        const rows = stmt.all(...bindArgs).map(normalizeRow);
-        if (typeof cb === "function") cb(null, rows);
+        rows = db.prepare(sql).all(...bindArgs).map(normalizeRow);
       } catch (err) {
         reportErr("all", err, cb);
+        return this;
       }
+      if (typeof cb === "function") cb(null, rows);
       return this;
     }
 
@@ -254,27 +271,30 @@ if (process.env.USE_LEGACY_SQLITE3 === "1") {
         rest = rest.slice(0, -1);
       }
       const { bindArgs, cb: rowCb } = parseArgs(rest);
+      let rows;
       try {
         const db = this._ensureOpen();
-        const rows = db.prepare(sql).all(...bindArgs).map(normalizeRow);
-        if (typeof rowCb === "function") {
-          for (const r of rows) rowCb(null, r);
-        }
-        if (typeof doneCb === "function") doneCb(null, rows.length);
+        rows = db.prepare(sql).all(...bindArgs).map(normalizeRow);
       } catch (err) {
         reportErr("each", err, doneCb || rowCb);
+        return this;
       }
+      if (typeof rowCb === "function") {
+        for (const r of rows) rowCb(null, r);
+      }
+      if (typeof doneCb === "function") doneCb(null, rows.length);
       return this;
     }
 
-    exec(sql, cb) {
+    exec(sql, cb = undefined) {
       try {
         const db = this._ensureOpen();
         db.exec(sql);
-        if (typeof cb === "function") cb(null);
       } catch (err) {
         reportErr("exec", err, cb);
+        return this;
       }
+      if (typeof cb === "function") cb(null);
       return this;
     }
 
@@ -289,17 +309,18 @@ if (process.env.USE_LEGACY_SQLITE3 === "1") {
       return stmt;
     }
 
-    close(cb) {
+    close(cb = undefined) {
       try {
         if (!this._closed && this._db) {
           this._db.close();
         }
         this._closed = true;
         this._db = null;
-        if (typeof cb === "function") cb(null);
       } catch (err) {
         reportErr("close", err, cb);
+        return this;
       }
+      if (typeof cb === "function") cb(null);
       return this;
     }
   }

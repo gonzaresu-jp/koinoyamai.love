@@ -50,6 +50,18 @@ module.exports = {
     await dbRun(db, "INSERT INTO notifications (title, body, platform, status) VALUES (?, ?, ?, ?)", ["reg-compat", undefined, "reg-test", true]);
     const compatRows = await dbAll(db, "SELECT title, body, status FROM notifications WHERE title = ?", ["reg-compat"]);
     ok("sqlite-compat undefined/boolean 正規化 & プレーンオブジェクト", compatRows.length === 1 && compatRows[0].body === null && Object.getPrototypeOf(compatRows[0]) === Object.prototype);
+    // B-1 回帰固定: コールバック内 throw が二重コールバックにならずそのまま伝播する
+    let cbCalls = 0;
+    let caughtSentinel = false;
+    try {
+      db.get("SELECT 1 AS n", [], (err) => {
+        cbCalls++;
+        if (!err) throw new Error("SENTINEL_CB_THROW");
+      });
+    } catch (e) {
+      caughtSentinel = e && e.message === "SENTINEL_CB_THROW";
+    }
+    ok("sqlite-compat コールバック内例外で二重コールバックしない", cbCalls === 1 && caughtSentinel, `calls=${cbCalls} caught=${caughtSentinel}`);
     await new Promise((resolve) => db.close(() => resolve()));
     for (const suffix of ["", "-wal", "-shm"]) {
         try { fs.unlinkSync(driverDbPath + suffix); } catch (_) {}
