@@ -3,7 +3,8 @@
 /**
  * 回帰テスト [20]: リンク先カスタム設定（customLinks / transformUrl）
  *
- * - services/notification.js: transformUrl のマッピング（twitterMain/twitterSub/youtubeCommunity 等）と危険スキーム拒否
+ * - services/notification.js: transformUrl のマッピング（twitterMain/twitterSub/youtubeCommunity 等）と
+ *   危険スキーム拒否（制御文字含む）・非文字列テンプレート耐性・$& 特殊展開回避
  * - routes/notify.js & services/notification.js: Android (FCM) 送信経路でも transformUrl を適用していること
  * - webui/js/historyService.js: normalizePlatformName の戻り値（twitter-main/twitter-sub/youtube-community）がマッピングに含まれること
  */
@@ -39,6 +40,14 @@ module.exports = {
     ok("transformUrl: 危険スキーム（javascript: / data:）は拒否して元URLを返す",
       transformUrl("https://example.com", "other", { customLinks: { other: "javascript:alert({url})" } }) === "https://example.com" &&
       transformUrl("https://example.com", "other", { customLinks: { other: "data:text/html,{url}" } }) === "https://example.com");
+    ok("transformUrl: 制御文字入り危険スキーム（java\\tscript: / \\u0001javascript:）も拒否する",
+      transformUrl("https://example.com", "other", { customLinks: { other: "java\tscript:alert({url})" } }) === "https://example.com" &&
+      transformUrl("https://example.com", "other", { customLinks: { other: "\u0001javascript:alert({url})" } }) === "https://example.com");
+    ok("transformUrl: テンプレートが非文字列（数値・オブジェクト等）でも例外を投げず元URLを返す",
+      transformUrl("https://example.com", "youtube", { customLinks: { youtube: 12345 } }) === "https://example.com" &&
+      transformUrl("https://example.com", "youtube", { customLinks: { youtube: { a: 1 } } }) === "https://example.com");
+    ok("transformUrl: 元URLに $& が含まれても特殊置換展開しない",
+      transformUrl("https://example.com/?q=$&", "other", settings) === "https://open.example/?u=https://example.com/?q=$&");
 
     const notifySrc = fs.readFileSync(path.join(projectDir, "routes/notify.js"), "utf8");
     const notifSvcSrc = fs.readFileSync(path.join(projectDir, "services/notification.js"), "utf8");

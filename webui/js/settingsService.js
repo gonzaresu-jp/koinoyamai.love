@@ -32,7 +32,7 @@ export function getPlatformSettings() {
   };
 }
 
-export async function savePlatformSettings() {
+export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
   if (isAndroidApp()) {
     try {
       const platformSettings = getPlatformSettings();
@@ -79,14 +79,20 @@ export async function savePlatformSettings() {
 
   try {
     if (!('serviceWorker' in navigator)) {
-      console.log('ServiceWorker 未対応のためローカル保存のみ完了');
-      return true;
+      if (allowLocalOnly) {
+        console.log('ServiceWorker 未対応のためローカル保存のみ完了');
+        return true;
+      }
+      throw new Error('ServiceWorker 未対応');
     }
     const sw = await navigator.serviceWorker.ready;
     const sub = await sw.pushManager.getSubscription();
     if (!sub) {
-      console.log('Push 未購読のためローカル保存のみ完了');
-      return true;
+      if (allowLocalOnly) {
+        console.log('Push 未購読のためローカル保存のみ完了');
+        return true;
+      }
+      throw new Error('購読情報が見つかりません。通知を有効にしてください。');
     }
 
     const serializedSub = (typeof sub.toJSON === 'function') ? sub.toJSON() : JSON.parse(JSON.stringify(sub));

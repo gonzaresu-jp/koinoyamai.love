@@ -353,7 +353,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       $btnSaveLinks.textContent = '保存中...';
 
       try {
-        const success = await savePlatformSettings();
+        const success = await savePlatformSettings({ allowLocalOnly: true });
         if (success) {
           $btnSaveLinks.textContent = '保存完了！';
           setTimeout(() => {

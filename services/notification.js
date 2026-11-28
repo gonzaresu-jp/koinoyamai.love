@@ -332,14 +332,18 @@ async function handleAdminNotify(body, adminUser = "scheduler") {
 }
 
 function transformUrl(url, platform, settings) {
-  if (!url || !settings?.customLinks) return url;
+  if (typeof url !== "string" || !url || !settings?.customLinks || typeof settings.customLinks !== "object") return url;
   const mapping = { twitcasting: "twitcasting", youtube: "youtube", youtubeCommunity: "youtube", "youtube-community": "youtube", twitch: "twitch", twitter: "twitter", twitterMain: "twitter", twitterSub: "twitter", "twitter-main": "twitter", "twitter-sub": "twitter", fanbox: "other", pixiv: "other", gipt: "other", bilibili: "other", milestone: "other", schedule: "other" };
-  const linkKey = mapping[platform] || "other";
+  const linkKey = (typeof platform === "string" && Object.hasOwn(mapping, platform)) ? mapping[platform] : "other";
+  if (!Object.hasOwn(settings.customLinks, linkKey)) return url;
   const template = settings.customLinks[linkKey];
-  if (!template?.trim()?.includes("{url}")) return url;
+  if (typeof template !== "string") return url;
+  const trimmed = template.trim();
+  if (!trimmed.includes("{url}")) return url;
   try {
-    const out = template.trim().replace(/\{url\}/g, url);
-    if (/^(?:javascript|data|vbscript):/i.test(out)) return url;
+    const out = trimmed.replace(/\{url\}/g, () => url);
+    if (/[\u0000-\u001F\u007F]/.test(out)) return url;
+    if (/^(?:javascript|data|vbscript):/i.test(out.replace(/\s+/g, ""))) return url;
     return out;
   } catch { return url; }
 }
