@@ -310,11 +310,11 @@ async function handleAdminNotify(body, adminUser = "scheduler") {
         const ANDROID_CONCURRENCY = Math.max(1, parseInt(process.env.ANDROID_NOTIFY_CONCURRENCY, 10) || 20);
         async function sendForAndroidRow(row) {
           if (!row?.fcm_token) return { sent: false };
-          if (settingKey) {
-            const settings = parseAndMergePlatformSettings(row.settings_json);
-            if (settings[settingKey] === false) return { sent: false, reason: "disabled" };
-          }
-          const result = await sendFcmNotification(fcm, row.fcm_token, data, type, settingKey);
+          const settings = parseAndMergePlatformSettings(row.settings_json);
+          if (settingKey && settings[settingKey] === false) return { sent: false, reason: "disabled" };
+          const transformedData = { ...data };
+          if (data.url) transformedData.url = transformUrl(data.url, settingKey || type, settings);
+          const result = await sendFcmNotification(fcm, row.fcm_token, transformedData, type, settingKey);
           if (!result.sent && result.error && isInvalidFcmError(result.error)) {
             db.run("DELETE FROM android_devices WHERE fcm_token = ?", [row.fcm_token]);
           }
@@ -332,12 +332,20 @@ async function handleAdminNotify(body, adminUser = "scheduler") {
 }
 
 function transformUrl(url, platform, settings) {
-  if (!url || !settings?.customLinks) return url;
-  const mapping = { twitcasting: "twitcasting", youtube: "youtube", youtubeCommunity: "youtube", twitch: "twitch", twitterMain: "twitter", twitterSub: "twitter", fanbox: "other", pixiv: "other", gipt: "other", bilibili: "other", milestone: "other", schedule: "other" };
-  const linkKey = mapping[platform] || "other";
+  if (typeof url !== "string" || !url || !settings?.customLinks || typeof settings.customLinks !== "object") return url;
+  const mapping = { twitcasting: "twitcasting", youtube: "youtube", youtubeCommunity: "youtube", "youtube-community": "youtube", twitch: "twitch", twitter: "twitter", twitterMain: "twitter", twitterSub: "twitter", "twitter-main": "twitter", "twitter-sub": "twitter", fanbox: "other", pixiv: "other", gipt: "other", bilibili: "other", milestone: "other", schedule: "other" };
+  const linkKey = (typeof platform === "string" && Object.hasOwn(mapping, platform)) ? mapping[platform] : "other";
+  if (!Object.hasOwn(settings.customLinks, linkKey)) return url;
   const template = settings.customLinks[linkKey];
-  if (!template?.trim()?.includes("{url}")) return url;
-  try { return template.replace(/\{url\}/g, url); } catch { return url; }
+  if (typeof template !== "string") return url;
+  const trimmed = template.trim();
+  if (!trimmed.includes("{url}")) return url;
+  try {
+    const out = trimmed.replace(/\{url\}/g, () => url);
+    if (/[\u0000-\u001F\u007F]/.test(out)) return url;
+    if (/^(?:javascript|data|vbscript):/i.test(out.replace(/\s+/g, ""))) return url;
+    return out;
+  } catch { return url; }
 }
 
 function parseAndMergePlatformSettings(settingsJson) {

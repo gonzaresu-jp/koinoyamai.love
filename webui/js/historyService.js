@@ -87,7 +87,7 @@ function transformUrl(url, platform) {
     return url;
   }
   
-  if (!settings || !settings.customLinks) return url;
+  if (!settings || !settings.customLinks || typeof settings.customLinks !== 'object') return url;
 
   // normalizePlatformName は config.js からインポート済み
   const p = normalizePlatformName(platform || '').toLowerCase();
@@ -95,8 +95,11 @@ function transformUrl(url, platform) {
   const mapping = {
     'twitcasting': 'twitcasting',
     'youtube': 'youtube',
+    'youtube-community': 'youtube',
     'twitch': 'twitch',
     'twitter': 'twitter',
+    'twitter-main': 'twitter',
+    'twitter-sub': 'twitter',
     'fanbox': 'other',
     'pixiv': 'other',
     'gipt': 'other',
@@ -105,14 +108,21 @@ function transformUrl(url, platform) {
     'schedule': 'other'
   };
 
-  const linkKey = mapping[p] || 'other';
+  const linkKey = Object.hasOwn(mapping, p) ? mapping[p] : 'other';
+  if (!Object.hasOwn(settings.customLinks, linkKey)) return url;
   const template = settings.customLinks[linkKey];
 
-  if (!template || !template.trim() || !template.includes('{url}')) {
+  if (typeof template !== 'string') return url;
+  const trimmed = template.trim();
+  if (!trimmed || !trimmed.includes('{url}')) {
     return url;
   }
 
-  return template.replace(/\{url\}/g, url);
+  const out = trimmed.replace(/\{url\}/g, () => url);
+  if (/[\u0000-\u001F\u007F]/.test(out) || /^(?:javascript|data|vbscript):/i.test(out.replace(/\s+/g, ''))) {
+    return url;
+  }
+  return out;
 }
 
 // =========================
