@@ -113,7 +113,7 @@
     （旧 `apply-security-headers.py` は退避済み）。
   - ⚠️ **スニペットを配置せずに設定を差替えると `nginx -t` が失敗してサイト全体が止まる**。
     `deploy.sh` は生成一式（スニペット含む）を検証してから配置するので順序は保たれる。
-  - **CSP は現時点で `script-src 'unsafe-inline'` を含める**（2026-10-21 headless Chrome で
+  - **CSP の `script-src` は `'unsafe-inline'` なし（2026-11-29 更新）**（PR #132 で全インライン JS/ハンドラを外部化し、headless Chrome 11 ページ実測で違反 0 件を確認。以前は 2026-10-21 に
     11 ページ実測）:
     - webui にはインライン `<script>`（`index.php` の Google Fonts 読み込みなど）と
       **インラインハンドラ（`onclick=` 等 15 箇所）**があり、
