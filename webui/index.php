@@ -5,7 +5,7 @@
 <head>
     <?php
     $topCardCss = './top-card.min.css?v=' . (@filemtime(__DIR__ . '/top-card.min.css') ?: time());
-    $extraHead = '<link rel="preload" href="' . $topCardCss . '" as="style" onload="this.onload=null;this.rel=\'stylesheet\'" />'
+    $extraHead = '<link rel="preload" href="' . $topCardCss . '" as="style" data-async-style="1" />'
         . '<noscript><link rel="stylesheet" href="' . $topCardCss . '" /></noscript>';
     $extraHead .= '<link rel="stylesheet" href="/css/index.css?v=' . @filemtime(__DIR__ . '/css/index.css') . '" />';
 
@@ -35,14 +35,7 @@
     <!-- Fonts: 週間メッセージ/ボイス吹き出し専用の装飾フォント。
          <link> を直書きすると Cloudflare Fonts が約28KBの @font-face を HTML に展開するため、
          ページ読み込み後に JS で追加する（未読込時は Hiragino/Meiryo で表示される）。 -->
-    <script>
-      window.addEventListener('load', function () {
-        var l = document.createElement('link');
-        l.rel = 'stylesheet';
-        l.href = 'https://fonts.googleapis.com/css2?family=Kaisei+Tokumin&display=swap';
-        document.head.appendChild(l);
-      });
-    </script>
+    <meta name="mai-google-font" content="https://fonts.googleapis.com/css2?family=Kaisei+Tokumin&display=swap" />
 
     <!-- google -->
     <meta name="google-site-verification" content="Cy8Wfrb-EEkhphBoNiZV2P6dFt9g501JONelux-P2jQ" />
@@ -314,7 +307,7 @@
                             <div class="stats-page" role="tabpanel" aria-label="スケジュール" aria-roledescription="スライド">
                                 <div class="week-head">
                                     <!-- ✅ aria-label を追加（アイコンのみのボタン対応） -->
-                                    <button onclick="navigateSchedule(-1)" class="week-arrow" type="button"
+                                    <button data-schedule-nav="-1" class="week-arrow" type="button"
                                         aria-label="前の週/月へ">
                                         <i class="fa-solid fa-angle-left" style="color: #040300;"
                                             aria-hidden="true"></i>
@@ -323,13 +316,13 @@
                                     <div style="display:flex;align-items:center;gap:8px;flex:1;justify-content:center;">
                                         <div class="view-mode-tabs" role="group" aria-label="表示切り替え">
                                             <button class="view-mode-btn is-active" id="view-btn-week" type="button"
-                                                onclick="switchViewMode('week')">週間</button>
+                                                data-schedule-view="week">週間</button>
                                             <button class="view-mode-btn" id="view-btn-month" type="button"
-                                                onclick="switchViewMode('month')">月間</button>
+                                                data-schedule-view="month">月間</button>
                                         </div>
                                     </div>
 
-                                    <button onclick="navigateSchedule(1)" class="week-arrow" type="button"
+                                    <button data-schedule-nav="1" class="week-arrow" type="button"
                                         aria-label="次の週/月へ">
                                         <i class="fa-solid fa-angle-right" style="color: #040300;"
                                             aria-hidden="true"></i>

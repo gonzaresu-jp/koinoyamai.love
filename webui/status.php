@@ -19,7 +19,7 @@
         <div class="status-header">
             <h1>システム稼働状況</h1>
             <p>バックグラウンドプロセスとサーバーリソースの健康状態をリアルタイムで表示します。</p>
-            <button class="status-refresh-btn" onclick="loadAll()">
+            <button class="status-refresh-btn" id="status-refresh-btn" type="button">
                 <i class="fa-solid fa-rotate"></i> 更新
             </button>
         </div>

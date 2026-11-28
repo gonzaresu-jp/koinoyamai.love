@@ -1100,3 +1100,23 @@ function renderMonthlyView(container, allDays, schedules, year, month, calStart,
   container.innerHTML = html;
   window.dispatchEvent(new CustomEvent('schedule:rendered', { detail: { mode: 'month' } }));
 }
+
+// CSP 対応: index.php のスケジュール操作ボタンを addEventListener でバインド
+(function bindScheduleNavButtons() {
+  function wire() {
+    document.querySelectorAll('[data-schedule-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const delta = parseInt(btn.getAttribute('data-schedule-nav'), 10);
+        if (Number.isFinite(delta)) navigateSchedule(delta);
+      });
+    });
+    document.querySelectorAll('[data-schedule-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-schedule-view');
+        if (mode) switchViewMode(mode);
+      });
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+})();
