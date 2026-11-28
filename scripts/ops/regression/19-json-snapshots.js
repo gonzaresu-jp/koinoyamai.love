@@ -1,35 +1,40 @@
 "use strict";
 
 /**
- * 回帰テスト [19]: 通知統計・アーカイブの JSON スナップショット機能
+ * 回帰テスト [19]: 通知統計・アーカイブ・スケジュールの JSON スナップショット＆事前 gzip 圧縮
  *
- * - services/atomic-write.js: writeJsonAtomic が原子的に書き出し、一時ファイルを残さないこと
+ * - services/atomic-write.js: writeJsonAtomic が原子的に .json と .json.gz を書き出し、一時ファイルを残さないこと
  * - services/archive-snapshot.js: querySnapshotVideos のカテゴリ絞込・ソート・ページング
- * - /api/notifications/stats & /api/notifications/stats/detail:
- *     スナップショット JSON が生成され、X-Stats-Source: snapshot で応答すること
+ * - /api/notifications/stats & /api/notifications/stats/detail: X-Stats-Source: snapshot 返却
+ * - /api/events/weekly: 分離された events-snapshot JSON が生成され X-Events-Source: snapshot 返却
+ * - /api/history: LEFT JOIN 最適化後も 200 OK で履歴構造を返すこと
  * - POST /api/internal/archive/refresh: 認証無し 401（fail-closed）
  */
 
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const zlib = require("zlib");
 
 module.exports = {
   id: 19,
   async run(ctx) {
     const { ok, request, sleep, projectDir, DB_NAME } = ctx;
-    console.log("\n[19] JSON スナップショット（通知統計 / アーカイブ）");
+    console.log("\n[19] JSON スナップショット（通知統計 / アーカイブ / スケジュール / gzip）");
 
     const { writeJsonAtomic, readJsonSyncSafe } = require(path.join(projectDir, "services/atomic-write"));
     const { querySnapshotVideos } = require(path.join(projectDir, "services/archive-snapshot"));
 
-    // 1. アトミック書き込みの検証
+    // 1. アトミック書き込み + 事前 gzip 圧縮の検証
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mai-snap-test-"));
     try {
       const target = path.join(tmpDir, "sample.json");
       await writeJsonAtomic(target, { a: 1, b: "ok" });
       const loaded = readJsonSyncSafe(target);
       ok("writeJsonAtomic で JSON が正しく読み戻せる", loaded && loaded.a === 1 && loaded.b === "ok");
+      const gzExists = fs.existsSync(`${target}.gz`);
+      const gzParsed = gzExists ? JSON.parse(zlib.gunzipSync(fs.readFileSync(`${target}.gz`)).toString("utf8")) : null;
+      ok("writeJsonAtomic で .json.gz も同時生成され展開一致する", gzExists && gzParsed && gzParsed.a === 1 && gzParsed.b === "ok");
       const leftover = fs.readdirSync(tmpDir).filter((f) => f.includes(".tmp."));
       ok("writeJsonAtomic 後に一時ファイルが残らない", leftover.length === 0, leftover.join(","));
     } finally {
@@ -50,15 +55,20 @@ module.exports = {
     const paged = querySnapshotVideos(sampleSnap, { sort: "duration_desc", limit: 1, offset: 1 });
     ok("querySnapshotVideos: 配信時間降順 + ページング", paged.total === 3 && paged.videos.length === 1 && paged.videos[0].video_id === "aaaaaaaaaaa");
 
-    // 3. 通知統計スナップショット JSON が一時 DB 名で分離生成され API が snapshot から返すこと
+    // 3. 通知統計・スケジュールスナップショット JSON の分離生成と snapshot 返却
     const histBase = path.basename(DB_NAME, path.extname(DB_NAME));
     const statsJsonPath = path.join(projectDir, "webui", `notification-stats-${histBase}.json`);
-    let exists = false;
-    for (let i = 0; i < 20; i++) {
-      if (fs.existsSync(statsJsonPath)) { exists = true; break; }
+    const eventsJsonPath = path.join(projectDir, "webui", `events-snapshot-${histBase}.json`);
+    let statsExists = false;
+    let eventsExists = false;
+    for (let i = 0; i < 25; i++) {
+      statsExists = fs.existsSync(statsJsonPath);
+      eventsExists = fs.existsSync(eventsJsonPath);
+      if (statsExists && eventsExists) break;
       await sleep(200);
     }
-    ok("起動後に分離された notification-stats JSON が生成される", exists, statsJsonPath);
+    ok("起動後に分離された notification-stats JSON が生成される", statsExists, statsJsonPath);
+    ok("起動後に分離された events-snapshot JSON が生成される", eventsExists, eventsJsonPath);
 
     const statsRes = await request("GET", "/api/notifications/stats?years=1");
     ok("GET /api/notifications/stats?years=1 -> 200 & snapshot 返却", statsRes.status === 200 && statsRes.headers["x-stats-source"] === "snapshot", `status=${statsRes.status} src=${statsRes.headers["x-stats-source"]}`);
@@ -66,7 +76,14 @@ module.exports = {
     const detailRes = await request("GET", "/api/notifications/stats/detail?years=1");
     ok("GET /api/notifications/stats/detail?years=1 -> 200 & snapshot 返却", detailRes.status === 200 && detailRes.headers["x-stats-source"] === "snapshot" && detailRes.json && detailRes.json.summary != null, `status=${detailRes.status} src=${detailRes.headers["x-stats-source"]}`);
 
-    // 4. 内部リフレッシュ API の認証ガード（トークンなし -> 401）
+    const weeklyRes = await request("GET", "/api/events/weekly");
+    ok("GET /api/events/weekly -> 200 & snapshot 返却", weeklyRes.status === 200 && weeklyRes.headers["x-events-source"] === "snapshot" && Array.isArray(weeklyRes.json && weeklyRes.json.week) && weeklyRes.json.week.length === 7, `status=${weeklyRes.status} src=${weeklyRes.headers["x-events-source"]}`);
+
+    // 4. /api/history の LEFT JOIN 最適化後の正常応答
+    const histRes = await request("GET", "/api/history?limit=5&offset=0");
+    ok("GET /api/history -> 200 & logs 配列を返す", histRes.status === 200 && histRes.json && Array.isArray(histRes.json.logs), `status=${histRes.status}`);
+
+    // 5. 内部リフレッシュ API の認証ガード（トークンなし -> 401）
     const unauthRefresh = await request("POST", "/api/internal/archive/refresh");
     ok("POST /api/internal/archive/refresh 認証なし -> 401", unauthRefresh.status === 401, `status=${unauthRefresh.status}`);
   },

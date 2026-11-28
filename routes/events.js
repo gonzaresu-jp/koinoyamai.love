@@ -1,5 +1,6 @@
 const sched = require("../services/scheduler");
 const ctx = require("../services/context");
+const { getCachedEventsSnapshot, buildWeeklyResponseFromSnapshot, scheduleEventsSnapshotUpdate } = require("../services/events-snapshot");
 
 function escapeXml(unsafe) {
   if (!unsafe) return "";
@@ -86,6 +87,12 @@ function register(app, db) {
 
   app.get("/api/events/weekly", (req, res) => {
     const date = req.query.date || sched.toLocalDateString(new Date());
+    const snap = getCachedEventsSnapshot();
+    const hit = buildWeeklyResponseFromSnapshot(snap, date);
+    if (hit) {
+      res.set("X-Events-Source", "snapshot");
+      return res.json(hit);
+    }
     const { sunday, from, to, weekStart } = sched.getWeekBoundsByDate(date);
     db.all("SELECT * FROM events WHERE start_time >= ? AND start_time < ? AND status != 'cancelled' ORDER BY start_time ASC", [from, to], (err, rows) => {
       if (err) return res.status(500).json({ error: "DB error", detail: err.message });
@@ -127,6 +134,7 @@ function register(app, db) {
       if (err) return res.status(500).json({ error: "DB error", detail: err.message });
       const newId = this.lastID;
       syncEventNotifications().catch(console.error);
+      scheduleEventsSnapshotUpdate();
       db.get("SELECT * FROM events WHERE id = ?", [newId], (err2, row) => {
         if (err2) return res.status(500).json({ error: "Event created but failed to fetch", id: newId });
         res.json(row);
@@ -173,6 +181,7 @@ function register(app, db) {
       if (err) return res.status(500).json({ error: "DB error", detail: err.message });
       if (!this.changes) return res.status(404).json({ error: "Event not found" });
       syncEventNotifications().catch(console.error);
+      scheduleEventsSnapshotUpdate();
       db.get("SELECT * FROM events WHERE id = ?", [id], (err2, row) => {
         if (err2) return res.status(500).json({ error: "Event updated but failed to fetch" });
         res.json(row);
@@ -197,6 +206,7 @@ function register(app, db) {
       if (err) return res.status(500).json({ error: "DB error", detail: err.message });
       if (!this.changes) return res.status(404).json({ error: "Event not found" });
       syncEventNotifications().catch(console.error);
+      scheduleEventsSnapshotUpdate();
       res.json({ success: true, message: "Event deleted" });
     });
   });
@@ -217,6 +227,7 @@ function register(app, db) {
     if (typeof message !== "string" || !message.trim()) return res.status(400).json({ error: "message is required" });
     db.run("INSERT INTO weekly_messages (week_start, message, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(week_start) DO UPDATE SET message = excluded.message, updated_at = CURRENT_TIMESTAMP", [normalizedWeekStart, message.trim()], function (err) {
       if (err) return res.status(500).json({ error: "DB error", detail: err.message });
+      scheduleEventsSnapshotUpdate();
       res.json({ success: true, weekStart: normalizedWeekStart, message: message.trim() });
     });
   });

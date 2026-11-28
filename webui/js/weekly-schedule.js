@@ -121,6 +121,48 @@ function waitAuthResolved() {
   });
 }
 
+let _eventsSnapshotPromise = null;
+function getEventsSnapshot() {
+  if (!_eventsSnapshotPromise) {
+    _eventsSnapshotPromise = fetch('/events-snapshot.json', { cache: 'no-cache' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => (d && Array.isArray(d.events) && d.rangeFrom && d.rangeTo ? d : null))
+      .catch(() => null);
+  }
+  return _eventsSnapshotPromise;
+}
+
+function buildWeekFromEventsSnapshot(snap, dateStr) {
+  if (!snap) return null;
+  const targetDate = new Date(dateStr);
+  const dow = targetDate.getDay();
+  const sunday = new Date(targetDate);
+  sunday.setDate(targetDate.getDate() - dow);
+  const nextSunday = new Date(sunday);
+  nextSunday.setDate(sunday.getDate() + 7);
+  const pad = n => String(n).padStart(2, '0');
+  const fmt = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const from = fmt(sunday);
+  const to = fmt(nextSunday);
+  if (from < snap.rangeFrom || to > snap.rangeTo) return null;
+  const DAY_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
+  const week = Array(7).fill(null).map((_, i) => {
+    const d = new Date(sunday);
+    d.setDate(sunday.getDate() + i);
+    return { date: formatLocalDate(d), dayOfWeek: DAY_NAMES[i], events: [] };
+  });
+  for (const ev of snap.events) {
+    if (!ev || !ev.start_time) continue;
+    if (ev.start_time >= from && ev.start_time < to) {
+      const idx = new Date(ev.start_time).getDay();
+      if (idx >= 0 && idx < 7) week[idx].events.push(ev);
+    }
+  }
+  const weekStart = formatLocalDate(sunday);
+  const weekMessage = (snap.weeklyMessages && snap.weeklyMessages[weekStart]) || null;
+  return { week, from, to, weekMessage };
+}
+
 let _weeklyFetchCache = new Map();
 
 async function loadWeeklySchedule(containerId = 'weekly-schedule', targetDate = new Date()) {
@@ -161,9 +203,13 @@ async function loadWeeklySchedule(containerId = 'weekly-schedule', targetDate = 
     container.innerHTML = skeletonHtml;
 
     try {
-      const weekPromise = fetch(`/api/events/weekly?date=${dateStr}`).then(res => {
-        if (!res.ok) throw new Error('Failed to fetch weekly events');
-        return res.json();
+      const weekPromise = getEventsSnapshot().then(snap => {
+        const hit = buildWeekFromEventsSnapshot(snap, dateStr);
+        if (hit) return hit;
+        return fetch(`/api/events/weekly?date=${dateStr}`).then(res => {
+          if (!res.ok) throw new Error('Failed to fetch weekly events');
+          return res.json();
+        });
       });
 
       const schPromise = waitAuthResolved().then(async user => {
@@ -915,10 +961,13 @@ async function loadMonthlySchedule(containerId = 'weekly-schedule') {
   updateCurrentLabel();
 
   try {
-    // 各週のデータを並列取得
+    // スナップショット範囲内なら 1 ファイルから即組み立て、範囲外の週だけ API 取得
+    const evSnap = await getEventsSnapshot();
     const weeklyResults = await Promise.all(
       weekDates.map(async (weekMon) => {
         const dateStr = formatLocalDate(weekMon);
+        const hit = buildWeekFromEventsSnapshot(evSnap, dateStr);
+        if (hit) return hit;
         const res = await fetch(`/api/events/weekly?date=${dateStr}`);
         if (!res.ok) return null;
         return res.json();

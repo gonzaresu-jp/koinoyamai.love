@@ -2,6 +2,7 @@ const ctx = require("./context");
 const notifier = require("./notification");
 const { START_ALARM_CHANNEL } = require("../src/core/notify-channel");
 const { checkDailyStatsRollover } = require("./notification-stats");
+const { scheduleEventsSnapshotUpdate, checkDailyEventsRollover } = require("./events-snapshot");
 
 /**
  * そのイベントの事前告知（event_pre_*）を 1 件でも送り済みなら true。
@@ -86,13 +87,13 @@ function updateEventStatuses() {
       if (toLive.length) {
         db.run(`UPDATE events SET status = 'live', updated_at = CURRENT_TIMESTAMP WHERE id IN (${toLive.join(",")})`, function (e) {
           if (e) console.error("[Event Status] live err:", e.message);
-          else if (this.changes > 0) console.log(`[Event Status] ${this.changes} events marked as live`);
+          else if (this.changes > 0) { console.log(`[Event Status] ${this.changes} events marked as live`); scheduleEventsSnapshotUpdate(); }
         });
       }
       if (toEnded.length) {
         db.run(`UPDATE events SET status = 'ended', updated_at = CURRENT_TIMESTAMP WHERE id IN (${toEnded.join(",")})`, function (e) {
           if (e) console.error("[Event Status] ended err:", e.message);
-          else if (this.changes > 0) console.log(`[Event Status] ${this.changes} events auto-ended`);
+          else if (this.changes > 0) { console.log(`[Event Status] ${this.changes} events auto-ended`); scheduleEventsSnapshotUpdate(); }
         });
       }
     }
@@ -298,7 +299,7 @@ function startPeriodicTasks() {
 
   // JST 日替わり検知（currentStreak・直近1年の範囲を最新化）
   setInterval(() => {
-    try { checkDailyStatsRollover(); } catch (e) { console.error("[Stats Rollover] err:", e?.message); }
+    try { checkDailyStatsRollover(); checkDailyEventsRollover(); } catch (e) { console.error("[Stats Rollover] err:", e?.message); }
   }, 5 * 60 * 1000);
 }
 

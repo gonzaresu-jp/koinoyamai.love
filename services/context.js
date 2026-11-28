@@ -59,6 +59,13 @@ const context = {
     const base = path.basename(dbName, ext);
     return path.join(__dirname, "..", "webui", `archive-snapshot-${base}.json`);
   })(),
+  EVENTS_SNAPSHOT_JSON_PATH: (() => {
+    const dbName = process.env.DB_FILE_NAME;
+    if (!dbName) return path.join(__dirname, "..", "webui", "events-snapshot.json");
+    const ext = path.extname(dbName);
+    const base = path.basename(dbName, ext);
+    return path.join(__dirname, "..", "webui", `events-snapshot-${base}.json`);
+  })(),
   HISTORY_JSON_LIMIT: 50,
   HISTORY_JSON_DEBOUNCE_MS: 5000,
   _cpuUsagePercent: 0,

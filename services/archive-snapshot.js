@@ -23,6 +23,9 @@ const BUZZWORDS_TIMEOUT_MS = 90000;
 const PAGE_LIMIT = 500;
 const MAX_VIDEOS = 10000;
 const SYNC_INTERVAL_MS = Math.max(5 * 60 * 1000, parseInt(process.env.ARCHIVE_SNAPSHOT_INTERVAL_MS, 10) || 30 * 60 * 1000);
+const BADGE_CONCURRENCY = 4;
+const BADGE_RECENT_RECHECK = 20;
+const BADGE_MAX_FETCH_PER_SYNC = 80;
 
 let cachedSnapshot = null;
 let inFlight = null;
@@ -38,6 +41,35 @@ async function fetchJson(pathWithQuery, timeoutMs = FETCH_TIMEOUT_MS) {
     return await res.json();
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** 1 動画分の字幕・チャプター有無を nassy から軽量取得する（失敗時は null） */
+async function fetchVideoBadges(videoId) {
+  try {
+    const fetchStatus = async (p) => {
+      const c = new AbortController();
+      const t = setTimeout(() => c.abort(), 8000);
+      try { return await fetch(ARCHIVE_API_BASE + p, { signal: c.signal }); }
+      finally { clearTimeout(t); }
+    };
+    const [trRes, chRes] = await Promise.all([
+      fetchStatus(`/api/transcript/${videoId}?from_ms=1&to_ms=2`),
+      fetchStatus(`/api/chapters/${videoId}`),
+    ]);
+    let has_transcript = false;
+    let transcript_source = null;
+    if (trRes.status === 200) {
+      has_transcript = true;
+      try {
+        const body = await trRes.json();
+        transcript_source = (body && body.meta && body.meta.source) || null;
+      } catch (_) {}
+    }
+    const has_chapters = chRes.status === 200;
+    return { has_transcript, transcript_source, has_chapters };
+  } catch (_) {
+    return null;
   }
 }
 
@@ -151,10 +183,47 @@ async function refreshArchiveSnapshot({ includeBuzzwords = true } = {}) {
         return prev;
       }
 
-      const videos = videoResult.videos.map((v) => ({
-        ...v,
-        has_minutes: minutesSet.has(v.video_id),
-      }));
+      const prevBadgeMap = new Map();
+      if (prev && Array.isArray(prev.videos)) {
+        for (const pv of prev.videos) {
+          if (pv && pv.video_id && typeof pv.has_transcript === "boolean" && typeof pv.has_chapters === "boolean") {
+            prevBadgeMap.set(pv.video_id, {
+              has_transcript: pv.has_transcript,
+              transcript_source: pv.transcript_source || null,
+              has_chapters: pv.has_chapters,
+            });
+          }
+        }
+      }
+      const badgeTargets = [];
+      for (let i = 0; i < videoResult.videos.length; i++) {
+        const vid = videoResult.videos[i] && videoResult.videos[i].video_id;
+        if (!vid) continue;
+        const cached = prevBadgeMap.get(vid);
+        if (!cached || i < BADGE_RECENT_RECHECK) {
+          badgeTargets.push(vid);
+          if (badgeTargets.length >= BADGE_MAX_FETCH_PER_SYNC) break;
+        }
+      }
+      if (badgeTargets.length) {
+        let cursor = 0;
+        const workers = Array.from({ length: Math.min(BADGE_CONCURRENCY, badgeTargets.length) }, async () => {
+          while (cursor < badgeTargets.length) {
+            const vid = badgeTargets[cursor++];
+            const info = await fetchVideoBadges(vid);
+            if (info) prevBadgeMap.set(vid, info);
+          }
+        });
+        await Promise.all(workers);
+      }
+      const videos = videoResult.videos.map((v) => {
+        const b = prevBadgeMap.get(v.video_id);
+        return {
+          ...v,
+          has_minutes: minutesSet.has(v.video_id),
+          ...(b ? { has_transcript: b.has_transcript, transcript_source: b.transcript_source, has_chapters: b.has_chapters } : {}),
+        };
+      });
 
       const prevBw = (prev && prev.buzzwords && typeof prev.buzzwords === "object") ? prev.buzzwords : {};
       const buzzwords = includeBuzzwords ? await fetchBuzzwordsMap(prevBw) : prevBw;
