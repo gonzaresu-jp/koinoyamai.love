@@ -8,6 +8,9 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 
+// bash 実行の win32 決定論化（WSL bash の混入防止）とパス正規化は共通ヘルパに一本化
+const { bashExe, bashArg } = require("./bash-env");
+
 module.exports = {
   id: 11,
   async run(ctx) {
@@ -155,8 +158,10 @@ module.exports = {
       const renderSh = path.join(projectDir, "scripts", "nginx", "render.sh");
       const outA = path.join(hpTmp, "a");
       const outB = path.join(hpTmp, "b");
+      // win32 は WSL bash が混入すると C:/… を読めず 127 で失敗するため、
+      // 共通ヘルパで git-bash を明示しつつスラッシュ区切りで渡す（2026-11-29 実測の環境差 FAIL の解消）
       const runR = (out) => require("child_process").spawnSync(
-        "bash", [renderSh, out], { encoding: "utf8", env: { ...process.env, ENV_FILE: dummyEnv } });
+        bashExe, [bashArg(renderSh), bashArg(out)], { encoding: "utf8", env: { ...process.env, ENV_FILE: bashArg(dummyEnv) } });
       const rA = runR(outA);
       const rB = runR(outB);
       const renderSkipped = rA.status !== 0 && /envsubst/.test(`${rA.stderr || ""}${rA.stdout || ""}`);

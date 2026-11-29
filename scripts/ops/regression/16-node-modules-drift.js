@@ -8,6 +8,9 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 
+// bash 実行の win32 決定論化（WSL bash の混入防止）・パス正規化・EBUSY 再試行は共通ヘルパに一本化
+const { bashExe, bashArg, rmRetry } = require("./bash-env");
+
 module.exports = {
   id: 16,
   async run(ctx) {
@@ -51,7 +54,7 @@ module.exports = {
         const r3 = spawnSync(process.execPath, [helper], { cwd: tmp, encoding: "utf8" });
         ok("lockfile が無いときは exit 1（判定不能を正常に倒さない）", r3.status === 1);
       } finally {
-        fs.rmSync(tmp, { recursive: true, force: true });
+        rmRetry(tmp);
       }
       // npm-deploy.sh の fail-closed（最も重要な性質）: lockfile が壊れているときは
       // pm2 を止める前に exit 1 する。「空出力＝乖離なし」に倒れて install をスキップしない。
@@ -61,15 +64,16 @@ module.exports = {
         // NODE_BIN を明示する（CI には /home/yuzuki/.nvm/... が無く、
         // npm-deploy.sh の既定値だと「node が見つかりません」で
         // ロックファイルの検査より前に exit 1 して乖離チェックの文言が出てこない＝誤検知）
-        const r4 = spawnSync("bash", [path.join(projectDir, "scripts", "deploy", "npm-deploy.sh")], {
+        // win32 は C:\ 形式を bash に渡せないためスラッシュ区切りへ正規化する（2026-11-29 実測の 127 失敗の解消）
+        const r4 = spawnSync(bashExe, [bashArg(path.join(projectDir, "scripts", "deploy", "npm-deploy.sh"))], {
           cwd: tmp2, encoding: "utf8",
-          env: { ...process.env, ROOT: tmp2, NODE_BIN: process.execPath },
+          env: { ...process.env, ROOT: bashArg(tmp2), NODE_BIN: bashArg(process.execPath) },
         });
         const all4 = (r4.stdout || "") + (r4.stderr || "");
         ok("lockfile 破損時は npm-deploy.sh が pm2 を触らず exit 1（fail-closed）",
           r4.status === 1 && /乖離チェック自体に失敗/.test(all4) && !/停止対象/.test(r4.stdout || ""));
       } finally {
-        fs.rmSync(tmp2, { recursive: true, force: true });
+        rmRetry(tmp2);
       }
     }
   },
