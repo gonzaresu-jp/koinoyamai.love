@@ -11,12 +11,12 @@
     { path: '/', name: 'トップページ', keys: ['top', 'home', 'トップ', 'ほーむ', 'とっぷ'] },
     { path: '/archive/', name: '配信アーカイブ検索', keys: ['archive', 'アーカイブ', '検索', '動画', 'はいしん', 'けんさく', 'どうが'] },
     { path: '/logs/', name: 'アップデート履歴', keys: ['logs', 'log', 'ログ', '履歴', '更新', 'りれき', 'こうしん'] },
-    { path: '/status', name: 'ステータス', keys: ['status', 'ステータス', '稼働', 'かどう'] },
+    { path: '/status/', name: 'ステータス', keys: ['status', 'ステータス', '稼働', 'かどう'] },
     { path: '/twitter-media/', name: 'メディアアーカイブ', keys: ['media', 'メディア', '画像', 'がぞう'] },
     { path: '/download/', name: 'アプリをダウンロード（Android / Windows）', keys: ['download', 'ダウンロード', 'アプリ', 'apk', 'windows', 'win', 'ウィンドウズ', 'android', 'アンドロイド', 'あぷり'] },
     { path: '/future/', name: '今後の開発予定', keys: ['future', '予定', '開発', '計画', 'こんご', 'かいはつ', 'よてい', 'けいかく'] },
-    { path: '/guide.php', name: '使い方・対応一覧', keys: ['guide', 'ガイド', '使い方', '対応', 'つかいかた', 'たいおう'] },
-    { path: '/info.php', name: 'このサービスについて', keys: ['info', 'について', 'サービス', 'さーびす'] },
+    { path: '/guide/', name: '使い方・対応一覧', keys: ['guide', 'ガイド', '使い方', '対応', 'つかいかた', 'たいおう'] },
+    { path: '/info/', name: 'このサービスについて', keys: ['info', 'について', 'サービス', 'さーびす'] },
   ];
   // 候補に出さない隠しコマンド: 完全一致のみ遷移
   var HIDDEN_PATH = '/admin.html';

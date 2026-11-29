@@ -115,6 +115,15 @@ module.exports = {
       }
     }
     ok("静的化済みページを nginx が生成物の .html へ向けている（.php を通さない）", staticNames.length > 0 && badRoute.length === 0, badRoute.join(" | "));
+    // 静的化済みページの .php 直リンク（wave / wiki 以外）は正規 URL へ 301（stub を消しても 404 にしない）
+    const noRedirect = [];
+    for (const name of staticNames.filter((x) => !["wave", "wiki"].includes(x))) {
+      for (const [label, conf] of [["本番", prodSection], ["staging", stgTmpl]]) {
+        const re = new RegExp(`location = /${name}\\.php \\{ return 301 /${name}/\\$is_args\\$args; \\}`);
+        if (!re.test(conf)) noRedirect.push(`${label}:${name}.php`);
+      }
+    }
+    ok("静的化済みページの .php 直リンクを正規 URL へ 301 している", noRedirect.length === 0, noRedirect.join(" | "));
     // staging でも .html に本番と同じセキュリティヘッダ（CSP）を付けること（無いと server レベルの厳しい CSP で wave/test が壊れる）
     const stgHtmlLoc = (stgTmpl.match(/location ~\* \\\.html\$ \{([^}]*)\}/) || [])[1] || "";
     ok("staging の .html location がセキュリティヘッダのスニペットと noindex を付ける",

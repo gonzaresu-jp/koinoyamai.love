@@ -286,20 +286,6 @@ if (!isTestInstance) require("./services/vector-sync").startVectorSync();
 // --- System Monitor ---
 discordAlert.startSystemMonitor();
 
-// --- Test page (served from webui/test.php) ---
-app.get(["/test", "/test/"], (req, res) => {
-  const webuiDir = path.join(__dirname, "webui");
-  const testPath = path.join(webuiDir, "test.php");
-  const exists = fs.existsSync(testPath);
-  if (!exists) return res.status(404).send("test.php not found");
-  let html = fs.readFileSync(testPath, "utf-8");
-  html = html.replace(/<\?php\s+include\s+__DIR__\s+\.\s+'([^']+)'\s*;?\s*\?>/g, (_, inc) => {
-    try { return fs.readFileSync(path.join(webuiDir, inc), "utf-8"); } catch { return ""; }
-  });
-  html = html.replace(/<\?[\s\S]*?\?>/g, "");
-  res.type("html").send(html);
-});
-
 // --- Health check ---
 app.get("/api/health", (req, res) => {
   const mem = process.memoryUsage();
