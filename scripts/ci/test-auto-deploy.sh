@@ -155,6 +155,15 @@ check "CI 不明の通知は 1 回だけ" "$(t test "$(alerts)" = "1")"
 CI_STATE=success run
 check "CI が取れるようになれば同じコミットを配置" "$(t test "$(prod_head)" = "$B")"
 
+# 3b. webhook 経由（AUTO_DEPLOY_CI_UNKNOWN_RETRY=1）で CI が取れない → 保留にせず次の回へ（通知もしない）
+#     マージ直後の GitHub API の一時的な失敗で webhook の追跡が止まらないように（2026-11-29 17:34 実例）
+setup; AUTO_DEPLOY_CI_UNKNOWN_RETRY=1 CI_STATE=error run
+check "webhook 経由で CI 不明なら本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+check "webhook 経由で CI 不明なら blockedCommit にしない" "$(t test -z "$(state blockedCommit)")"
+check "webhook 経由で CI 不明なら通知しない" "$(t test "$(alerts)" = "0")"
+AUTO_DEPLOY_CI_UNKNOWN_RETRY=1 CI_STATE=success run
+check "webhook 経由で CI が取れるようになれば配置" "$(t test "$(prod_head)" = "$B")"
+
 # 4. 正常系 → 本番は B に ff、staging は staging ブランチ、API とワーカーを再起動
 setup; CI_STATE=success run
 check "成功なら本番は B" "$(t test "$(prod_head)" = "$B")"

@@ -54,8 +54,10 @@ state_get() {
 #   (2) auto-deploy.sh の `pm2 restart <app> --update-env` で staging API・ワーカーへ PORT などが移る
 #   ため、必要最小限だけを渡す。DEPLOY_TRIGGER_PASS_ENV（空白区切りの変数名）はテスト用の追加の受け渡し。
 run_deploy() {
+    # AUTO_DEPLOY_CI_UNKNOWN_RETRY=1: マージ直後の GitHub API の一時的な失敗（CI の結果を取れない）を
+    # 保留にせず「次の回へ」として扱わせる（この trigger が 30 秒ごとに再試行するため）。cron は付けない
     local args=(PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}" HOME="${HOME:-}" USER="${USER:-}" \
-        LOGNAME="${LOGNAME:-}" LANG="${LANG:-C.UTF-8}")
+        LOGNAME="${LOGNAME:-}" LANG="${LANG:-C.UTF-8}" AUTO_DEPLOY_CI_UNKNOWN_RETRY=1)
     local v
     for v in ${DEPLOY_TRIGGER_PASS_ENV:-}; do
         [ -n "${!v+x}" ] && args+=("$v=${!v}")

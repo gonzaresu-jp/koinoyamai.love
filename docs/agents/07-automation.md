@@ -136,6 +136,9 @@ bash scripts/ops/auto-deploy.sh     # main の新コミット → CI 確認 → 
     （INCIDENTS.md 2026-11-29）。
   - webhook 経由の auto-deploy.sh の出力も `logs/auto-deploy.log` に追記する（trigger 自身のログは
     `logs/deploy-trigger.log`）。
+  - webhook 経由では `AUTO_DEPLOY_CI_UNKNOWN_RETRY=1` を付け、**CI の結果を取れない（gh の照会失敗）ときも
+    保留にせず「次の回へ」**とする。マージ直後は GitHub API が一時的に失敗することがあり（2026-11-29 17:34 実例）、
+    保留にすると通知が出て trigger の追跡も止まるため。cron からの起動は従来どおり保留＋通知（認証切れ等を見逃さない）。
 - **幻影 dirty の自動復旧（2026-11-29 追加）**: 実ファイルがすべて HEAD と一致するのに
   index だけが staged されて dirty に見える状態（配置後や git 操作の中断で発生）は、
   staging / 本番の dirty 判定の前に `git reset`（mixed）で index を同期して自動復旧する。

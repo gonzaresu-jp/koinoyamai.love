@@ -312,6 +312,14 @@ case "$CI" in
         log "CI 失敗のため配置しない: $REMOTE_HEAD"
         fail_commit "ci-failed" "Auto-Deploy: CI 失敗のため配置しません" "コミット: $REMOTE_HEAD\\n新コミット:\\n$NEW_COMMITS" ;;
     unknown)
+        # webhook 経由（deploy-trigger.sh が AUTO_DEPLOY_CI_UNKNOWN_RETRY=1 を付けて呼ぶ）では、マージ直後に
+        # GitHub API が一時的に失敗することがある（2026-11-29 17:34: マージ 1 秒後の照会が失敗し、保留扱い＋通知に
+        # なって webhook の追跡が止まった）。trigger は 30 秒ごとに再試行するので、ここでは保留にせず次の回へ回す。
+        # cron からの起動（変数なし）は従来どおり保留にして通知する（gh の認証切れ等を見逃さないため）。
+        if [ "${AUTO_DEPLOY_CI_UNKNOWN_RETRY:-}" = "1" ]; then
+            log "CI の結果をまだ取得できないため次の回に回す（webhook 経由）: $REMOTE_HEAD"
+            exit 0
+        fi
         log "CI の結果を取得できないため配置しない（gh の認証・ネットワークを確認）: $REMOTE_HEAD"
         block_commit "ci-unknown" "Auto-Deploy: CI の結果を確認できません" "コミット: $REMOTE_HEAD\\ngh の認証・ネットワークを確認してください。確認できるまで配置しません。" ;;
 esac

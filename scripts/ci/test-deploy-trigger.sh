@@ -35,7 +35,7 @@ case "$FAKE_MODE" in
     ;;
   envcheck)
     # 起動元の環境が漏れていないか記録してから「載った」ことにする
-    echo "PORT=${PORT:-} NODE_ENV=${NODE_ENV:-} SELF_COPY=${AUTO_DEPLOY_SELF_COPY:-} SECRET=${SOME_SECRET:-} HOME_SET=${HOME:+1}" > "$FAKE_STATE.env"
+    echo "PORT=${PORT:-} NODE_ENV=${NODE_ENV:-} SELF_COPY=${AUTO_DEPLOY_SELF_COPY:-} SECRET=${SOME_SECRET:-} HOME_SET=${HOME:+1} CI_RETRY=${AUTO_DEPLOY_CI_UNKNOWN_RETRY:-}" > "$FAKE_STATE.env"
     printf '{"lastDeployedCommit":"%s","failedCommit":"","blockedCommit":"","status":"success"}' "$FAKE_SHA" > "$FAKE_STATE"
     ;;
 esac
@@ -104,7 +104,7 @@ rc="$(PORT=8080 NODE_ENV=production AUTO_DEPLOY_SELF_COPY=1 SOME_SECRET=s3cr3t r
 check "envcheck は配置されて成功で終わる" 0 "$rc"
 envline="$(cat "$STATE.env" 2>/dev/null)"
 n=$((n + 1))
-if [ "$envline" != "PORT= NODE_ENV= SELF_COPY= SECRET= HOME_SET=1" ]; then
+if [ "$envline" != "PORT= NODE_ENV= SELF_COPY= SECRET= HOME_SET=1 CI_RETRY=1" ]; then
     echo "  NG: 起動元の環境が auto-deploy に漏れている: ${envline:-<記録なし>}"; fail=1
 fi
 
