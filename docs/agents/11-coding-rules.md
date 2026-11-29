@@ -117,8 +117,8 @@
       **インラインハンドラ（`onclick=` 等 15 箇所）**があり、
       `script-src 'self'` / `script-src-attr 'none'` だと
       **全ページのログイン/ログアウトボタンと週次ナビゲーションが動かなくなる**（実測）。
-    - 外部 JS は `cdnjs.cloudflare.com`（wave.php の pixi.js）と `unpkg.com`
-      （test.php の lottie-player）を使うため許可している。
+    - 外部 JS は `cdnjs.cloudflare.com`（wave の pixi.js）と `unpkg.com`
+      （test の lottie-player）を使うため許可している。
     - インライン script / ハンドラの外部化は完了（PR #132）。回帰テスト [21] で再混入を防いでいる。
   - **CSP の style は `style-src-elem` / `style-src-attr` に分割（2026-11-29、PR #143 → 段階 2）**:
     - `style-src-elem 'self' https://fonts.googleapis.com` … **インライン `<style>` 要素は禁止**。

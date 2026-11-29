@@ -219,14 +219,10 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 |---|---|
 | `head.php` / `header.php` / `footer.php` | 共通テンプレート（`header.php` に JST 表示・認証 JS） |
 | `index.php` | トップ（通知履歴・アクティビティ） |
-| `status.php` | システム稼働状況（`/api/system-info` 利用） |
 | `archive.php` | YouTube アーカイブ（検索/字幕/チャプター） |
-| `wave.php` | 「揺れるまいちゃん」（PixiJS 演出） |
 | `logs.php` / `updatelogs.php` | ログ・コード成長グラフ |
-| `info.php` / `guide.php` / `future.php` | 案内/FAQ/将来 |
-| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み: info / future / status / test / twitter-media / wave / guide / wiki**（各 `.php` は生成物を `readfile` で返すだけ。編集は `pages/` 側） |
+| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki。**編集は `pages/` 側**（生成物は直接編集しない） |
 | `download.php` | アプリDL（`dl/*.json` 参照） |
-| `twitter-media.php` | Twitter メディア |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |
 | `_mb.php` | mbstring 非依存の UTF-8 補助関数（`mai_utf8_len` / `mai_utf8_strpos`）。mbstring は未導入（`AGENTS.md §5.1`） |
 | `ios-helper.js` | iOS の PWA 判定と「ホーム画面に追加」案内。**`window.iosHelper` として公開**し、`js/main.js` が通知トグル時に参照（未参照だと iPhone で登録が無言失敗する） |
@@ -248,7 +244,9 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
     `dist/main.bundle.min.js` 等を変えたら `npm run build` で生成物も更新してコミットする**。CI の
     `render-pages.mjs --check` が古い生成物を検出する。
   - canonical / OGP のドメインは本番固定（staging でも本番を指す。staging は noindex）。
-  - 移行中は `<name>.php` が `readfile` で生成物を返す（nginx 変更なしで切替）。
+  - 移行の手順: (1) `pages/` に移して `<name>.php` を生成物を `readfile` する stub にする（nginx 変更なしで切替）→
+    (2) nginx の向き先を `.html` にし、`.php` 直リンクを 301 → (3) nginx 反映後に stub を削除。info / future / status /
+    test / twitter-media / wave / guide / wiki は (3) まで完了（2026-11-29）。
   - **nginx は静的化済みページを `.html` へ向ける**（`/info/` 等は `try_files … /<name>.html`、URL が `.php` の
     `/wave.php` `/wiki.php` は完全一致 location で `.html` へ rewrite。本番 1717 と staging）。回帰テスト [21] が
     「静的化済みページを `.php` へ流していない」ことを検査する。**ページを静的化したら nginx の向き先も変える**。

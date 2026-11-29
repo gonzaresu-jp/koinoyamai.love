@@ -15,20 +15,12 @@ if (!isset($canonicalPath)) {
         '/index.php'         => '/',
         '/archive'           => '/archive/',
         '/archive.php'       => '/archive/',
-        '/guide'             => '/guide/',
-        '/guide.php'         => '/guide/',
         '/logs'              => '/logs/',
         '/logs.php'          => '/logs/',
         '/download'          => '/download/',
         '/download.php'      => '/download/',
-        '/status'            => '/status/',
-        '/status.php'        => '/status/',
-        '/future'            => '/future/',
-        '/future.php'        => '/future/',
-        '/info'              => '/info/',
-        '/info.php'          => '/info/',
-        '/twitter-media'     => '/twitter-media/',
-        '/twitter-media.php' => '/twitter-media/',
+        // guide / status / future / info / twitter-media は静的化済み（webui/pages/ → *.html。canonical は
+        // scripts/build/render-pages.mjs の canonicalPath）。.php は nginx で正規 URL へ 301
     ];
     $canonicalPath = $canonicalMap[$rawPath] ?? $rawPath;
 }
