@@ -1,5 +1,6 @@
 const ctx = require("./context");
 const { writeJsonAtomic } = require("./atomic-write");
+const runtimePages = require("./runtime-pages");
 
 let historyJsonDebounceTimer = null;
 
@@ -15,6 +16,7 @@ async function updateHistoryJson() {
     const jsonLogs = rows.map(r => ({ id: r.id, title: r.title, body: r.body, url: r.url, icon: r.icon, image: r.image || null, platform: r.platform || "不明", status: r.status || "success", timestamp: r.timestamp ? Number(r.timestamp) : 0, media_url: (r.media_id && r.platform !== 'twitterSub') ? `/api/twitter-media/file/${r.media_id}` : null, media_type: (r.platform !== 'twitterSub') ? r.media_type : null }));
     await writeJsonAtomic(ctx.HISTORY_JSON_PATH, { logs: jsonLogs, total: dbTotal, limit: ctx.HISTORY_JSON_LIMIT, lastUpdated: Math.floor(Date.now() / 1000) });
     console.log(`[updateHistoryJson] JSON(${ctx.HISTORY_JSON_LIMIT}) updated`);
+    runtimePages.schedule("index"); // トップの初期表示（最新の通知）を作り直す（services/runtime-pages.js）
   } catch (e) { console.error("[updateHistoryJson] error:", e); }
 }
 

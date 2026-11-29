@@ -1254,6 +1254,12 @@
     state.sort = p.get('sort') || DEFAULT_SORT;
     state.page = Math.max(0, parseInt(p.get('page'), 10) - 1 || 0);
     normalizeSort();
+    // 検索語付きのページは検索エンジンに載せない（以前は archive.php がサーバー側で noindex を出していた。
+    // 静的 HTML になったので JS で付ける。canonical は常に /archive/）
+    if (state.q) {
+      var robots = document.querySelector('meta[name="robots"]');
+      if (robots) robots.setAttribute('content', 'noindex, follow');
+    }
   }
 
   function writeUrl() {

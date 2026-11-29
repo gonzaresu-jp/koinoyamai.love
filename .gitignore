@@ -149,3 +149,7 @@ Windows/mai-push-winui/publish/
 
 # ---------- 追跡を強制する ----------
 !AGENTS.md
+
+# 実行時ページ（services/runtime-pages.js が最新の JSON から書き出す。ビルド時の控えは *.fallback.html で追跡する）
+webui/index.html
+webui/archive.html

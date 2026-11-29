@@ -16,6 +16,7 @@
 
 const ctx = require("./context");
 const { writeJsonAtomic, readJsonSyncSafe } = require("./atomic-write");
+const runtimePages = require("./runtime-pages");
 
 const ARCHIVE_API_BASE = (process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766").replace(/\/+$/, "");
 const FETCH_TIMEOUT_MS = 20000;
@@ -246,6 +247,7 @@ async function refreshArchiveSnapshot({ includeBuzzwords = true } = {}) {
 
       cachedSnapshot = snapshot;
       await writeJsonAtomic(ctx.ARCHIVE_SNAPSHOT_JSON_PATH, snapshot);
+      runtimePages.schedule("archive"); // 配信アーカイブの初期表示を作り直す（services/runtime-pages.js）
       console.log(`[archive-snapshot] updated (videos=${videos.length}, buzzwordYears=${Object.keys(buzzwords).length})`);
       return snapshot;
     } catch (e) {

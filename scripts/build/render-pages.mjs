@@ -203,6 +203,102 @@ export function downloadValues() {
   };
 }
 
+/** PHP の trim()（" \t\n\r\0\x0B" だけを除く。JS の trim は全角スペース等も除くので使わない） */
+function phpTrim(s) {
+  return String(s).replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, "");
+}
+/** PHP の isset() 相当（undefined / null を偽にする） */
+const isSet = (v) => v !== undefined && v !== null;
+/** PHP の (string) キャスト相当（真偽値・数値・文字列のみ想定） */
+const phpStr = (v) => (v === true ? "1" : v === false || !isSet(v) ? "" : String(v));
+
+/**
+ * トップの通知履歴の初期表示（index.php の SSR の移植）。history.json の最新 6 件。
+ * データが無ければ「読み込んでいます」（JS 読込後にライブ表示へ置き換わる）。
+ */
+export function renderHistorySsr(history) {
+  const logs = history && Array.isArray(history.logs) ? history.logs.slice(0, 6) : [];
+  if (!logs.length) return `                    <p class="status-message info-message">履歴を読み込んでいます...</p>`;
+  return logs.map((log) => {
+    const title = isSet(log.title) ? phpTrim(phpStr(log.title)) : "";
+    const body = isSet(log.body) ? phpTrim(phpStr(log.body)) : "";
+    const url = isSet(log.url) ? phpTrim(phpStr(log.url)) : "";
+    const safeUrl = /^https?:\/\//i.test(url) ? url : "";
+    const plat = isSet(log.platform) ? phpStr(log.platform) : "通知";
+    const ts = isSet(log.timestamp) ? parseInt(phpStr(log.timestamp), 10) || 0 : 0;
+    let dateStr = "";
+    if (ts > 0) {
+      const d = new Date((ts + 9 * 3600) * 1000); // JST（夏時間なし）
+      const p2 = (n) => String(n).padStart(2, "0");
+      dateStr = `${d.getUTCFullYear()}/${p2(d.getUTCMonth() + 1)}/${p2(d.getUTCDate())} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+    }
+    const label = h(title !== "" ? title : plat);
+    return `                    <article class="card sns-post">
+                        <div class="sns-avatar-wrap">
+                            <img src="/icon.webp" alt="" class="icon sns-avatar" loading="lazy" width="44" height="44" />
+                        </div>
+                        <div class="card-content sns-main">
+                            <div class="sns-head">
+                                <span class="sns-plat-pill tone-default">${h(plat)}</span>
+${dateStr !== "" ? `                                    <time class="sns-time">${h(dateStr)}</time>\n` : ""}                            </div>
+                            <h3 class="sns-title">
+${safeUrl !== "" ? `                                    <a href="${h(safeUrl)}" target="_blank" rel="noopener noreferrer">${label}</a>` : `                                    ${label}`}
+                            </h3>
+${body !== "" ? `                                <p class="sns-body">${h(body)}</p>\n` : ""}                        </div>
+                    </article>`;
+  }).join("\n");
+}
+
+/**
+ * 配信アーカイブの初期表示（archive.php の SSR の移植）。archive-snapshot.json の新しい順 12 件と JSON-LD。
+ * データが無ければ空（archive.js が一覧を描画する）。カテゴリ・検索語での絞り込みは JS 側が行う
+ * （canonical は常に /archive/ なので、検索エンジン向けの本文は絞り込み無しの一覧でよい）。
+ */
+export function renderArchiveSsr(snapshot) {
+  const rows = snapshot && Array.isArray(snapshot.videos) ? snapshot.videos.slice(0, 12) : [];
+  if (!rows.length) return { body: "", jsonLd: "" };
+  const jsonLdText = jsonLd({
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: "恋乃夜まい 配信アーカイブ一覧",
+    description: "恋乃夜まい（まいちゃん）の配信アーカイブ。YouTubeで公開されたアーカイブを一覧掲載。タイトル・文字起こし・コメント検索にも対応。",
+    url: `${SITE}/archive/`,
+    mainEntity: {
+      "@type": "ItemList",
+      itemListElement: rows.map((row) => ({
+        "@type": "VideoObject",
+        name: isSet(row.title) ? row.title : "",
+        url: isSet(row.url) ? row.url : "",
+        thumbnailUrl: SITE + (isSet(row.thumbnail) ? phpStr(row.thumbnail) : ""),
+        uploadDate: isSet(row.stream_date_jst) ? `${phpStr(row.stream_date_jst).replace(/ /g, "T")}+09:00` : "",
+      })),
+    },
+  });
+  const body = rows.map((row) => {
+    const title = isSet(row.title) ? phpStr(row.title) : "";
+    const rawUrl = isSet(row.url) ? phpTrim(phpStr(row.url)) : "";
+    const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
+    const date = isSet(row.stream_date_jst) ? phpStr(row.stream_date_jst).slice(0, 10) : "";
+    const cat = isSet(row.category) ? phpStr(row.category) : "";
+    const rawThumb = isSet(row.thumbnail) ? phpTrim(phpStr(row.thumbnail)) : "";
+    const thumb = /^(\/|https?:\/\/)/i.test(rawThumb) ? rawThumb : "";
+    return `                <article class="ar-card">
+${thumb !== "" ? `                    <div class="ar-thumb">
+                        <img src="${h(thumb)}" alt="${h(title)}" loading="lazy" decoding="async" />
+                    </div>\n` : ""}                    <div class="ar-body">
+                        <h2 class="ar-title">
+${url !== "" ? `                                <a href="${h(url)}" target="_blank" rel="noopener noreferrer">${h(title)}</a>` : `                                ${h(title)}`}
+                        </h2>
+                        <div class="ar-meta">
+                            ${date !== "" ? `<span>${h(date)}</span>` : ""}
+                            ${cat !== "" ? `<span>${h(cat)}</span>` : ""}
+                        </div>
+                    </div>
+                </article>`;
+  }).join("\n");
+  return { body, jsonLd: jsonLdText };
+}
+
 /** logs.php の本文（ページ見出し・コード成長グラフ・更新履歴の一覧）を移植したもの */
 export function renderLogsBody() {
   const logs = loadUpdateLogs();
@@ -496,12 +592,23 @@ export function parsePageSource(file) {
  * ページを組み立てる。本文（<body> の中身）の {{header}} / {{footer}} に共通部品を差し込む。
  * meta.rawHead があれば renderHead() の代わりにそれを <head> の中身にする（head.php を使わないページ用）。
  */
-export function renderPage(file) {
+export function renderPage(file, { runtime = null } = {}) {
   const { meta, body } = parsePageSource(file);
   let out = expandVersions(body);
   if (out.includes("{{header}}")) out = out.replace("{{header}}", () => renderPhpPartial("header.php").trimEnd());
   if (out.includes("{{footer}}")) out = out.replace("{{footer}}", () => renderPhpPartial("footer.php").trimEnd());
   if (out.includes("{{logs}}")) out = out.replace("{{logs}}", () => renderLogsBody());
+  // 実行時ページ（meta.runtime）… Node が最新の JSON で書き出す。runtime が null ならデータ無しの控え（fallback）
+  let runtimeHead = "";
+  if (meta.runtime === "history") {
+    out = out.replace("{{history}}", () => renderHistorySsr(runtime?.history ?? null));
+  } else if (meta.runtime === "archive") {
+    const ar = renderArchiveSsr(runtime?.archive ?? null);
+    out = out.replace("{{archive}}", () => ar.body);
+    runtimeHead = ar.jsonLd ? `<script type="application/ld+json">${ar.jsonLd}</script>\n` : "";
+  } else if (meta.runtime != null) {
+    throw new Error(`${file}: 未知の runtime: ${meta.runtime}`);
+  }
   // FAQ（meta.faq: [{ q, a }]）… 本文の {{faq}} に <details> 一覧、<head> 末尾に FAQPage の JSON-LD を出す
   // （質問と回答の単一ソース。検索のリッチリザルトと表示がずれない）
   let faqHead = "";
@@ -541,7 +648,7 @@ export function renderPage(file) {
   }
   if (/\{\{[^}]*\}\}|<!--dl-/.test(out)) throw new Error(`${file}: 未対応の差し込み {{…}} が残っています`);
   if (/<\?/.test(out)) throw new Error(`${file}: PHP 構文が残っています`);
-  const head = (meta.rawHead != null ? expandVersions(meta.rawHead) + "\n" : renderHead(meta)) + faqHead + downloadHead;
+  const head = (meta.rawHead != null ? expandVersions(meta.rawHead) + "\n" : renderHead(meta)) + faqHead + downloadHead + runtimeHead + expandVersions(meta.headTail ?? "");
   if (meta.bare) {
     // doctype / <html> / <head> を出さない（wiki.php の現行構造をそのまま再現。ブラウザは互換モードで描画する）。
     // doctype を付けると描画モードが変わり見た目が変わりうるため、付けるときは目視確認のうえ別途行う。
@@ -575,27 +682,46 @@ export function listPages() {
   return existsSync(PAGES) ? readdirSync(PAGES).filter((f) => f.endsWith(".html")).sort() : [];
 }
 
+/** 実行時ページか（Node が最新データで webui/<name>.html を書き出す。ビルドはデータ無しの <name>.fallback.html を作る） */
+export function isRuntimePage(file) {
+  return parsePageSource(file).meta.runtime != null;
+}
+/** ビルド時の出力ファイル名（実行時ページは <name>.fallback.html。実行時の <name>.html は git 管理外） */
+export function buildOutputName(file) {
+  return isRuntimePage(file) ? file.replace(/\.html$/, ".fallback.html") : file;
+}
+
+/**
+ * 実行時ページを最新データで組み立てる（services/runtime-pages.js が使う）。
+ * paths: { history: history.json のパス, archive: archive-snapshot.json のパス }。読めなければデータ無し（控えと同じ）
+ */
+export function renderRuntimePage(file, paths = {}) {
+  const readJson = (p) => { try { return p ? JSON.parse(readFileSync(p, "utf8")) : null; } catch { return null; } };
+  return renderPage(file, { runtime: { history: readJson(paths.history), archive: readJson(paths.archive) } });
+}
+
 /** 全ページを生成して書き出す（build.mjs からも使う） */
 export function writePages({ log = true } = {}) {
   for (const file of listPages()) {
-    const out = join(WEBUI, file);
+    const name = buildOutputName(file);
+    const out = join(WEBUI, name);
     const html = renderPage(file);
     // 手書きの既存ファイル（生成物の印が無いもの）を誤って上書きしない
     if (existsSync(out) && !readFileSync(out, "utf8").includes("scripts/build/render-pages.mjs が webui/pages/")) {
-      throw new Error(`webui/${file} は生成物ではない既存ファイルです。内容を確認して移すか削除してから再実行すること`);
+      throw new Error(`webui/${name} は生成物ではない既存ファイルです。内容を確認して移すか削除してから再実行すること`);
     }
     writeFileSync(out, html);
-    if (log) console.log(`[render-pages] 生成: webui/${file}`);
+    if (log) console.log(`[render-pages] 生成: webui/${name}`);
   }
 }
 
 /** 生成物が最新でないページの一覧 */
 export function stalePages() {
   return listPages().filter((file) => {
-    const out = join(WEBUI, file);
+    const out = join(WEBUI, buildOutputName(file));
     const cur = existsSync(out) ? readFileSync(out, "utf8").replace(/\r\n/g, "\n") : null;
     return cur !== renderPage(file);
-  }).map((f) => `webui/${f}`);
+  }).map((f) => `webui/${buildOutputName(f)}`);
 }
 
 function main() {
