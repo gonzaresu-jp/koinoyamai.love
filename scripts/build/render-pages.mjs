@@ -32,7 +32,7 @@
 // =============================================================================
 
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -143,6 +143,28 @@ export function downloadValues() {
   const winVersion = str(win.version), winNotes = str(win.notes);
   const winBytes = size(win.sizeBytes, "desktop.json");
   if (!Number.isInteger(apk.versionCode)) throw new Error("dl/android.json: versionCode は整数");
+  // 配布ファイルが手元にある環境（本番・staging のツリー）では、実ファイルと feed の食い違いを検出する。
+  // CI や開発機には配布ファイルが無い（git 管理外）ので素通りする。リリース時の sizeBytes / ?v= の書き忘れ対策
+  const actualSize = (rel) => { try { return statSync(join(WEBUI, rel)).size; } catch { return null; } };
+  const apkActual = actualSize("mai-notification.apk");
+  if (apkActual != null && apkBytes && apkActual !== apkBytes) {
+    throw new Error(`dl/android.json: sizeBytes（${apkBytes}）が webui/mai-notification.apk の実サイズ（${apkActual}）と違う。リリース時に更新すること`);
+  }
+  if (win.url) {
+    const u = new URL(String(win.url));
+    const rel = `dl/${decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "")}`;
+    let st = null;
+    try { st = statSync(join(WEBUI, rel)); } catch { /* 配布ファイルが無い環境 */ }
+    if (st) {
+      if (winBytes && st.size !== winBytes) {
+        throw new Error(`dl/desktop.json: sizeBytes（${winBytes}）が webui/${rel} の実サイズ（${st.size}）と違う。リリース時に更新すること`);
+      }
+      const mtime = String(Math.floor(st.mtimeMs / 1000));
+      if (u.searchParams.get("v") !== mtime) {
+        throw new Error(`dl/desktop.json: url の ?v=（${u.searchParams.get("v") ?? "なし"}）が webui/${rel} の mtime（${mtime}）と違う（docs/agents/10-apps.md）`);
+      }
+    }
+  }
   let winHref = "";
   if (win.url) {
     const u = new URL(String(win.url));

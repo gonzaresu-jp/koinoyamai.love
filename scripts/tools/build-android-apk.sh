@@ -112,11 +112,15 @@ with open(path, "w") as f:
     f.write("\n")
 print(f"==> android.json 更新: versionCode={code} versionName={name}")
 PYEOF
+  # ダウンロードページ（静的生成）をすぐ作り直す。配信中のツリーなので、作り直すまで旧版の番号・リンクが出続ける。
+  # render-pages.mjs は配布ファイルの実サイズと sizeBytes の食い違いも検査する
+  NODE_BIN="${NODE_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/node}"
+  [ -x "$NODE_BIN" ] || NODE_BIN="node"
+  "$NODE_BIN" "$ROOT/scripts/build/render-pages.mjs"
 fi
 
 echo ""
-echo "完了。コミットが必要な場合は:"
-echo "  npm run build   # ダウンロードページ（webui/download.html）を作り直す"
+echo "完了（ダウンロードページは作り直し済み）。コミットが必要な場合は:"
 echo "  git add webui/dl/android.json webui/download.html"
 echo "  git commit -m \"release(android): v${VERSION_NAME} (versionCode ${VERSION_CODE})\""
 echo "  git push"
