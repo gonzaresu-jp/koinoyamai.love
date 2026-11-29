@@ -158,6 +158,11 @@
   3. 検証（`§7`）後 `gh pr create`。PR 本文に **変更概要 / 検証内容 / 影響範囲 / 該当ドキュメント・updatelogs の更新** を記載（`.github/PULL_REQUEST_TEMPLATE.md` が自動適用）。
   4. 別エージェントでレビュー → 指摘対応。**レビュー結果は必ず PR コメントに投稿する**（下記）。
   5. ユーザーが承認・マージ（`gh pr merge`）。
+- **マージでブランチを削除するとき、そのブランチが別 PR の base になっていないか先に確認する（2026-11-29 追加）**:
+  実例: #158 を `gh pr merge --squash --delete-branch` したら、base がそのブランチだった #159 が
+  GitHub に自動クローズされた（closed PR は base 変更も reopen もできないため、同一 head ブランチから
+  PR を作り直す以外に回収手段が無い）。積み上げ PR は下段をマージする前に
+  `gh pr edit <上段のPR> --base main` で base を付け替えること。
 - **独立レビューの結果は必ず PR コメントに投稿する（2026-10-21 追加）**:
   - 適用範囲: **感度の高い変更で独立レビューを行った場合**。
     独立レビュー不要の PR（コメント/ログ/ドキュメント・小さな修正）は対象外。
@@ -237,6 +242,9 @@ PR に無関係なコミットが混入する）。以後、物理的に分離�
 
 ### 14.4 staging アプリの再起動
 
-- canonical ツリーが更新されたら `mai-push-api-test` を手動で再起動する（自動化は将来の課題）。
+- `mai-push-api-test` は **auto-deploy が staging デプロイ時に再起動する**（`scripts/ops/auto-deploy.sh` 内の
+  `pm2 restart mai-push-api-test --update-env`。2026-11-29 確認）。手動再起動は不要。
+- `mai-push-worker-test` は手動起動運用（起動時の本番誤送信防止は `INCIDENTS.md` の
+  「Fanbox 誤送信」を参照。停止・削除方針の記録あり）。
 - 作業中は staging アプリのコードが切り替わらないよう、canonical ツリーを動かさない。
 

@@ -76,6 +76,11 @@ bash scripts/deploy/deploy-staging.sh <branch> [--worker] [--sync-db] [--dry-run
      変更はテンプレートを編集し、本番ツリーで
      `bash scripts/nginx/deploy.sh`（dry-run: 生成・本番との diff・`nginx -t` 検証のみ）→
      `sudo bash scripts/nginx/deploy.sh --apply`（バックアップ → 配置 → `nginx -t` → reload。失敗時は自動復旧）
+     - ⚠️ **`--apply` は HEAD が origin/main と一致し作業ツリーがクリーンなときだけ実行される**
+       （2026-11-29 追加。`HEAD ≠ origin/main` や dirty なら render 前に中止。マージ直後は
+       **auto-deploy のログで本番ツリーが最新コミットへ到達したことを確認してから**適用する。
+       実例: 適用がツリー更新より 25 秒早く走り、旧テンプレートを配置した。意図的に古いツリーから
+       適用する場合のみ `--allow-stale` を付ける）
      - ⚠️ スニペット（`/etc/nginx/snippets/mai-security-headers.conf`）も生成一式に含まれるため、
        「スニペット無しで差替え → `nginx -t` 失敗」の順序事故は起きない
      - `nginx` の `add_header` は **Location 内に 1 つでもあれば server レベルを継承しない**ため、
