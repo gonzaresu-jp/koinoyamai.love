@@ -141,3 +141,37 @@ jobs:
             })
             .catch((e) => { console.error('[smoke] NG:', e.message); process.exit(1); });
           "
+
+  watchdog:
+    # 外部死活監視（tools/watchdog、Go）。Pi で動かす実行ファイルを作る（README.md）
+    name: 外部監視（Go）のテスト・ビルド
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/watchdog
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/watchdog/go.mod
+          cache: false
+
+      - name: vet / test
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: ビルド（linux/arm64 = Pi 用、linux/amd64）
+        run: |
+          for arch in arm64 amd64; do
+            GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "dist/mai-watchdog-linux-$arch" .
+          done
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mai-watchdog
+          path: tools/watchdog/dist/
+          retention-days: 30
