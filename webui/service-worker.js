@@ -1,6 +1,6 @@
 // service-worker.js (iOS対応版 v3.60 - 履歴Invalidate/互換メッセージ付き)
 
-const VERSION = 'v3.72'; // キャッシュ管理用バージョン
+const VERSION = 'v3.73'; // キャッシュ管理用バージョン
 const CACHE_NAME = `mai-notification-${VERSION}`;
 const ALWAYS_OPEN_NEW_TAB = false;
 
@@ -80,7 +80,9 @@ self.addEventListener('install', event => {
     const cache = await caches.open(CACHE_NAME);
 
     // 1) 必須最小セット
-    const critical = ['/', './index.php', './style.v1.9.css', './js/main.js'];
+    //    v3.73: ./index.php（削除済み・/ へ 301）と ./style.v1.9.css（存在せず 404）を外した。
+    //    この 2 件のせいで addAll が毎回失敗し、critical キャッシュが 1 つも残っていなかった
+    const critical = ['/', './js/main.js'];
     try {
       await cache.addAll(critical);
       console.log(`[SW ${VERSION}] cached critical assets`);

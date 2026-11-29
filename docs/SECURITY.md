@@ -201,7 +201,7 @@ node scripts/ops/regression-test.js --port 18099
 | バージョン | `php8.3-fpm 8.3.6-0ubuntu0.24.04.12`（noble-security） | **未修正 → 影響あり** |
 | 稼働 SAPI | **php-fpm のみ**（`php-cgi` バイナリ無し。apache2 はパッケージ未導入＝dpkg `un`・unit なし・非稼働。`/usr/sbin/apache2` に残骸バイナリは残る） | 攻撃面は nginx→FPM の HTTP のみ |
 | 公開経路 | nginx :1717 / :80 ← cloudflared トンネル（`koinoyamai.love` → :1717、`test.koinoyamai.love` → :80）+ Cloudflare プロキシ | インターネットから到達可能。**origin :1717 は `0.0.0.0` 待ち**のため LAN からは Cloudflare を迂回して直接到達可 |
-| 公開 PHP エンドポイント | `webui/*.php` **19 ファイルすべて 200 で到達可**（`/index.php` `/archive.php` `/logs.php` `/status.php` `/wiki.php` `/guide.php` `/download.php` `/twitter-media.php` `/subtitle-compare.php` ほか）。※ 2026-10-21 時点。脱 PHP（2026-11-29）で、php-fpm に届くのは `/`（index）・`/archive/`・`/subtitle-compare.php` だけになった（他は静的 HTML か 301） | アプリ層のトリガーは無いが、**コア層 RCE はどれでも到達できる** |
+| 公開 PHP エンドポイント | `webui/*.php` **19 ファイルすべて 200 で到達可**（`/index.php` `/archive.php` `/logs.php` `/status.php` `/wiki.php` `/guide.php` `/download.php` `/twitter-media.php` `/subtitle-compare.php` ほか）。※ 2026-10-21 時点。脱 PHP 完了（2026-11-29）: `index.php`・`archive.php` は削除済みで、公開ページはすべて静的 HTML（実行時生成を含む）または 301。php-fpm に届く webui 由来のリクエストは部品（`header.php` / `footer.php` / `head.php` / `_domain.php`）への直接アクセスのみ | アプリ層のトリガーは無いが、**コア層 RCE はどれでも到達できる** |
 | アプリコード | `webui/*.php` 19 ファイル。`eval` / `unserialize` / 動的 include / `system` 系は**ゼロ**。`$_POST`/`$_FILES`/`$_REQUEST` も**ゼロ**（method=post のフォームも 0 件） | アプリ層のトリガーは無い。リスクは PHP コア層 |
 | hardening（2026-10-21 適用済み） | `disable_functions`（exec 系 8 個）/ `open_basedir`（docroot 2 つ + /tmp ほか）/ `ffi.enable=preload`（**実行時 `FFI::cdef()` は拒否**＝disable_functions の迂回不可）/ `enable_post_data_reading=Off` | **コマンド実行・任意ファイル読み書きは塞がれている**。RCE 成立時も webui 配下への webshell 設置・同一オリジンフィッシング程度が想定範囲 |
 | 旧版 PHP | `php8.1-*` は**導入されていたが削除済み**（dpkg `rc`・設定だけ残存）。`masked` かつ inactive（upstream 8.1 は 2025-12-31 EOL → 修正は来ない） | 起動しなければ問題なし。追加の --------
@@ -220,7 +220,7 @@ PHP のデータ送受信は 2 層ある。**どちらが本命か**を区別し
 
 - アプリの push/FCM 経路は **Node 側**（API/ワーカー）で、PHP はページ描画のみ。
   `.env`（push token / FCM 鍵）は `600` + `open_basedir` 対象外 → **RCE 成立後も読めない**。
-- `archive.php` の内部 API 取得は `global $domain` 不足で壊れていた（2026-10-21 修正）。
+- `archive.php` の内部 API 取得は `global $domain` 不足で壊れていた（2026-10-21 修正。`archive.php` 自体は 2026-11-29 に削除済み）。
   修正後は公開ドメイン経由の HTTPS 取得になるが、**プロキシ未設定**なので `CVE-2026-12184` の条件には届かない。
 
 ### 適用手順
@@ -525,7 +525,7 @@ bash scripts/php/verify-php-hardening.sh            # 実測検証（root 不要
   （`enable_post_data_reading=Off` がアプリを壊す状況を先に止める）。
 - **前提条件は回帰テスト [10] で固定**（`npm test` / 186 項目・2026-10-23 時点）。
   POST を読まない / method=post フォームなし / `mb_*` を使わない / eval・exec 等を使わない /
-  動的 include なし / `archive.php` の `global $domain` あり。
+  動的 include なし（かつての `archive.php` の `global $domain` 検査は、`archive.php` の退役に伴い削除）。
 - 適用前の確認（いずれも実測）:
   - `webui/*.php` は exec 系関数を使わない（0 件）
   - `webui/*.php` は絶対パスを参照しない（require は `/head.php` 等の相対のみ）
