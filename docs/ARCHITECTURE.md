@@ -252,6 +252,9 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
   - **nginx は静的化済みページを `.html` へ向ける**（`/info/` 等は `try_files … /<name>.html`、URL が `.php` の
     `/wave.php` `/wiki.php` は完全一致 location で `.html` へ rewrite。本番 1717 と staging）。回帰テスト [21] が
     「静的化済みページを `.php` へ流していない」ことを検査する。**ページを静的化したら nginx の向き先も変える**。
+  - 静的化済みページの `.php` 直リンク（`/info.php` 等。URL 自体が `.php` の wave / wiki は除く）は、完全一致
+    location で正規 URL へ **301**（`return 301 /<name>/$is_args$args;`）。これも [21] が検査するので、
+    **ページを静的化したら 301 も足す**。
   - `.php` の stub は、nginx の反映（`scripts/nginx/deploy.sh`）を確認してから削除する
     （コードは自動デプロイで先に入り、nginx は手動反映のため。先に消すと `/info/` が 404 になる）。
 - 管理画面の「ハニーポット」タブは `webui/js/admin-honeypot.js`（`GET /api/admin/honeypot` を描画）。

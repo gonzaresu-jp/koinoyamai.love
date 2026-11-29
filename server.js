@@ -6,7 +6,6 @@ process.env.TZ = process.env.TZ || "Asia/Tokyo";
 const express = require("express");
 const sqlite3 = require("./services/sqlite-compat").verbose();
 const path = require("path");
-const fs = require("fs");
 const cookieParser = require("cookie-parser");
 const rateLimit = require("express-rate-limit");
 const { ipKeyGenerator } = require("express-rate-limit");

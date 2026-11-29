@@ -123,7 +123,7 @@ module.exports = {
         if (!re.test(conf)) noRedirect.push(`${label}:${name}.php`);
       }
     }
-    ok("静的化済みページの .php 直リンクを正規 URL へ 301 している", noRedirect.length === 0, noRedirect.join(" | "));
+    ok("静的化済みページの .php 直リンクを正規 URL へ 301 している", staticNames.length > 0 && noRedirect.length === 0, noRedirect.join(" | "));
     // staging でも .html に本番と同じセキュリティヘッダ（CSP）を付けること（無いと server レベルの厳しい CSP で wave/test が壊れる）
     const stgHtmlLoc = (stgTmpl.match(/location ~\* \\\.html\$ \{([^}]*)\}/) || [])[1] || "";
     ok("staging の .html location がセキュリティヘッダのスニペットと noindex を付ける",
