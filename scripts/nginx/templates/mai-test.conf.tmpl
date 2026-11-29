@@ -60,6 +60,11 @@ server {
         proxy_buffering off;   # /api/events/stream (SSE) 用
     }
 
+    # 静的化済み（脱 PHP）: URL は .php のまま（canonical）で、生成物の .html を返す。
+    # 完全一致 location は正規表現の .php location より優先される。
+    location = /wave.php { rewrite ^ /wave.html last; }
+    location = /wiki.php { rewrite ^ /wiki.html last; }
+
     location ~ \.php$ {
         try_files $uri =404;
         fastcgi_pass unix:/run/php/php8.3-fpm.sock;
@@ -73,14 +78,16 @@ server {
     # 固定ページ（本番 nginx.conf.tmpl と同一の .php 抜き URL ルーティング）
     location = /info { return 301 /info/; }
     location /info/ {
-        index info.php;
-        try_files $uri $uri/ /info.php?$query_string;
+        # 静的化済み（脱 PHP）: webui/info.html（scripts/build/render-pages.mjs が生成）
+        index info.html;
+        try_files $uri $uri/ /info.html;
     }
 
     location = /test { return 301 /test/; }
     location /test/ {
-        index test.php;
-        try_files $uri $uri/ /test.php?$query_string;
+        # 静的化済み（脱 PHP）: webui/test.html（scripts/build/render-pages.mjs が生成）
+        index test.html;
+        try_files $uri $uri/ /test.html;
     }
 
     location = /logs { return 301 /logs/; }
@@ -97,20 +104,23 @@ server {
 
     location = /status { return 301 /status/; }
     location /status/ {
-        index status.php;
-        try_files $uri $uri/ /status.php?$query_string;
+        # 静的化済み（脱 PHP）: webui/status.html（scripts/build/render-pages.mjs が生成）
+        index status.html;
+        try_files $uri $uri/ /status.html;
     }
 
     location = /future { return 301 /future/; }
     location /future/ {
-        index future.php;
-        try_files $uri $uri/ /future.php?$query_string;
+        # 静的化済み（脱 PHP）: webui/future.html（scripts/build/render-pages.mjs が生成）
+        index future.html;
+        try_files $uri $uri/ /future.html;
     }
 
     location = /twitter-media { return 301 /twitter-media/; }
     location /twitter-media/ {
-        index twitter-media.php;
-        try_files $uri $uri/ /twitter-media.php?$query_string;
+        # 静的化済み（脱 PHP）: webui/twitter-media.html（scripts/build/render-pages.mjs が生成）
+        index twitter-media.html;
+        try_files $uri $uri/ /twitter-media.html;
     }
 
     location = /archive { return 301 /archive/; }
@@ -121,8 +131,9 @@ server {
 
     location = /guide { return 301 /guide/; }
     location /guide/ {
-        index guide.php;
-        try_files $uri $uri/ /guide.php?$query_string;
+        # 静的化済み（脱 PHP）: webui/guide.html（scripts/build/render-pages.mjs が生成）
+        index guide.html;
+        try_files $uri $uri/ /guide.html;
     }
 
     location / {

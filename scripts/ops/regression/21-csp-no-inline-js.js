@@ -91,6 +91,24 @@ module.exports = {
     ok("ext-security-headers.conf.tmpl が存在し deploy.sh の配置対象に含まれる",
       fs.existsSync(extSnippet) && /^\s*"snippets\/ext-security-headers\.conf"\s*$/m.test(deploySh));
 
+    // 脱 PHP: 静的化済みページ（webui/pages/*.html）を nginx が .php へ流していないこと（本番 1717 と staging）
+    const pagesDir = path.join(webuiDir, "pages");
+    const staticNames = fs.existsSync(pagesDir) ? fs.readdirSync(pagesDir).filter((f) => f.endsWith(".html")).map((f) => f.slice(0, -5)) : [];
+    const prodTmpl = fs.readFileSync(path.join(projectDir, "scripts", "nginx", "templates", "nginx.conf.tmpl"), "utf8");
+    const prodSection = prodTmpl.slice(prodTmpl.indexOf("server_name koinoyamai.love;"));
+    const stgTmpl = fs.readFileSync(path.join(projectDir, "scripts", "nginx", "templates", "mai-test.conf.tmpl"), "utf8");
+    const routedToPhp = [];
+    for (const name of staticNames) {
+      for (const [label, conf] of [["本番", prodSection], ["staging", stgTmpl]]) {
+        if (new RegExp(`try_files[^;]*\\s/${name}\\.php[;?]`).test(conf)) routedToPhp.push(`${label}:${name}`);
+        // URL が .php のページ（wave / wiki）は完全一致 location で .html へ向けること
+        if (["wave", "wiki"].includes(name) && !new RegExp(`location = /${name}\\.php \\{ rewrite \\^ /${name}\\.html last; \\}`).test(conf)) {
+          routedToPhp.push(`${label}:${name}.php`);
+        }
+      }
+    }
+    ok("静的化済みページを nginx が .php へ流していない", staticNames.length > 0 && routedToPhp.length === 0, routedToPhp.join(" | "));
+
     const wavePhp = fs.readFileSync(path.join(webuiDir, "wave.html") /* 静的化済み: wave.php は生成物を返すだけ */, "utf8");
     const pixiIdx = wavePhp.indexOf("pixi.min.js");
     const unsafeEvalIdx = wavePhp.indexOf("@pixi/unsafe-eval@7.4.0");
