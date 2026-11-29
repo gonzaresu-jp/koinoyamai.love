@@ -217,7 +217,10 @@ const phpStr = (v) => (v === true ? "1" : v === false || !isSet(v) ? "" : String
  * データが無ければ「読み込んでいます」（JS 読込後にライブ表示へ置き換わる）。
  */
 export function renderHistorySsr(history) {
-  const logs = history && Array.isArray(history.logs) ? history.logs.slice(0, 6) : [];
+  // 要素が null 等でも落とさない（PHP は isset が偽になって既定値で描画していた）
+  const logs = history && Array.isArray(history.logs)
+    ? history.logs.slice(0, 6).map((x) => (x && typeof x === "object" ? x : {}))
+    : [];
   if (!logs.length) return `                    <p class="status-message info-message">履歴を読み込んでいます...</p>`;
   return logs.map((log) => {
     const title = isSet(log.title) ? phpTrim(phpStr(log.title)) : "";
@@ -255,7 +258,9 @@ ${body !== "" ? `                                <p class="sns-body">${h(body)}<
  * （canonical は常に /archive/ なので、検索エンジン向けの本文は絞り込み無しの一覧でよい）。
  */
 export function renderArchiveSsr(snapshot) {
-  const rows = snapshot && Array.isArray(snapshot.videos) ? snapshot.videos.slice(0, 12) : [];
+  const rows = snapshot && Array.isArray(snapshot.videos)
+    ? snapshot.videos.slice(0, 12).map((x) => (x && typeof x === "object" ? x : {}))
+    : [];
   if (!rows.length) return { body: "", jsonLd: "" };
   const jsonLdText = jsonLd({
     "@context": "https://schema.org",

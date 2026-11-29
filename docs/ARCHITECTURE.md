@@ -256,8 +256,14 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
   - **実行時ページ（index / archive。2026-11-29〜）**: 初期表示に最新データ（`history.json` の通知 6 件 /
     `archive-snapshot.json` の直近 12 件と JSON-LD）を埋め込むページ。元ファイルの meta に `"runtime": "history" | "archive"`。
     - **Node（`services/runtime-pages.js`）が JSON を書いた直後に `webui/index.html` / `webui/archive.html` を書き出す**
-      （`services/history.js` / `services/archive-snapshot.js` から呼ぶ。起動時にも 1 回。一時ファイル → rename）。
+      （`services/history.js` / `services/archive-snapshot.js` から呼ぶ。`server.js` が `start()` を呼び、起動時にも 1 回。
+      一時ファイル → rename）。**`start()` を呼んだプロセスだけが書く**（require しただけのプロセス — 回帰テストの基盤など — は
+      書かない）。組み立てに失敗したら古い `*.html` を消して控え（fallback）に落ちる。
       これらは **git 管理外**（`.gitignore`）。回帰テストは `RUNTIME_PAGES_DIR` で一時ディレクトリに書く（[22]）。
+    - **コードをこの仕組みより前に戻すときは nginx の向き先も一緒に戻す**（auto-deploy の rollback でも同じ）。
+      git 管理外の `webui/index.html`・`archive.html` はコードを戻しても残るため、nginx を戻さないと古いページを出し続ける。
+      再起動を伴わない手動反映では `webui/pages/` 側の変更は次のデータ更新まで反映されない
+      （auto-deploy は毎回 API を再起動するので問題ない）。
     - ビルド（`npm run build`）は**データ無しの控え** `webui/index.fallback.html` / `webui/archive.fallback.html` を作り、追跡する。
     - nginx は `try_files /<name>.html /<name>.fallback.html =404`（Node がまだ書いていなくても控えで表示できる）。
       `/index.php` / `/archive.php` は 301。

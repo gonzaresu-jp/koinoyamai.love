@@ -577,7 +577,7 @@
     const maxScore = list[0]?.score || 100;
     const html = '<ul class="ns-buzzwords-list" role="list">' + list.map(item => {
       const pct = Math.max(8, (item.score / maxScore) * 100);
-      const href = `/archive.php?q=${encodeURIComponent(item.word)}`;
+      const href = `/archive/?q=${encodeURIComponent(item.word)}`;
       const ex = item.examples && item.examples.length
         ? `<span class="ns-bw-ex">${item.examples.map(e => `<a href="${esc(e.url)}" target="_blank" rel="noopener" title="${esc(e.title)}">${esc(e.title.slice(0, 22))}${e.title.length > 22 ? '…' : ''}</a>`).join('<span class="ns-bw-ex-sep"> / </span>')}</span>`
         : '';
