@@ -212,6 +212,11 @@ PR に無関係なコミットが混入する）。以後、物理的に分離�
 - **すべての作業（エージェント含む）は per-session worktree で行う**。
   作成: `bash scripts/ops/new-worktree.sh <slug>` → `/tmp/opencode/<slug>/worktree` に作成され、
   `agent/<slug>` ブランチが切られる。`source /tmp/opencode/<slug>/env.sh` してから作業する。
+- **本番ツリー（`/var/www/html/koinoyamai.love` ＝ SMB 共有の `Q:`／UNC パス）では git コマンドを
+  実行しない（2026-11-29 追加。`git status` すら含む）**。`status` は index の統計情報を更新するため、
+  SSH 側で走る auto-deploy のマージと index の書き込みが競合すると index が古い状態へ巻き戻り、
+  dirty チェックに掛かって**自動デプロイが止まる**（実例と復旧手順は `INCIDENTS.md` 2026-11-29）。
+  サーバーのリポジトリ操作は SSH から、ローカルで確認したいときは clone を使う。
 - **ブランチ命名**: `agent/<slug>`（new-worktree.sh が作成）/ `feature/<slug>` / `fix/<slug>`。
   `main` / `staging` への直接コミット・push は禁止（pre-push フックが拒否）。
 - **node_modules は canonical staging ツリーから symlink（読み取り専用）**。
