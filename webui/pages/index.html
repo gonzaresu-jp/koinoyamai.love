@@ -2,7 +2,7 @@
 {
   "doctype": "<!-- まいちゃん愛してる！ --\u003e\n<!doctype html>",
   "canonicalPath": "/",
-  "extraHead": "<link rel=\"preload\" href=\"./top-card.min.css?v={{v:/top-card.min.css}}\" as=\"style\" data-async-style=\"1\" /><noscript><link rel=\"stylesheet\" href=\"./top-card.min.css?v={{v:/top-card.min.css}}\" /></noscript><link rel=\"stylesheet\" href=\"/css/index.css?v={{v:/css/index.css}}\" />",
+  "extraHead": "<link rel=\"stylesheet\" href=\"./top-card.min.css?v={{v:/top-card.min.css}}\" /><link rel=\"stylesheet\" href=\"/css/index.css?v={{v:/css/index.css}}\" />",
   "extraHeadEnd": "<!-- LCP 要素（上部のまいちゃん画像）を最優先で取得 --\u003e\n    <link rel=\"preload\" href=\"./3dmai.webp\" as=\"image\" type=\"image/webp\" fetchpriority=\"high\" />\n    <link rel=\"manifest\" href=\"./manifest.json\" />\n    <link rel=\"stylesheet\" href=\"./heatmap.min.css?v={{v:/heatmap.min.css}}\" />\n\n\n    <!-- =====================================================\n         preconnect（実際に外部フェッチが発生するホストのみ）\n         ===================================================== --\u003e\n    <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" />\n    <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin />\n    <!-- API ホストが別ドメイン（例: api.koinoyamai.love）の場合はここに追加 --\u003e\n\n    <!-- =====================================================\n         スクリプト\n         ===================================================== --\u003e\n    <!-- iOS Helper を main.js より先に読み込む --\u003e\n    <script src=\"/ios-helper.js?v={{v:/ios-helper.js}}\" defer></script>\n\n    <!-- Fonts: 週間メッセージ/ボイス吹き出し専用の装飾フォント。\n         <link> を直書きすると Cloudflare Fonts が約28KBの @font-face を HTML に展開するため、\n         ページ読み込み後に JS で追加する（未読込時は Hiragino/Meiryo で表示される）。 --\u003e\n    <meta name=\"mai-google-font\" content=\"https://fonts.googleapis.com/css2?family=Kaisei+Tokumin&display=swap\" />\n\n    <!-- google --\u003e\n    <meta name=\"google-site-verification\" content=\"Cy8Wfrb-EEkhphBoNiZV2P6dFt9g501JONelux-P2jQ\" />",
   "runtime": "history",
   "bodyAttrs": "id=\"app-body\" class=\"menu-transitions-disabled\""
@@ -424,8 +424,8 @@
                     <div class="log-header-left">
                         <h2 class="history fade" id="log-heading">通知履歴</h2>
                         <div class="hist-tabs" role="tablist" aria-label="通知履歴の表示切替">
-                            <label class="hist-tab" for="histtab-list">リスト</label>
-                            <label class="hist-tab" for="histtab-heat">統計</label>
+                            <label class="hist-tab" for="histtab-list" role="tab" aria-selected="true" tabindex="0">リスト</label>
+                            <label class="hist-tab" for="histtab-heat" role="tab" aria-selected="false" tabindex="-1">統計</label>
                         </div>
                     </div>
 

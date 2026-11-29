@@ -8,8 +8,18 @@
         let heatmapLoaded = false;
         // add/remove で冪等に（classList.toggleの第2引数forceは古いWebViewで無視されるため使わない。
         // click と change の二重発火でも結果が反転しない）
+        const tabs = sec.querySelectorAll('.hist-tab');
+        const syncTabAttrs = (isHeat) => {
+          tabs.forEach(tab => {
+            const selected = (tab.getAttribute('for') === 'histtab-heat') ? isHeat : !isHeat;
+            tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+            tab.setAttribute('tabindex', selected ? '0' : '-1');
+          });
+        };
         const apply = () => {
-          if (rHeat && rHeat.checked) {
+          const isHeat = Boolean(rHeat && rHeat.checked);
+          syncTabAttrs(isHeat);
+          if (isHeat) {
             sec.classList.add('hist-heat');
             // 詳細統計はヒートマップタブを開いた時に初回だけ取得。
             // 表示直後に幅が確定してから描画（非表示中はcanvas幅0のため）
@@ -25,12 +35,18 @@
           }
         };
         [rList, rHeat].forEach(r => { if (r) r.addEventListener('change', apply); });
-        // ラベルタップでも確実に切替（一部WebViewのlabel→radio不具合対策）
-        const tabs = sec.querySelectorAll('.hist-tab');
+        // ラベルタップ・キーボード操作でも確実に切替（一部WebViewのlabel→radio不具合・ARIA tablist対策）
         tabs.forEach(label => {
-          label.addEventListener('click', () => {
+          const activate = () => {
             const r = document.getElementById(label.getAttribute('for'));
             if (r) { r.checked = true; apply(); }
+          };
+          label.addEventListener('click', activate);
+          label.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              activate();
+            }
           });
         });
         apply();

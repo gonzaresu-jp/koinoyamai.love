@@ -262,3 +262,43 @@
     font-size: 1.1rem;
   }
 }
+
+/* モバイル タップ領域改善 (Lighthouse おすすめの方法 / 44px+ 確保) */
+.hamburger-menu,
+.hamburger-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.auth-login-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 14px;
+}
+
+.stat-copy-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.view-mode-btn,
+.hist-tab,
+.sub-range-btn,
+.sub-tab {
+  min-height: 44px;
+}
+
+.week-add-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.platform-setting-button,
+.platform-name-input {
+  min-height: 44px;
+}
+
+#logs .sns-open-link {
+  min-height: 44px;
+  padding: 6px 12px;
+}

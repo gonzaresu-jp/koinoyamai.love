@@ -315,10 +315,15 @@
   right: 9px;
   border: none;
   background: rgba(177, 30, 124, 0.07);
-  color: rgba(177, 30, 124, 0.72);
+  color: #9e186d;
   font-size: 0.72rem;
   line-height: 1;
   padding: 0.32rem 0.46rem;
+  min-width: 36px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 8px;
   cursor: pointer;
   transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
@@ -692,8 +697,8 @@
   font-size: 18px;
   cursor: pointer;
   border-radius: 50%;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   background-color: rgba(255, 255, 255, 0.92);
   box-shadow:
     0 4px 14px -4px rgba(177, 30, 124, 0.16),
@@ -717,12 +722,12 @@
 /* 土・日の色分け */
 /* 日曜日 (1番目) */
 .week-row:nth-child(1) .week-header span:first-child {
-  color: #e53935;
+  color: #c62828;
 }
 
 /* 土曜日 (7番目) */
 .week-row:nth-child(7) .week-header span:first-child {
-  color: #1e88e5;
+  color: #1565c0;
 }
 
 .week-header span:first-child {
@@ -1015,7 +1020,7 @@
   font-size: 0.74rem;
   font-weight: 700;
   cursor: pointer;
-  color: #7a6070;
+  color: #664d5d;
   transition: all 0.15s;
 }
 
@@ -1163,8 +1168,10 @@
   margin-left: auto;
   margin-right: 5px;
   z-index: 10;
-  width: 34px;
-  height: 34px;
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: none;
   border-radius: 17%;
@@ -1644,11 +1651,11 @@
 }
 
 .month-dow-cell:first-child {
-  color: #e53935;
+  color: #c62828;
 }
 
 .month-dow-cell:last-child {
-  color: #1e88e5;
+  color: #1565c0;
 }
 
 .month-week-row {
@@ -1710,11 +1717,11 @@
 }
 
 .month-day-num.is-sunday {
-  color: #e53935;
+  color: #c62828;
 }
 
 .month-day-num.is-saturday {
-  color: #1e88e5;
+  color: #1565c0;
 }
 
 .month-day-num.is-today-num {
@@ -1996,7 +2003,7 @@
 .log-section #status {
   text-align: center;
   font-size: 0.78rem;
-  color: #847c91;
+  color: #675f75;
   padding: 0 16px 16px;
 }
 
@@ -2014,7 +2021,7 @@
   background: rgba(177, 30, 124, 0.07);
   border: 1px solid rgba(177, 30, 124, 0.12);
 }
-.hist-tab { padding: 5px 15px; border-radius: 999px; font-size: .82rem; font-weight: 700; color: #7a6070; cursor: pointer; user-select: none; transition: background .15s, color .15s, box-shadow .2s; }
+.hist-tab { display: inline-flex; align-items: center; justify-content: center; padding: 6px 15px; min-height: 36px; border-radius: 999px; font-size: .82rem; font-weight: 700; color: #664d5d; cursor: pointer; user-select: none; transition: background .15s, color .15s, box-shadow .2s; }
 /* JSで .log-section に .hist-heat を付け外しして切替（CSSセレクタ依存なし＝全WebViewで確実）。
    JS未実行時のフォールバックとして ~(兄弟結合子) も併記。 */
 /* --- クラス駆動（主） --- */
@@ -2201,7 +2208,7 @@
   margin-left: auto;
   font-size: 0.76rem;
   font-weight: 600;
-  color: #847c91;
+  color: #675f75;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -2271,7 +2278,7 @@
   gap: 5px;
   font-size: 0.76rem;
   font-weight: 700;
-  color: #867b94;
+  color: #665c75;
   text-decoration: none;
   padding: 2px 8px;
   margin-left: -8px;

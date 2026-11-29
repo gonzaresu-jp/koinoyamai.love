@@ -77,16 +77,16 @@
   crossorigin="anonymous" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/webfonts/fa-brands-400.woff2" as="font" type="font/woff2"
   crossorigin="anonymous" />
-<link rel="preload" href="./top-card.min.css?v=82aad0e228" as="style" data-async-style="1" /><noscript><link rel="stylesheet" href="./top-card.min.css?v=82aad0e228" /></noscript><link rel="stylesheet" href="/css/index.css?v=c53eb57a1c" />
+<link rel="stylesheet" href="./top-card.min.css?v=b86b99f834" /><link rel="stylesheet" href="/css/index.css?v=c53eb57a1c" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
-<link rel="preload" href="/sp.min.css?v=2ee8f67511" as="style" data-async-style="1"
+<link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
   media="screen and (max-width: 800px)" />
 <noscript>
-  <link rel="stylesheet" href="/sp.min.css?v=2ee8f67511" media="screen and (max-width: 800px)" />
+  <link rel="stylesheet" href="/sp.min.css?v=5c98df03e7" media="screen and (max-width: 800px)" />
 </noscript>
 
-<link rel="stylesheet" href="/css/header.css?v=ba2de255e1" />
+<link rel="stylesheet" href="/css/header.css?v=bb5f69af58" />
 
 <script src="/js/deferred-styles.js?v=9bf4bbc06c" defer></script>
 <!-- LCP 要素（上部のまいちゃん画像）を最優先で取得 -->
@@ -810,8 +810,8 @@
                     <div class="log-header-left">
                         <h2 class="history fade" id="log-heading">通知履歴</h2>
                         <div class="hist-tabs" role="tablist" aria-label="通知履歴の表示切替">
-                            <label class="hist-tab" for="histtab-list">リスト</label>
-                            <label class="hist-tab" for="histtab-heat">統計</label>
+                            <label class="hist-tab" for="histtab-list" role="tab" aria-selected="true" tabindex="0">リスト</label>
+                            <label class="hist-tab" for="histtab-heat" role="tab" aria-selected="false" tabindex="-1">統計</label>
                         </div>
                     </div>
 
@@ -1184,7 +1184,7 @@
     <script src="./dist/stream-alarm.min.js?v=aaab20c766" defer></script>
 
     <!-- 通知履歴 リスト/ヒートマップ タブ切替（JSでクラス付替＝WebViewでも確実に動作） -->
-    <script src="/js/index-history-tabs.js?v=79269fc9d4"></script>
+    <script src="/js/index-history-tabs.js?v=7f7bbef446"></script>
 
     <!-- 次の予定（直近の未来予定をAPIから取得、無ければ枠を出さない） -->
     <script src="/js/index-activities.js?v=76bb4adc1c"></script>
