@@ -93,6 +93,8 @@ function register(app) {
         detached: true,
         stdio: ["ignore", logFd, logFd],
       });
+      // setsid が無い等の起動失敗は非同期の 'error' イベントになる。ハンドラが無いと API ごと落ちるため受ける
+      child.on("error", (e) => console.error("[deploy-hook] deploy-trigger spawn error:", e && e.message));
       child.unref();
       fs.closeSync(logFd);
     } catch (e) {

@@ -37,7 +37,8 @@ MAX_TRIES="${DEPLOY_TRIGGER_MAX_TRIES:-20}"
 # auto-deploy.sh の出力の追記先（cron と同じ logs/auto-deploy.log）。以前は /dev/null に捨てていたため、
 # webhook 経由の実行が途中で止まっても原因を追えなかった（2026-11-29）。
 DEPLOY_LOG="${DEPLOY_TRIGGER_DEPLOY_LOG:-$PROD_DIR/logs/auto-deploy.log}"
-[ -d "$(dirname "$DEPLOY_LOG")" ] || DEPLOY_LOG=/dev/null
+# 書けない（ディレクトリが無い・root 所有になった等）ときは /dev/null に落とす。ログのせいでデプロイを止めない
+{ : >> "$DEPLOY_LOG"; } 2>/dev/null || DEPLOY_LOG=/dev/null
 
 log() { echo "[$(date '+%F %T')] [deploy-trigger] $*"; }
 
