@@ -20,6 +20,19 @@ const { spawn } = require("child_process");
 const REPO_ROOT = path.join(__dirname, "..");
 const EXPECTED_REPO = process.env.DEPLOY_HOOK_REPO || "gonzaresu-jp/koinoyamai.love";
 
+/**
+ * deploy-trigger.sh に渡す環境変数（許可リスト）。API プロセスの環境（PORT=8080 / NODE_ENV=production /
+ * 本番 .env の値 / pm2 --update-env で残った AUTO_DEPLOY_SELF_COPY=1 など）は渡さない。
+ * 渡すと auto-deploy.sh が本物を一時コピーと誤認して消したり（2026-11-29 実事故）、
+ * `pm2 restart <app> --update-env` で staging API・ワーカーへ PORT などが移ったりする。
+ */
+const CHILD_ENV_ALLOW = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG"];
+function childEnv(env) {
+  const out = {};
+  for (const k of CHILD_ENV_ALLOW) if (typeof env[k] === "string") out[k] = env[k];
+  return out;
+}
+
 function signatureValid(secret, rawBody, header) {
   if (typeof header !== "string" || !header.startsWith("sha256=")) return false;
   const provided = header.slice("sha256=".length);
@@ -63,6 +76,7 @@ function register(app) {
       const logFd = fs.openSync(path.join(REPO_ROOT, "logs", "deploy-trigger.log"), "a");
       const child = spawn("bash", [path.join(REPO_ROOT, "scripts", "ops", "deploy-trigger.sh"), sha], {
         cwd: REPO_ROOT,
+        env: childEnv(process.env),
         detached: true,
         stdio: ["ignore", logFd, logFd],
       });
@@ -76,4 +90,4 @@ function register(app) {
   });
 }
 
-module.exports = { register };
+module.exports = { register, childEnv };

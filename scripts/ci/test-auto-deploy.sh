@@ -18,6 +18,7 @@ mkdir -p "$W/bin"
 cat > "$W/bin/pm2" <<'EOF'
 #!/usr/bin/env bash
 echo "pm2 $*" >> "$TEST_LOG"
+[ -n "${AUTO_DEPLOY_SELF_COPY:-}" ] && echo "pm2-env SELF_COPY=$AUTO_DEPLOY_SELF_COPY" >> "$TEST_LOG"
 if [ "${1:-}" = "jlist" ]; then
   content="$(tr -d '\r\n' < "$AUTO_DEPLOY_PROD_DIR/app.txt" 2>/dev/null)"
   st=online; rt=0
@@ -267,6 +268,18 @@ setup
 echo phantom > "$W/stg/app.txt"; g -C "$W/stg" add app.txt; echo A > "$W/stg/app.txt"
 CI_STATE=success run
 check "幻影 dirty（staging）は復旧して本番は B" "$(t test "$(prod_head)" = "$B")"
+
+# 17. 起動元から AUTO_DEPLOY_SELF_COPY=1 を受け継いでも、本物のスクリプトを消さない
+#     （2026-11-29 実事故: pm2 --update-env で API に残った変数が webhook 経由で伝わり、trap が本物を消した）
+#     リポジトリのファイルを消さないよう、コピーを「本物」として起動して確かめる
+setup
+mkdir -p "$W/ops"; cp "$DEPLOY" "$W/ops/auto-deploy.sh"
+AUTO_DEPLOY_SELF_COPY=1 AUTO_DEPLOY_PROD_DIR="$W/prod" AUTO_DEPLOY_STG_DIR="$W/stg" \
+AUTO_DEPLOY_STATE_FILE="$W/state" AUTO_DEPLOY_LOCK_FILE="$W/lock" AUTO_DEPLOY_REPO="test/repo" CI_STATE=success \
+  bash "$W/ops/auto-deploy.sh" >> "$W/out" 2>&1
+check "AUTO_DEPLOY_SELF_COPY=1 を受け継いでも本物のスクリプトは残る" "$(t test -f "$W/ops/auto-deploy.sh")"
+check "AUTO_DEPLOY_SELF_COPY=1 を受け継いでも配置は行われる" "$(t test "$(prod_head)" = "$B")"
+check "pm2 へ AUTO_DEPLOY_SELF_COPY を渡さない" "$(t bash -c "! grep -q 'SELF_COPY=1' '$TEST_LOG'")"
 
 if [ "$fail" -ne 0 ]; then
   echo "[test-auto-deploy] 失敗（出力の末尾）:" >&2; tail -20 "$W/out" >&2

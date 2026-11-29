@@ -23,13 +23,23 @@ set -uo pipefail
 
 # 本番ツリーを更新すると、実行中のこのファイル自体も書き換わる。bash はスクリプトを少しずつ読むため、
 # 途中で変わると新しいファイルの途中から実行が続いてしまう。一時コピーに移ってから実行する。
-if [ "${AUTO_DEPLOY_SELF_COPY:-}" != "1" ]; then
-    self_copy="$(mktemp /tmp/auto-deploy.XXXXXX)" && cp "$0" "$self_copy" \
-        && AUTO_DEPLOY_SELF_COPY=1 exec bash "$self_copy" "$@"
-    echo "[auto-deploy] 一時コピーを作れないため中止" >&2
-    exit 1
-fi
-trap 'rm -f "$0"' EXIT
+#
+# 「自分が一時コピーか」は**実行中のパス（$0）で判定する**。以前は環境変数 AUTO_DEPLOY_SELF_COPY=1 で
+# 判定していたが、コピー実行中の `pm2 restart --update-env` でその変数が API プロセスに残り、webhook
+# （routes/deploy-hook.js → deploy-trigger.sh）から起動された本物がコピー扱いになって、終了時の trap で
+# **本物の auto-deploy.sh を消した**（2026-11-29 07:43 実事故。docs/agents/INCIDENTS.md）。
+# 消すのも /tmp/auto-deploy.XXXXXX（mktemp の形）に一致するときだけにする。
+unset AUTO_DEPLOY_SELF_COPY  # 旧方式の名残。これ以上 pm2 --update-env で足さない（既に入った値は消えない点に注意）
+case "$0" in
+    /tmp/auto-deploy.??????) ;;
+    *)
+        self_copy="$(mktemp /tmp/auto-deploy.XXXXXX)" && cp "$0" "$self_copy" \
+            && exec bash "$self_copy" "$@"
+        echo "[auto-deploy] 一時コピーを作れないため中止" >&2
+        exit 1
+        ;;
+esac
+trap 'case "$0" in /tmp/auto-deploy.??????) rm -f "$0" ;; esac' EXIT
 
 # AUTO_DEPLOY_* は判定テスト（scripts/ci/test-auto-deploy.sh）が使い捨てのツリーに差し替えるためのもの
 PROD_DIR="${AUTO_DEPLOY_PROD_DIR:-/var/www/html/koinoyamai.love}"

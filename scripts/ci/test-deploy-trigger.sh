@@ -32,6 +32,11 @@ case "$FAKE_MODE" in
   never)
     :
     ;;
+  envcheck)
+    # 起動元の環境が漏れていないか記録してから「載った」ことにする
+    echo "PORT=${PORT:-} NODE_ENV=${NODE_ENV:-} SELF_COPY=${AUTO_DEPLOY_SELF_COPY:-} SECRET=${SOME_SECRET:-} HOME_SET=${HOME:+1}" > "$FAKE_STATE.env"
+    printf '{"lastDeployedCommit":"%s","failedCommit":"","blockedCommit":"","status":"success"}' "$FAKE_SHA" > "$FAKE_STATE"
+    ;;
 esac
 exit 0
 EOF
@@ -52,6 +57,7 @@ run_trigger() {
     DEPLOY_TRIGGER_SCRIPT="$W/fake-deploy.sh" DEPLOY_TRIGGER_STATE_FILE="$STATE" \
     DEPLOY_TRIGGER_PROD_DIR="$W/no-such-dir" DEPLOY_TRIGGER_INTERVAL=0 \
     DEPLOY_TRIGGER_MAX_TRIES="${MAX_TRIES:-20}" \
+    DEPLOY_TRIGGER_PASS_ENV="FAKE_CALLS FAKE_STATE FAKE_SHA FAKE_MODE" \
         bash "$TRIGGER" "$SHA" >/dev/null 2>&1
     echo $?
 }
@@ -88,6 +94,28 @@ DEPLOY_TRIGGER_SCRIPT="$W/fake-deploy.sh" DEPLOY_TRIGGER_STATE_FILE="$STATE" \
 DEPLOY_TRIGGER_INTERVAL=0 bash "$TRIGGER" "not-a-sha" >/dev/null 2>&1
 check "不正な sha は終了コード 2" 2 "$?"
 check_calls "不正な sha では呼ばない" 0
+
+# 6. 起動元（webhook を受けた API プロセス）の環境を auto-deploy に渡さない（2026-11-29 実事故）
+#    PORT / NODE_ENV / 本番 .env の値 / AUTO_DEPLOY_SELF_COPY は漏れず、HOME などの最小限だけ渡る
+rm -f "$STATE.env"
+rc="$(PORT=8080 NODE_ENV=production AUTO_DEPLOY_SELF_COPY=1 SOME_SECRET=s3cr3t reset_case envcheck)"
+check "envcheck は配置されて成功で終わる" 0 "$rc"
+envline="$(cat "$STATE.env" 2>/dev/null)"
+n=$((n + 1))
+if [ "$envline" != "PORT= NODE_ENV= SELF_COPY= SECRET= HOME_SET=1" ]; then
+    echo "  NG: 起動元の環境が auto-deploy に漏れている: ${envline:-<記録なし>}"; fail=1
+fi
+
+# 7. routes/deploy-hook.js の childEnv も許可リスト（PORT・秘密値・AUTO_DEPLOY_* を渡さない）
+n=$((n + 1))
+if ! node -e '
+const { childEnv } = require(process.argv[1]);
+const out = childEnv({ PATH: "/bin", HOME: "/h", PORT: "8080", NODE_ENV: "production", AUTO_DEPLOY_SELF_COPY: "1", NOTIFY_API_TOKEN: "x" });
+const keys = Object.keys(out).sort().join(",");
+if (keys !== "HOME,PATH") { console.error(keys); process.exit(1); }
+' "$ROOT/routes/deploy-hook.js"; then
+    echo "  NG: deploy-hook.js の childEnv が許可リスト以外を渡している"; fail=1
+fi
 
 if [ "$fail" -ne 0 ]; then
     echo "[test-deploy-trigger] 失敗" >&2
