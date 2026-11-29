@@ -279,6 +279,10 @@ setInterval(() => { archiveRoutes.refreshHealth().catch(() => {}); }, 20000);
 // --- アーカイブ一覧・統計・流行語のスナップショット JSON 定期同期（テスト環境では停止） ---
 if (!isTestInstance) require("./services/archive-snapshot").startArchiveSnapshotSync();
 
+// --- 実行時ページ（トップ・配信アーカイブの HTML を最新の JSON から書き出す。脱 PHP） ---
+// staging でも動かす（staging のツリーに自分の history から書く）。回帰テストは RUNTIME_PAGES_DIR で一時ディレクトリ
+require("./services/runtime-pages").start();
+
 // --- ベクトルDB同期（VECTOR_DB_URL / EMBEDDING_ENDPOINT 設定時のみ稼働・テスト環境では停止） ---
 if (!isTestInstance) require("./services/vector-sync").startVectorSync();
 

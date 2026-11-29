@@ -221,7 +221,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `index.php` | トップ（通知履歴・アクティビティ） |
 | `archive.php` | YouTube アーカイブ（検索/字幕/チャプター） |
 | `updatelogs.json` | 更新履歴のデータ（新しい順）。`pages/logs.html` → `logs.html`（コード成長グラフ付き）とフッターの「Last updated」の元。形式は `AGENTS.md §12` |
-| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki / logs（更新履歴。データは `updatelogs.json`）/ download（アプリ配布。版・更新内容・サイズは `dl/android.json` / `dl/desktop.json`。リリース時に `sizeBytes` も更新して `npm run build`。`docs/agents/10-apps.md`）。**PHP のまま残っているもの**: index / archive / subtitle-compare（アクセスごとに中身が変わる）と共通部品。**編集は `pages/` 側**（生成物は直接編集しない） |
+| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki / logs（更新履歴。データは `updatelogs.json`）/ download（アプリ配布。版・更新内容・サイズは `dl/android.json` / `dl/desktop.json`。リリース時に `sizeBytes` も更新して `npm run build`。`docs/agents/10-apps.md`）。**実行時ページ**（下記）: index（トップ）/ archive（配信アーカイブ）。**PHP のまま残っているもの**: subtitle-compare と共通部品（`header.php` / `footer.php` は render-pages が部品として読む）。**編集は `pages/` 側**（生成物は直接編集しない） |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |
 | `_mb.php` | mbstring 非依存の UTF-8 補助関数（`mai_utf8_len` / `mai_utf8_strpos`）。mbstring は未導入（`AGENTS.md §5.1`） |
 | `ios-helper.js` | iOS の PWA 判定と「ホーム画面に追加」案内。**`window.iosHelper` として公開**し、`js/main.js` が通知トグル時に参照（未参照だと iPhone で登録が無言失敗する） |
@@ -254,6 +254,22 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
     **ページを静的化したら 301 も足す**。
   - `.php` の stub は、nginx の反映（`scripts/nginx/deploy.sh`）を確認してから削除する
     （コードは自動デプロイで先に入り、nginx は手動反映のため。先に消すと `/info/` が 404 になる）。
+  - **実行時ページ（index / archive。2026-11-29〜）**: 初期表示に最新データ（`history.json` の通知 6 件 /
+    `archive-snapshot.json` の直近 12 件と JSON-LD）を埋め込むページ。元ファイルの meta に `"runtime": "history" | "archive"`。
+    - **Node（`services/runtime-pages.js`）が JSON を書いた直後に `webui/index.html` / `webui/archive.html` を書き出す**
+      （`services/history.js` / `services/archive-snapshot.js` から呼ぶ。`server.js` が `start()` を呼び、起動時にも 1 回。
+      一時ファイル → rename）。**`start()` を呼んだプロセスだけが書く**（require しただけのプロセス — 回帰テストの基盤など — は
+      書かない）。組み立てに失敗したら古い `*.html` を消して控え（fallback）に落ちる。
+      これらは **git 管理外**（`.gitignore`）。回帰テストは `RUNTIME_PAGES_DIR` で一時ディレクトリに書く（[22]）。
+    - **コードをこの仕組みより前に戻すときは nginx の向き先も一緒に戻す**（auto-deploy の rollback でも同じ）。
+      git 管理外の `webui/index.html`・`archive.html` はコードを戻しても残るため、nginx を戻さないと古いページを出し続ける。
+      再起動を伴わない手動反映では `webui/pages/` 側の変更は次のデータ更新まで反映されない
+      （auto-deploy は毎回 API を再起動するので問題ない）。
+    - ビルド（`npm run build`）は**データ無しの控え** `webui/index.fallback.html` / `webui/archive.fallback.html` を作り、追跡する。
+    - nginx は `try_files /<name>.html /<name>.fallback.html =404`（Node がまだ書いていなくても控えで表示できる）。
+      `/index.php` / `/archive.php` は 301。
+    - archive のカテゴリ・検索語での絞り込みは JS（`archive.js`）が行う。検索語付き URL の `noindex` も JS が付ける
+      （canonical は常に `/archive/`）。
 - 管理画面の「ハニーポット」タブは `webui/js/admin-honeypot.js`（`GET /api/admin/honeypot` を描画）。
   攻撃元の IP・UA・国を扱うため**管理画面専用**（`AGENTS.md §5.3`）。
 - **CSP は `script-src 'self'`**（nginx `scripts/nginx/templates/mai-test.conf.tmpl` 等）。インライン JS 不可 → 新規 JS は `/js/*.js` に置く。

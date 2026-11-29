@@ -184,10 +184,19 @@ async function main() {
     try { fs.unlinkSync(dbPath + suffix); } catch (_) {}
   }
 
+  // 実行時ページ（services/runtime-pages.js）の出力先。作業ツリーの webui/index.html 等を書き換えないよう一時ディレクトリにする
+  const runtimePagesDir = fs.mkdtempSync(path.join(require("os").tmpdir(), "mai-runtime-pages-"));
+  // テスト全体を通して作業ツリーの webui/index.html・archive.html が書き換わっていないか、開始時の mtime と比べる
+  // （[22] が検査する。server.js が start() を呼んだ子プロセスだけが書き出すことの回帰ガード）
+  const webuiMtimeBefore = {};
+  for (const f of ["index.html", "archive.html"]) {
+    try { webuiMtimeBefore[f] = fs.statSync(path.join(projectDir, "webui", f)).mtimeMs; } catch (_) { webuiMtimeBefore[f] = null; }
+  }
   const child = spawn(process.execPath, [path.join(projectDir, "server.js")], {
     cwd: projectDir,
     env: {
       ...process.env,
+      RUNTIME_PAGES_DIR: runtimePagesDir,
       PORT: String(PORT),
       NODE_ENV: "development",
       DISABLE_NOTIFICATIONS: "1",
@@ -207,7 +216,7 @@ async function main() {
 
   const ctx = {
     ok, request, hmacOf, openSse, sleep, dbAll, dbRun, waitForHealth,
-    projectDir, child, TOKEN, HMAC_SECRET, DB_NAME,
+    projectDir, child, TOKEN, HMAC_SECRET, DB_NAME, runtimePagesDir, webuiMtimeBefore,
     sseHandles: [],
   };
   try {
@@ -236,6 +245,7 @@ async function main() {
     for (const suffix of ["", "-wal", "-shm"]) {
       try { fs.unlinkSync(dbPath + suffix); } catch (_) {}
     }
+    try { fs.rmSync(runtimePagesDir, { recursive: true, force: true }); } catch (_) {}
     // 一時DB名から導出されたランタイムJSON（history / notification-stats / archive-snapshot）も削除する。
     // 残すと毎回 webui/*-regression-test-<ts>.json が溜まる。
     const histBase = path.basename(DB_NAME, path.extname(DB_NAME));

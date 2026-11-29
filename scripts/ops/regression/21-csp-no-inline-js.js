@@ -102,9 +102,17 @@ module.exports = {
     const stgTmpl = stripComments(fs.readFileSync(path.join(projectDir, "scripts", "nginx", "templates", "mai-test.conf.tmpl"), "utf8"));
     const badRoute = [];
     if (!prodSection) badRoute.push("本番: server_name koinoyamai.love のブロックが見つからない");
+    // 実行時ページ（meta.runtime。Node が <name>.html を書き出し、無ければ <name>.fallback.html）の URL
+    const runtimeLoc = { index: { loc: "location = / \\{", url: "/" }, archive: { loc: "location /archive/ \\{", url: "/archive/" } };
+    const isRuntime = (name) => /"runtime"\s*:/.test(fs.readFileSync(path.join(pagesDir, `${name}.html`), "utf8").split("-->")[0]);
     for (const name of staticNames) {
       for (const [label, conf] of [["本番", prodSection], ["staging", stgTmpl]]) {
-        if (["wave", "wiki"].includes(name)) {
+        if (isRuntime(name)) {
+          const rl = runtimeLoc[name];
+          const block = rl ? (conf.match(new RegExp(`${rl.loc}([^}]*)\\}`)) || [])[1] || "" : "";
+          if (!rl || !block.includes(`try_files /${name}.html /${name}.fallback.html =404;`) || /\.php/.test(block)
+              || !block.includes("include /etc/nginx/snippets/mai-security-headers.conf;")) badRoute.push(`${label}:${name}（実行時ページ）`);
+        } else if (["wave", "wiki"].includes(name)) {
           // URL が .php のページは完全一致 location で .html へ rewrite していること
           if (!new RegExp(`location = /${name}\\.php \\{ rewrite \\^ /${name}\\.html last; \\}`).test(conf)) badRoute.push(`${label}:${name}.php`);
         } else {
@@ -119,7 +127,8 @@ module.exports = {
     const noRedirect = [];
     for (const name of staticNames.filter((x) => !["wave", "wiki"].includes(x))) {
       for (const [label, conf] of [["本番", prodSection], ["staging", stgTmpl]]) {
-        const re = new RegExp(`location = /${name}\\.php \\{ return 301 /${name}/\\$is_args\\$args; \\}`);
+        const target = runtimeLoc[name] ? runtimeLoc[name].url : `/${name}/`;
+        const re = new RegExp(`location = /${name}\\.php \\{ return 301 ${target.replace(/\//g, "\\/")}\\$is_args\\$args; \\}`);
         if (!re.test(conf)) noRedirect.push(`${label}:${name}.php`);
       }
     }

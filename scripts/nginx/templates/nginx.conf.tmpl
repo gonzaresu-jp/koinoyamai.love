@@ -1294,10 +1294,24 @@ add_header X-XSS-Protection "0" always;
     }
     
     location = /archive { return 301 /archive/; }
-    location /archive/ {
-        index archive.php;
-        try_files $uri $uri/ /archive.php;
+    # 実行時ページ（脱 PHP）: Node（services/runtime-pages.js）が最新の JSON から書き出す <name>.html を返し、
+    # 無ければビルド時の控え <name>.fallback.html（データ無し。JS が読み込み後に描画する）を返す
+    location = / {
+        try_files /index.html /index.fallback.html =404;
+        add_header Cache-Control "no-cache, must-revalidate" always;
+        add_header Pragma "no-cache" always;
+        add_header Expires "0" always;
+        include /etc/nginx/snippets/mai-security-headers.conf;
     }
+    location /archive/ {
+        try_files /archive.html /archive.fallback.html =404;
+        add_header Cache-Control "no-cache, must-revalidate" always;
+        add_header Pragma "no-cache" always;
+        add_header Expires "0" always;
+        include /etc/nginx/snippets/mai-security-headers.conf;
+    }
+    location = /index.php { return 301 /$is_args$args; }
+    location = /archive.php { return 301 /archive/$is_args$args; }
 
     location = /guide { return 301 /guide/; }
     location /guide/ {
