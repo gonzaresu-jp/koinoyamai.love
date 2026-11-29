@@ -2,6 +2,8 @@
 
 > `AGENTS.md` 末尾にあった「最終更新」行を移設したもの（新しい順）。§番号は分割前と共通。
 
+最終更新: 2026-11-29（§13 に「マージでブランチを削除するとき、そのブランチが別 PR の base になっていないか確認する」ルールを追加（#159 自動クローズの実例。積み上げ PR は `gh pr edit --base main` で付け替え）。§14.4 の「mai-push-api-test は手動再起動」の記述を auto-deploy が再起動する実態に修正。`INCIDENTS.md` に 2026-11-29 の 3 件（main CI 落下・#159 自動クローズ・nginx 適用の反映漏れ）とヒヤリハット 1 件（テンプレート二重エスケープを [11] が捕捉）を記録。`docs/DEVELOPMENT-WORKFLOW.md` の nginx 適用手順に「最新性確認 → 適用」の順序と `--allow-stale` を明記）
+
 最終更新: 2026-11-27（§13 の層 1（エージェント用ガード）をツール非依存の核＋アダプタ方式へ移行: 核 `scripts/guard/guard-check.sh` とルール `scripts/guard/guard-rules.txt`（旧 `.claude/hooks/` から移設。ルールの判定は不変）＋アダプタ（Claude Code / Codex / Cursor / Gemini CLI / Antigravity CLI）と opencode プラグイン `.opencode/plugins/agent-guard.js`（`.gitignore` に例外を追加）。ask に対応しないツールでは ask を deny に倒し、Antigravity は force_ask。判定テスト `scripts/ci/test-guard.sh` を核＋アダプタ＋固有ルールに拡張（229 件）。詳細は `docs/GUARD.md`）
 
 最終更新: 2026-11-27（§6・§7.3.6 自動デプロイで discord-bot も再起動し、pm2 で online が続くことを確認（失敗ならロールバック）。旧 `promote.sh`（main へ直接 push）を `scripts/archive/` へ退役し、`docs/DEVELOPMENT-WORKFLOW.md` の基本フローを「PR → マージ → auto-deploy」に、ロールバック手順を強制 push から `git revert` の PR に更新）
