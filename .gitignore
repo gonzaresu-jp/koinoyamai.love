@@ -153,3 +153,9 @@ Windows/mai-push-winui/publish/
 # 実行時ページ（services/runtime-pages.js が最新の JSON から書き出す。ビルド時の控えは *.fallback.html で追跡する）
 webui/index.html
 webui/archive.html
+
+# 外部監視（tools/watchdog）のビルド成果物
+tools/watchdog/dist/
+tools/watchdog/mai-watchdog*
+!tools/watchdog/mai-watchdog.service
+!tools/watchdog/mai-watchdog.env.example

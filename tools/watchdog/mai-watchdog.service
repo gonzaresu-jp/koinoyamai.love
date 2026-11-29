@@ -1,0 +1,21 @@
+[Unit]
+Description=mai-watchdog (koinoyamai.love の外部死活監視)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# 実行ファイルと設定の置き場所（README.md の手順）
+ExecStart=/usr/local/bin/mai-watchdog
+EnvironmentFile=/etc/mai-watchdog.env
+Restart=always
+RestartSec=10
+# 専用の権限の無いユーザーで動かす（ファイルも書かない）
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

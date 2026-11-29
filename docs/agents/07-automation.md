@@ -68,6 +68,17 @@ bash scripts/ops/node-version-check.sh     # nodejs.org から最新 security re
 - ビルド成果物は GitHub Actions artifacts に 30日間保存
 - GitHub Secrets に ANDROID_KEYSTORE_BASE64 等の設定が必要
 
+### 7.3.11 外部死活監視（mai-watchdog、2026-11-29 追加）
+- `tools/watchdog/`（Go・標準ライブラリのみ）。**本番サーバーとは別のマシン（Pi）**で systemd サービスとして動かし、
+  公開ページ（トップ・配信アーカイブ）・`/api/health`（実行時ページの書き出し状態を含む）・TLS 証明書・
+  サーバー直結（Tailscale 経由 :1717。任意）を 60 秒ごとに確かめる。
+- 3 回連続で失敗したら Discord の webhook に 1 回だけ「異常」、正常に戻ったら 1 回だけ「復旧」を送る。
+  通知は Pi から直接送るので、本番サーバー・Node・Bot が止まっていても届く。Pi 自身がネットに出られないときは判定を保留する。
+- 設置・更新は `tools/watchdog/README.md`。実行ファイルは CI（ci.yml の watchdog ジョブ）が artifact として作る。
+- webhook の URL は Pi の `/etc/mai-watchdog.env`（600）にだけ置く（リポジトリ・ログに書かない。§3）。
+- **監視対象の目印（`render-pages.mjs` / `id="logs"` / `id="ar-results"` / health の `runtimePages`）を変えたら、
+  `tools/watchdog/main.go` の `buildChecks` も合わせて変える**（変えないと誤報になる）。
+
 ### 7.3.8 ログ異常検知（2026-10-25 追加）
 ```bash
 bash scripts/ops/log-anomaly.sh     # pm2 ログのエラー率を監視し、異常があれば Discord 通知
