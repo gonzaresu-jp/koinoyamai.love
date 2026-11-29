@@ -49,7 +49,7 @@
 **常にやる（Always）**
 - 本番を触る前に、ポートの持ち主を確かめる（`bash scripts/deploy/assert-port.sh prod|staging`。§1・§7.2）。
 - 作業は per-session worktree とブランチで行い、PR で入れる（§13・§14）。
-- 変更したら対応するドキュメントと、ユーザーに見える変更なら `webui/updatelogs.php` を同じ PR で更新する（§12）。
+- 変更したら対応するドキュメントと、ユーザーに見える変更なら `webui/updatelogs.json` を同じ PR で更新する（§12）。
 - 推測と実測を分けて報告し、確かめていないことは「未確認」と書く（§6）。
 - ガードに止められたら回避せず、理由を添えてユーザーに判断を仰ぐ（§13）。
 
@@ -118,21 +118,22 @@
 | Android/WinUI アプリ | `AGENTS.md §10` / `webui/dl/*.json` |
 | nassy 連携 | `AGENTS.md §8` |
 | バックアップ（日次・別ホスト複製・復元検証） | `AGENTS.md §7.8` / `docs/ARCHITECTURE.md §4.6` |
-| ユーザーに見える変更（機能追加/修正/挙動変更） | `webui/updatelogs.php`（**指示がなくても必ず更新**。下記） |
+| ユーザーに見える変更（機能追加/修正/挙動変更） | `webui/updatelogs.json`（**指示がなくても必ず更新**。下記） |
 
 ### updatelogs（更新履歴）は毎回更新する — 指示されなくても行うこと
 
-`webui/updatelogs.php` は**ユーザー向けの更新履歴**。ユーザーが言わなくても、ユーザーに見える変更をしたら**必ず**更新する。
+`webui/updatelogs.json` は**ユーザー向けの更新履歴**（2026-11-29 に `updatelogs.php` の PHP 配列から JSON へ移行）。ユーザーが言わなくても、ユーザーに見える変更をしたら**必ず**更新する。
 
-- `$updateLogs` の**先頭（新しい順）**に当日分のエントリを追加（同日内は既存先頭エントリへ追記）。
+- 配列の**先頭（新しい順）**に当日分のエントリを追加（同日内は既存先頭エントリへ追記）。形式は
+  `{ "date": "YYYY-MM-DD", "lines": "59,112", "details": { "fix": ["…"], "add": ["…"], "change": ["…"] } }`（JSON なので末尾カンマ不可・文字列は `"` で囲む）。
 - 分類キー `fix` / `add` / `change` に、利用者目線の日本語で1行ずつ書く（内部実装の話は書かない）。
 - `lines` は `bash scripts/ops/count-lines.sh` の実測 `SUM code` を**その日の絶対値**として記録する（**集計対象は git 追跡ファイルのみ**なので、新規ファイルを追加した日は `git add` 後＝HEAD の状態で測る。未追跡のままだと過小値になる）（前日に増分を足す等の累積計算は禁止）。集計対象・除外・過去値の扱いは `docs/DEVELOPMENT-WORKFLOW.md` の「コード行数集計方法（updateLogs の "lines"）」節。
-- フッターの「Last updated」は最新日付から自動表示のため、追記のみで反映される。
+- **更新したら `npm run build` を実行し、生成物（`webui/logs.html` と、フッターの「Last updated」を含む静的ページ）も一緒にコミットする**。形式の誤りはビルドが止めて教える。忘れると CI の `render-pages.mjs --check` が落ちる。
 - 対象外（更新不要）: 内部リファクタのみ・ドキュメントのみ・テストのみ・データ更新のみ。
 
 **変更時のセルフチェック（commit/push 前）**:
 - [ ] 上の表に該当するドキュメントを更新した（該当なしなら不要）
-- [ ] ユーザーに見える変更なら `webui/updatelogs.php` を更新した（`lines` を `count-lines.sh` の実測値で）
+- [ ] ユーザーに見える変更なら `webui/updatelogs.json` を更新し `npm run build` した（`lines` を `count-lines.sh` の実測値で）
 - [ ] `node --check <file>` / `php -l <file>`（pre-push でも自動実行, `§7.3`）
 - [ ] `npm test`（回帰テスト 281 項目）
 - [ ] 本番操作の前に `bash scripts/deploy/assert-port.sh prod|staging`（`§7.2`）

@@ -22,7 +22,7 @@ module.exports = {
     const webuiDir = path.join(projectDir, "webui");
     const targetFiles = [
       ...fs.readdirSync(webuiDir)
-        .filter((f) => (f.endsWith(".php") || f.endsWith(".html")) && f !== "updatelogs.php")
+        .filter((f) => f.endsWith(".php") || f.endsWith(".html"))
         .sort()
         .map((f) => ({ label: "webui/" + f, fullPath: path.join(webuiDir, f) })),
       { label: "admin/login.html", fullPath: path.join(projectDir, "admin", "login.html") },

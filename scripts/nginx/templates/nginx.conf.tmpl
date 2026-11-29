@@ -1119,6 +1119,7 @@ add_header X-XSS-Protection "0" always;
     location = /future.php { return 301 /future/$is_args$args; }
     location = /twitter-media.php { return 301 /twitter-media/$is_args$args; }
     location = /guide.php { return 301 /guide/$is_args$args; }
+    location = /logs.php { return 301 /logs/$is_args$args; }
 
 	location ~ \.php$ {
 	    root /var/www/html/koinoyamai.love/webui;
@@ -1258,8 +1259,9 @@ add_header X-XSS-Protection "0" always;
 
     location = /logs { return 301 /logs/; }
     location /logs/ {
-	index logs.php;
-        try_files $uri $uri/ /logs.php;
+	# 静的化済み（脱 PHP）: webui/logs.html（scripts/build/render-pages.mjs が生成。データは updatelogs.json）
+	index logs.html;
+        try_files $uri $uri/ /logs.html;
     }
     
     location = /download { return 301 /download/; }

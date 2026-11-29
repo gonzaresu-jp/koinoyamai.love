@@ -176,7 +176,7 @@ module.exports = {
     // 9-15. PHP の fail-closed（upstream が読めても解析結果が空なら「正常」にしない）
     const phpEmpty = await secChecks.checkPhp({
       pkgVersion: "8.3.6-0ubuntu0.24.04.12",
-      debianChangelog: path.join(projectDir, "webui", "updatelogs.php"), // CVE を含まないファイルを渡す
+      debianChangelog: path.join(projectDir, "webui", "updatelogs.json"), // CVE を含まないファイルを渡す
     });
     ok("checkPhp: CVE 記載が無い changelog は error（大量誤検出を防ぐ）", phpEmpty.status === "error");
     ok("checkPhp: error 時は findings が空でない", phpEmpty.findings.length > 0);

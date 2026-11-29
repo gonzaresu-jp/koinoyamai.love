@@ -71,6 +71,7 @@ server {
     location = /future.php { return 301 /future/$is_args$args; }
     location = /twitter-media.php { return 301 /twitter-media/$is_args$args; }
     location = /guide.php { return 301 /guide/$is_args$args; }
+    location = /logs.php { return 301 /logs/$is_args$args; }
 
     location ~ \.php$ {
         try_files $uri =404;
@@ -110,8 +111,9 @@ server {
 
     location = /logs { return 301 /logs/; }
     location /logs/ {
-        index logs.php;
-        try_files $uri $uri/ /logs.php?$query_string;
+        # 静的化済み（脱 PHP）: webui/logs.html（scripts/build/render-pages.mjs が生成。データは updatelogs.json）
+        index logs.html;
+        try_files $uri $uri/ /logs.html;
     }
 
     location = /download { return 301 /download/; }

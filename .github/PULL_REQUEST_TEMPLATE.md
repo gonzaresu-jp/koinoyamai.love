@@ -30,7 +30,7 @@ PR 本文テンプレート（AGENTS.md §13）。
 
 ## ドキュメント・updatelogs の更新（AGENTS.md §12）
 - [ ] 該当する `docs/*` を更新した（該当なしなら不要）
-- [ ] ユーザーに見える変更なら `webui/updatelogs.php` を更新した（`lines` は `count-lines.sh` の実測値）
+- [ ] ユーザーに見える変更なら `webui/updatelogs.json` を更新し `npm run build` した（`lines` は `count-lines.sh` の実測値）
 - [ ] `AGENTS.md` / `docs/ARCHITECTURE.md` の記載と実装が一致している
 
 ## 関連 issue

@@ -1,5 +1,6 @@
 <?php
-require __DIR__ . "/updatelogs.php";
+$updateLogs = json_decode((string) @file_get_contents(__DIR__ . "/updatelogs.json"), true);
+if (!is_array($updateLogs)) $updateLogs = [];
 $lastUpdatedDate = "";
 foreach ($updateLogs as $log) {
     if (!empty($log["date"]) && strcmp($log["date"], $lastUpdatedDate) > 0) {
