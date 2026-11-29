@@ -19,6 +19,7 @@ cat > "$W/bin/pm2" <<'EOF'
 #!/usr/bin/env bash
 echo "pm2 $*" >> "$TEST_LOG"
 [ -n "${AUTO_DEPLOY_SELF_COPY:-}" ] && echo "pm2-env SELF_COPY=$AUTO_DEPLOY_SELF_COPY" >> "$TEST_LOG"
+[ -n "${AUTO_DEPLOY_CI_UNKNOWN_RETRY:-}" ] && echo "pm2-env CI_UNKNOWN_RETRY=$AUTO_DEPLOY_CI_UNKNOWN_RETRY" >> "$TEST_LOG"
 if [ "${1:-}" = "jlist" ]; then
   content="$(tr -d '\r\n' < "$AUTO_DEPLOY_PROD_DIR/app.txt" 2>/dev/null)"
   st=online; rt=0
@@ -40,7 +41,11 @@ fi
 EOF
 cat > "$W/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-[ "$CI_STATE" = "error" ] && exit 1
+# GH_FAIL_ONCE=1 … 最初の 1 回だけ失敗する（マージ直後の GitHub API の一時的な失敗を模す）
+if [ "${GH_FAIL_ONCE:-}" = "1" ] && [ ! -e "$TEST_LOG.ghfail" ]; then
+  : > "$TEST_LOG.ghfail"; echo "HTTP 422: No commit found for SHA" >&2; exit 1
+fi
+[ "$CI_STATE" = "error" ] && { echo "HTTP 401: Bad credentials" >&2; exit 1; }
 echo "$CI_STATE"
 EOF
 cat > "$W/bin/sleep" <<'EOF'
@@ -98,7 +103,7 @@ export PYTHONIOENCODING=utf-8
 g() { git -c user.email=t@t -c user.name=t -c core.autocrlf=false "$@"; }
 
 setup() { # 新しいリモート・本番・staging を作る（main に A、本番は A、staging は別ブランチ、main に B を追加）
-  rm -rf "$W/remote.git" "$W/prod" "$W/stg" "$W/dev" "$W/state" "$W/lock" "$TEST_LOG" "$TEST_LOG.concurrent" "$TEST_LOG.rt" "$W/out"
+  rm -rf "$W/remote.git" "$W/prod" "$W/stg" "$W/dev" "$W/state" "$W/lock" "$TEST_LOG" "$TEST_LOG.concurrent" "$TEST_LOG.rt" "$TEST_LOG.ghfail" "$W/out"
   : > "$TEST_LOG"
   g init -q --bare -b main "$W/remote.git"
   g clone -q "$W/remote.git" "$W/dev" 2>/dev/null
@@ -163,6 +168,18 @@ check "webhook 経由で CI 不明なら blockedCommit にしない" "$(t test -
 check "webhook 経由で CI 不明なら通知しない" "$(t test "$(alerts)" = "0")"
 AUTO_DEPLOY_CI_UNKNOWN_RETRY=1 CI_STATE=success run
 check "webhook 経由で CI が取れるようになれば配置" "$(t test "$(prod_head)" = "$B")"
+check "webhook 経由の目印を pm2 restart --update-env に持ち込まない" "$(t bash -c "! grep -q 'CI_UNKNOWN_RETRY=' '$TEST_LOG'")"
+check "CI 不明のとき gh のエラーをログに残す" "$(t grep -q 'gh の照会に失敗: HTTP 401' "$W/out")"
+
+# 3c. cron でも gh の失敗が 1 回だけなら、再試行で CI 成功を確認して配置する（保留・通知にしない）
+setup; GH_FAIL_ONCE=1 CI_STATE=success run
+check "gh が 1 回失敗しても再試行で配置" "$(t test "$(prod_head)" = "$B")"
+check "gh が 1 回失敗しても保留にせず成功で終わる" "$(t test "$(state status)" = "success")"
+check "gh が 1 回失敗しても CI 不明の通知は出さない" "$(t bash -c "! grep -q 'CI の結果を確認できません' '$TEST_LOG'")"
+
+# 3d. 目印が 1 以外（cron の誤設定など）なら従来どおり保留＋通知
+setup; AUTO_DEPLOY_CI_UNKNOWN_RETRY=0 CI_STATE=error run
+check "目印が 1 以外なら CI 不明は保留" "$(t test "$(state status)" = "ci-unknown")"
 
 # 4. 正常系 → 本番は B に ff、staging は staging ブランチ、API とワーカーを再起動
 setup; CI_STATE=success run

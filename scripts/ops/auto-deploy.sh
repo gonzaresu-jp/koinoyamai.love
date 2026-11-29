@@ -41,6 +41,12 @@ case "$0" in
 esac
 trap 'case "$0" in /tmp/auto-deploy.??????) rm -f "$0" ;; esac' EXIT
 
+# webhook 経由の目印（deploy-trigger.sh が付ける）。ローカル変数に取ってから環境からは消す。
+# 残すと `pm2 restart --update-env` で常駐プロセスに移り、そこから起動された実行で CI 不明の保留・通知が
+# 黙って出なくなる（AUTO_DEPLOY_SELF_COPY と同じ事故の形）。一時コピーへの exec の後なので、コピーにも届いている
+CI_UNKNOWN_RETRY="${AUTO_DEPLOY_CI_UNKNOWN_RETRY:-}"
+unset AUTO_DEPLOY_CI_UNKNOWN_RETRY
+
 # AUTO_DEPLOY_* は判定テスト（scripts/ci/test-auto-deploy.sh）が使い捨てのツリーに差し替えるためのもの
 PROD_DIR="${AUTO_DEPLOY_PROD_DIR:-/var/www/html/koinoyamai.love}"
 STG_DIR="${AUTO_DEPLOY_STG_DIR:-/home/yuzuki/koinoyamai.love-test}"
@@ -243,12 +249,26 @@ ci_status() {
     repo="${AUTO_DEPLOY_REPO:-$(git -C "$PROD_DIR" remote get-url origin 2>/dev/null | sed -E 's#^.*github\.com[:/]##; s#/+$##; s#\.git$##')}"
     [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo unknown; return; }
     # check-run が 0 件（まだ登録されていない）は pending。どのワークフローの失敗も配置を止める（安全側）
-    out="$(gh api "repos/$repo/commits/$sha/check-runs?per_page=100" \
-        --jq '[.check_runs[] | {s: .status, c: (.conclusion // "")}]
-              | if length == 0 then "pending"
-                elif any(.s != "completed") then "pending"
-                elif all(.c == "success" or .c == "skipped" or .c == "neutral") then "success"
-                else "failure" end' 2>/dev/null)" || { echo unknown; return; }
+    # gh の照会が失敗したら 1 回だけ 10 秒後に再試行する（マージ直後は GitHub API が一時的に失敗することがある。
+    # 2026-11-29 17:34 実例）。それでも失敗したら、原因を追えるよう gh のエラー 1 行目をログ（標準エラー）に出す
+    local errf try
+    errf="$(mktemp)"
+    for try in 1 2; do
+        if out="$(gh api "repos/$repo/commits/$sha/check-runs?per_page=100" \
+            --jq '[.check_runs[] | {s: .status, c: (.conclusion // "")}]
+                  | if length == 0 then "pending"
+                    elif any(.s != "completed") then "pending"
+                    elif all(.c == "success" or .c == "skipped" or .c == "neutral") then "success"
+                    else "failure" end' 2>"$errf")"; then
+            break
+        fi
+        out="__error__"
+        [ "$try" = 1 ] && sleep 10
+    done
+    if [ "$out" = "__error__" ]; then
+        echo "[$(date '+%F %T')] gh の照会に失敗: $(head -n 1 "$errf" | tr -d '\r' | cut -c1-200)" >&2
+    fi
+    rm -f "$errf"
     case "$out" in success|pending|failure) echo "$out" ;; *) echo unknown ;; esac
 }
 
@@ -316,7 +336,7 @@ case "$CI" in
         # GitHub API が一時的に失敗することがある（2026-11-29 17:34: マージ 1 秒後の照会が失敗し、保留扱い＋通知に
         # なって webhook の追跡が止まった）。trigger は 30 秒ごとに再試行するので、ここでは保留にせず次の回へ回す。
         # cron からの起動（変数なし）は従来どおり保留にして通知する（gh の認証切れ等を見逃さないため）。
-        if [ "${AUTO_DEPLOY_CI_UNKNOWN_RETRY:-}" = "1" ]; then
+        if [ "$CI_UNKNOWN_RETRY" = "1" ]; then
             log "CI の結果をまだ取得できないため次の回に回す（webhook 経由）: $REMOTE_HEAD"
             exit 0
         fi
