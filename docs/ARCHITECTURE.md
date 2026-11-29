@@ -221,9 +221,8 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `index.php` | トップ（通知履歴・アクティビティ） |
 | `archive.php` | YouTube アーカイブ（検索/字幕/チャプター） |
 | `updatelogs.json` | 更新履歴のデータ（新しい順）。`pages/logs.html` → `logs.html`（コード成長グラフ付き）とフッターの「Last updated」の元。形式は `AGENTS.md §12` |
-| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki / logs（更新履歴。データは `updatelogs.json`）/ download（アプリ配布。版・更新内容・サイズは `dl/android.json` / `dl/desktop.json`。リリース時に `sizeBytes` も更新して `npm run build`。`docs/agents/10-apps.md`）。**実行時ページ**（下記）: index（トップ）/ archive（配信アーカイブ）。**PHP のまま残っているもの**: subtitle-compare と共通部品（`header.php` / `footer.php` は render-pages が部品として読む）。**編集は `pages/` 側**（生成物は直接編集しない） |
+| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki / logs（更新履歴。データは `updatelogs.json`）/ download（アプリ配布。版・更新内容・サイズは `dl/android.json` / `dl/desktop.json`。リリース時に `sizeBytes` も更新して `npm run build`。`docs/agents/10-apps.md`）。**実行時ページ**（下記）: index（トップ）/ archive（配信アーカイブ）。**PHP のまま残っているもの**: 共通部品（`header.php` / `footer.php` は render-pages が部品として読む）。**編集は `pages/` 側**（生成物は直接編集しない） |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |
-| `_mb.php` | mbstring 非依存の UTF-8 補助関数（`mai_utf8_len` / `mai_utf8_strpos`）。mbstring は未導入（`AGENTS.md §5.1`） |
 | `ios-helper.js` | iOS の PWA 判定と「ホーム画面に追加」案内。**`window.iosHelper` として公開**し、`js/main.js` が通知トグル時に参照（未参照だと iPhone で登録が無言失敗する） |
 | `admin.html` / `chat.html` / `compare.html` | 管理/チャット/比較の各画面 |
 | `js/` | 画面別 JS。`index-*`, `admin-*`, `wave-*`, `header-auth.js`, `header-jst.js`, `pushService.js`, `palette.js` 等 |
@@ -278,7 +277,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
   `enable_post_data_reading=Off`（multipart パーサ無効）が php-fpm に設定されている。
   そのため **`webui/*.php` は POST を読まない**（`$_POST`/`$_FILES` 0 件）ので、
   POST を受けたい処理は Node API 側（`:8080`）に置く。**mbstring は未導入**のため `mb_*` は使わず
-  `_mb.php` の代替関数を使う。前提条件は回帰テスト [10] が固定する。
+  代替関数を自前で書く（唯一の利用者だった subtitle-compare と `_mb.php` は 2026-11-29 に退役）。前提条件は回帰テスト [10] が固定する。
 
 ### 4.5b 旅先ディスプレイ（`/display/`）
 

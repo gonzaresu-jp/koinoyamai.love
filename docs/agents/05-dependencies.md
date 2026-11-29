@@ -281,7 +281,7 @@
     global buffer over-read）の影響を受ける拡張。使わなければ導入しない。
   - 過去 `subtitle-compare.php` が `mb_strlen()` を素で呼び、mbstring 不在で
     **本番が HTTP 500** になっていた（2026-10-21 実測・修正済み）。
-  - UTF-8 の長さ・検索だけなら `webui/_mb.php`（`mai_utf8_len` / `mai_utf8_strpos`）で足りる。
+  - UTF-8 の長さ・検索だけなら自前の関数で足りる（以前の `webui/_mb.php` は、唯一の利用者 subtitle-compare とともに 2026-11-29 に退役）。
     **新しい PHP で `mb_*` を直接呼ばないこと**（回帰テスト [10] が検出する）。
 - **旧 PHP（`/var/www/html` 直下）は実行させない**:
   - `elza` vhost（root `/var/www/html`）には `exec()` + `move_uploaded_file()` を含む

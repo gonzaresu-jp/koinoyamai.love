@@ -82,7 +82,7 @@
     POST が必要になったら「`enable_post_data_reading` を緩める」ではなく、
     **Node API（`:8080`）側に受け皿を作る**（API は JSON parsed 済みで検証も書ける）。
   - **`mb_*`（mbstring）を直接呼ばない**。mbstring は未導入（未バックポート CVE-2026-6104 の回避）。
-    UTF-8 の長さ・検索は `webui/_mb.php` の `mai_utf8_len()` / `mai_utf8_strpos()` を使う。
+    UTF-8 の長さ・検索が必要なら自前で書く（以前の `webui/_mb.php` は 2026-11-29 に退役）。
   - **`eval` / `system` / `exec` / `shell_exec` / `unserialize` / 動的 include を書かない**。
     `disable_functions` / `open_basedir` は**多層防御の1枚**であり、アプリ層も無害で保つこと。
   - この 3 条件は **回帰テスト [10]** で機械的に検査される（`npm test`）。
