@@ -128,6 +128,14 @@ bash scripts/ops/auto-deploy.sh     # main の新コミット → CI 確認 → 
   auto-deploy.sh を最大 20 回 × 30 秒再試行」し、CI 実行中の空振りを吸収する。
   cron はバックストップとして残る（webhook が届かなくても最大 5 分遅れで反映される）。
   判定テスト: `scripts/ci/test-deploy-trigger.sh`。
+  - **API のプロセスツリーから切り離して起動する（`setsid -f`）**。pm2 は restart 時に対象の子孫を
+    まとめて終了させるため、API の子のままだと auto-deploy.sh の `pm2 restart mai-push-api` で
+    デプロイ自身が殺される（2026-11-29: 本番を更新した直後に止まり、cron 待ちになった）。
+  - **環境変数は許可リスト**（`PATH / HOME / USER / LOGNAME / SHELL / LANG`）。API の環境を渡すと
+    auto-deploy.sh の自己削除や、`pm2 --update-env` による staging / worker への PORT 等の移り込みが起きる
+    （INCIDENTS.md 2026-11-29）。
+  - webhook 経由の auto-deploy.sh の出力も `logs/auto-deploy.log` に追記する（trigger 自身のログは
+    `logs/deploy-trigger.log`）。
 - **幻影 dirty の自動復旧（2026-11-29 追加）**: 実ファイルがすべて HEAD と一致するのに
   index だけが staged されて dirty に見える状態（配置後や git 操作の中断で発生）は、
   staging / 本番の dirty 判定の前に `git reset`（mixed）で index を同期して自動復旧する。

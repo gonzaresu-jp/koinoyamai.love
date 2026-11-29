@@ -19,6 +19,7 @@ printf '{"lastDeployedCommit":"","failedCommit":"","blockedCommit":"","status":"
 cat > "$W/fake-deploy.sh" <<'EOF'
 #!/usr/bin/env bash
 n=$(cat "$FAKE_CALLS" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$FAKE_CALLS"
+echo "FAKE-RUN $n"
 case "$FAKE_MODE" in
   deploy-on-3)
     [ "$n" -ge 3 ] && printf '{"lastDeployedCommit":"%s","failedCommit":"","blockedCommit":"","status":"success"}' "$FAKE_SHA" > "$FAKE_STATE"
@@ -58,6 +59,7 @@ run_trigger() {
     DEPLOY_TRIGGER_PROD_DIR="$W/no-such-dir" DEPLOY_TRIGGER_INTERVAL=0 \
     DEPLOY_TRIGGER_MAX_TRIES="${MAX_TRIES:-20}" \
     DEPLOY_TRIGGER_PASS_ENV="FAKE_CALLS FAKE_STATE FAKE_SHA FAKE_MODE" \
+    DEPLOY_TRIGGER_DEPLOY_LOG="$W/auto-deploy.log" \
         bash "$TRIGGER" "$SHA" >/dev/null 2>&1
     echo $?
 }
@@ -115,6 +117,25 @@ const keys = Object.keys(out).sort().join(",");
 if (keys !== "HOME,PATH") { console.error(keys); process.exit(1); }
 ' "$ROOT/routes/deploy-hook.js"; then
     echo "  NG: deploy-hook.js の childEnv が許可リスト以外を渡している"; fail=1
+fi
+
+# 8. auto-deploy の出力を捨てずにログ（cron と同じ auto-deploy.log）へ追記する
+: > "$W/auto-deploy.log"
+reset_case deploy-on-3 >/dev/null
+n=$((n + 1))
+if [ "$(grep -c '^FAKE-RUN ' "$W/auto-deploy.log")" != "3" ]; then
+    echo "  NG: auto-deploy の出力がログに残っていない（$(wc -l < "$W/auto-deploy.log") 行）"; fail=1
+fi
+
+# 9. deploy-hook は setsid -f で API（pm2）のプロセスツリーから切り離して起動する
+#    （API の子のままだと、auto-deploy の pm2 restart mai-push-api でデプロイ自身が殺される）
+n=$((n + 1))
+if ! node -e '
+const { triggerCommand } = require(process.argv[1]);
+const [cmd, args] = triggerCommand("a".repeat(40));
+if (cmd !== "setsid" || args[0] !== "-f" || args[1] !== "bash" || !/deploy-trigger\.sh$/.test(args[2])) { console.error(cmd, args); process.exit(1); }
+' "$ROOT/routes/deploy-hook.js"; then
+    echo "  NG: deploy-hook.js が setsid -f で deploy-trigger を起動していない"; fail=1
 fi
 
 if [ "$fail" -ne 0 ]; then

@@ -34,6 +34,10 @@ STATE_FILE="${DEPLOY_TRIGGER_STATE_FILE:-/var/lib/mai-push/auto-deploy-state.jso
 PROD_DIR="${DEPLOY_TRIGGER_PROD_DIR:-/var/www/html/koinoyamai.love}"
 INTERVAL="${DEPLOY_TRIGGER_INTERVAL:-30}"
 MAX_TRIES="${DEPLOY_TRIGGER_MAX_TRIES:-20}"
+# auto-deploy.sh の出力の追記先（cron と同じ logs/auto-deploy.log）。以前は /dev/null に捨てていたため、
+# webhook 経由の実行が途中で止まっても原因を追えなかった（2026-11-29）。
+DEPLOY_LOG="${DEPLOY_TRIGGER_DEPLOY_LOG:-$PROD_DIR/logs/auto-deploy.log}"
+[ -d "$(dirname "$DEPLOY_LOG")" ] || DEPLOY_LOG=/dev/null
 
 log() { echo "[$(date '+%F %T')] [deploy-trigger] $*"; }
 
@@ -60,7 +64,7 @@ run_deploy() {
 
 log "start: target $SHA (script=$SCRIPT)"
 for i in $(seq 1 "$MAX_TRIES"); do
-    run_deploy >/dev/null 2>&1 || true
+    run_deploy >> "$DEPLOY_LOG" 2>&1 || true
 
     deployed="$(state_get lastDeployedCommit)"
     if [ "$deployed" = "$SHA" ]; then
