@@ -4,8 +4,16 @@
 # 使い方:
 #   bash scripts/nginx/deploy.sh            # dry-run: render + 本番との diff + サンドボックス nginx -t のみ。本番へは書かない
 #   sudo bash scripts/nginx/deploy.sh --apply   # 配置する（要 root。本番 nginx を reload する）
+#   --allow-stale  # ツリーが origin/main と異なる／未コミット変更を含む状態での適用を明示的に許可する
+#
+# ツリーの最新性ガード（2026-11-29 の反映漏れ事故の再発防止）:
+#   適用（--apply）は HEAD が origin/main と一致し、作業ツリーがクリーンなときだけ実行する。
+#   実例: #165 の適用が auto-deploy のツリー更新より 25 秒早く走り、古いテンプレートを
+#   配置してしまった（適用 → ツリー更新の順になった）。差し込む側が止まる仕組みが無かった。
+#   dry-run は警告のみ。オフライン等で確認不能な場合も --allow-stale で明示的に通せる。
 #
 # --apply の流れ:
+#   0. ツリーの最新性確認（上記）
 #   1. render（render.sh、一時ディレクトリへ生成）
 #   2. メンテナンス ON 検出 → ON なら中止（fail-closed。下記）
 #   3. 生成結果をサンドボックスで nginx -t（配置前検証）
@@ -31,12 +39,40 @@ set -euo pipefail
 umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-MODE="${1:-}"
-case "$MODE" in
-  "") MODE="dry-run" ;;
-  --apply) MODE="apply" ;;
-  *) echo "usage: bash scripts/nginx/deploy.sh [--apply]" >&2; exit 1 ;;
-esac
+MODE="dry-run"
+ALLOW_STALE=0
+for ARG in "$@"; do
+  case "$ARG" in
+    --apply) MODE="apply" ;;
+    --allow-stale) ALLOW_STALE=1 ;;
+    *) echo "usage: bash scripts/nginx/deploy.sh [--apply] [--allow-stale]" >&2; exit 1 ;;
+  esac
+done
+
+# --- 0. ツリーの最新性（2026-11-29 の反映漏れ事故の再発防止） ---
+# このスクリプトは「実行した時点のツリー」から render する。ツリーが古いままだと
+# 古いテンプレートを配置してしまう（#165 で auto-deploy より 25 秒早く適用して実害があった）。
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+TREE_ISSUE=""
+if ! git -C "$REPO_ROOT" fetch origin main --quiet 2>/dev/null; then
+  echo "[WARN] origin/main を取得できません（オフライン?）。ツリーの最新性を確認できません" >&2
+elif ! TREE_HEAD="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)" || \
+     ! TREE_REMOTE="$(git -C "$REPO_ROOT" rev-parse origin/main 2>/dev/null)"; then
+  TREE_ISSUE="git リポジトリの状態を確認できません"
+elif [ "$TREE_HEAD" != "$TREE_REMOTE" ]; then
+  TREE_ISSUE="HEAD が origin/main と異なります（HEAD=$(git -C "$REPO_ROOT" rev-parse --short HEAD) / origin/main=$(git -C "$REPO_ROOT" rev-parse --short origin/main)）"
+elif [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]; then
+  TREE_ISSUE="作業ツリーに未コミットの変更があります"
+fi
+if [ -n "$TREE_ISSUE" ]; then
+  if [ "$MODE" = "apply" ] && [ "$ALLOW_STALE" -eq 0 ]; then
+    echo "[ERR] ${TREE_ISSUE} のため中止します。このまま適用すると古い（または意図しない）テンプレートを配置します（2026-11-29 実例）" >&2
+    echo "      最新へ: git -C ${REPO_ROOT} pull --ff-only && bash scripts/nginx/deploy.sh --apply" >&2
+    echo "      意図的にこの状態で適用する: --allow-stale を付ける" >&2
+    exit 1
+  fi
+  echo "[WARN] ${TREE_ISSUE}$([ "$ALLOW_STALE" -eq 1 ] && echo '（--allow-stale 指定のため続行）' || echo '（dry-run のため続行）')" >&2
+fi
 
 TARGETS=(
   "nginx.conf"
