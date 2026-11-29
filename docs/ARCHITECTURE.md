@@ -248,7 +248,12 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
     `dist/main.bundle.min.js` 等を変えたら `npm run build` で生成物も更新してコミットする**。CI の
     `render-pages.mjs --check` が古い生成物を検出する。
   - canonical / OGP のドメインは本番固定（staging でも本番を指す。staging は noindex）。
-  - 移行中は `<name>.php` が `readfile` で生成物を返す（nginx 変更なしで切替）。nginx の向き先を `.html` にしたら `.php` を消す。
+  - 移行中は `<name>.php` が `readfile` で生成物を返す（nginx 変更なしで切替）。
+  - **nginx は静的化済みページを `.html` へ向ける**（`/info/` 等は `try_files … /<name>.html`、URL が `.php` の
+    `/wave.php` `/wiki.php` は完全一致 location で `.html` へ rewrite。本番 1717 と staging）。回帰テスト [21] が
+    「静的化済みページを `.php` へ流していない」ことを検査する。**ページを静的化したら nginx の向き先も変える**。
+  - `.php` の stub は、nginx の反映（`scripts/nginx/deploy.sh`）を確認してから削除する
+    （コードは自動デプロイで先に入り、nginx は手動反映のため。先に消すと `/info/` が 404 になる）。
 - 管理画面の「ハニーポット」タブは `webui/js/admin-honeypot.js`（`GET /api/admin/honeypot` を描画）。
   攻撃元の IP・UA・国を扱うため**管理画面専用**（`AGENTS.md §5.3`）。
 - **CSP は `script-src 'self'`**（nginx `scripts/nginx/templates/mai-test.conf.tmpl` 等）。インライン JS 不可 → 新規 JS は `/js/*.js` に置く。
