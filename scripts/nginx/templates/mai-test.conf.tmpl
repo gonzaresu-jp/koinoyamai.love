@@ -75,6 +75,17 @@ server {
     include /etc/nginx/snippets/mai-security-headers.conf;
     }
 
+    # 静的化済みページ（webui/*.html）。本番の `location ~* \.(html)$` と同じヘッダにする。
+    # これが無いと location / が返し、server レベルの CSP（script-src 'self' のみ）が掛かって
+    # wave の pixi（cdnjs/unpkg）・test の lottie・Google Fonts がブロックされる。
+    # location 内に add_header を書くと server レベルの add_header は継承されないため X-Robots-Tag を明示する
+    # （auth_request は継承されるのでログインゲートは効いたまま）。
+    location ~* \.html$ {
+        add_header Cache-Control "no-cache, must-revalidate" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+    include /etc/nginx/snippets/mai-security-headers.conf;
+    }
+
     # 固定ページ（本番 nginx.conf.tmpl と同一の .php 抜き URL ルーティング）
     location = /info { return 301 /info/; }
     location /info/ {

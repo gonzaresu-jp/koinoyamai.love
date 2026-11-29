@@ -22,7 +22,9 @@
 #
 # 注意:
 #   - `location = /status.php` のような**完全一致**の location は regex より優先される。
-#     該当 vhost（1717 / staging）には存在しないが，新增する際は確認すること。
+#     該当 vhost（1717 / staging）には静的化済みページ用の `location = /wave.php` `/wiki.php`
+#     （生成物の .html へ rewrite）だけがあり、これらはメンテナンス中も静的ページを返す（意図どおり）。
+#     PHP を実行する完全一致 location を新しく足す場合は、メンテナンスで止まらない点を確認すること。
 #   - elza vhost（:80）にある旧 PHP（`henkan/henkan.php` 等）は完全一致 location のため
 #     このスニペットでは止まらない。nginx テンプレート（`scripts/nginx/templates/nginx.conf.tmpl`）の PHP 実行ガードで 404 化する。
 #

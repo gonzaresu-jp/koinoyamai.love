@@ -95,19 +95,30 @@ module.exports = {
     const pagesDir = path.join(webuiDir, "pages");
     const staticNames = fs.existsSync(pagesDir) ? fs.readdirSync(pagesDir).filter((f) => f.endsWith(".html")).map((f) => f.slice(0, -5)) : [];
     const prodTmpl = fs.readFileSync(path.join(projectDir, "scripts", "nginx", "templates", "nginx.conf.tmpl"), "utf8");
-    const prodSection = prodTmpl.slice(prodTmpl.indexOf("server_name koinoyamai.love;"));
-    const stgTmpl = fs.readFileSync(path.join(projectDir, "scripts", "nginx", "templates", "mai-test.conf.tmpl"), "utf8");
-    const routedToPhp = [];
+    // （CSP と同じく「配信経路の固定」なのでここに置く。コメント行は除去してから検査する）
+    const stripComments = (s) => s.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join("\n");
+    const prodIdx = prodTmpl.indexOf("server_name koinoyamai.love;");
+    const prodSection = prodIdx >= 0 ? stripComments(prodTmpl.slice(prodIdx)) : "";
+    const stgTmpl = stripComments(fs.readFileSync(path.join(projectDir, "scripts", "nginx", "templates", "mai-test.conf.tmpl"), "utf8"));
+    const badRoute = [];
+    if (!prodSection) badRoute.push("本番: server_name koinoyamai.love のブロックが見つからない");
     for (const name of staticNames) {
       for (const [label, conf] of [["本番", prodSection], ["staging", stgTmpl]]) {
-        if (new RegExp(`try_files[^;]*\\s/${name}\\.php[;?]`).test(conf)) routedToPhp.push(`${label}:${name}`);
-        // URL が .php のページ（wave / wiki）は完全一致 location で .html へ向けること
-        if (["wave", "wiki"].includes(name) && !new RegExp(`location = /${name}\\.php \\{ rewrite \\^ /${name}\\.html last; \\}`).test(conf)) {
-          routedToPhp.push(`${label}:${name}.php`);
+        if (["wave", "wiki"].includes(name)) {
+          // URL が .php のページは完全一致 location で .html へ rewrite していること
+          if (!new RegExp(`location = /${name}\\.php \\{ rewrite \\^ /${name}\\.html last; \\}`).test(conf)) badRoute.push(`${label}:${name}.php`);
+        } else {
+          // /<name>/ の location が try_files で生成物の .html へ向いていること（肯定チェック）
+          const block = (conf.match(new RegExp(`location /${name}/ \\{([^}]*)\\}`)) || [])[1] || "";
+          if (!new RegExp(`try_files \\$uri \\$uri/ /${name}\\.html;`).test(block) || /\.php/.test(block)) badRoute.push(`${label}:${name}`);
         }
       }
     }
-    ok("静的化済みページを nginx が .php へ流していない", staticNames.length > 0 && routedToPhp.length === 0, routedToPhp.join(" | "));
+    ok("静的化済みページを nginx が生成物の .html へ向けている（.php を通さない）", staticNames.length > 0 && badRoute.length === 0, badRoute.join(" | "));
+    // staging でも .html に本番と同じセキュリティヘッダ（CSP）を付けること（無いと server レベルの厳しい CSP で wave/test が壊れる）
+    const stgHtmlLoc = (stgTmpl.match(/location ~\* \\\.html\$ \{([^}]*)\}/) || [])[1] || "";
+    ok("staging の .html location がセキュリティヘッダのスニペットと noindex を付ける",
+      /include \/etc\/nginx\/snippets\/mai-security-headers\.conf;/.test(stgHtmlLoc) && /X-Robots-Tag "noindex, nofollow"/.test(stgHtmlLoc));
 
     const wavePhp = fs.readFileSync(path.join(webuiDir, "wave.html") /* 静的化済み: wave.php は生成物を返すだけ */, "utf8");
     const pixiIdx = wavePhp.indexOf("pixi.min.js");
