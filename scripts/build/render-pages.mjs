@@ -74,12 +74,166 @@ function expandVersions(text) {
   return text.replace(/\{\{v:([^}]+)\}\}/g, (_, p) => assetVersion(p.trim()));
 }
 
-/** updatelogs.php の最新日付（footer.php の $lastUpdatedDate と同じ規則：文字列比較の最大値） */
+/**
+ * 更新履歴（webui/updatelogs.json）。新しい順の配列で、各要素は
+ *   { "date": "YYYY-MM-DD", "lines"?: "59,112", "details": { "fix"|"add"|"change": [文字列…] } | [文字列…], "image"?: "/x.png" }
+ * 形が崩れていたらビルドを失敗させる（logs ページとフッターの両方が壊れるため）。
+ */
+export function loadUpdateLogs() {
+  const logs = JSON.parse(readFileSync(join(WEBUI, "updatelogs.json"), "utf8"));
+  if (!Array.isArray(logs) || !logs.length) throw new Error("updatelogs.json は空でない配列であること");
+  logs.forEach((l, i) => {
+    const where = `updatelogs.json[${i}]`;
+    if (!l || !/^\d{4}-\d{2}-\d{2}$/.test(l.date)) throw new Error(`${where}: date は YYYY-MM-DD`);
+    // 実在する日付か（2026-13-45 や 2026-02-30 を弾く。通るとグラフの座標が NaN になる）
+    const t = Date.parse(`${l.date}T00:00:00Z`);
+    if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== l.date) throw new Error(`${where}: date が実在しない日付: ${l.date}`);
+    // 新しい順であること（末尾に追記すると「最新」タグ・見出しの日付・グラフの起点が壊れる）
+    if (i > 0 && l.date > logs[i - 1].date) throw new Error(`${where}: 新しい順に並べること（${l.date} が前の ${logs[i - 1].date} より新しい）。新しい更新は配列の先頭に追加する`);
+    if (l.lines != null && typeof l.lines !== "string") throw new Error(`${where}: lines は文字列（例 "59,112"）`);
+    if (l.image != null && typeof l.image !== "string") throw new Error(`${where}: image は文字列`);
+    const d = l.details;
+    const okList = (a) => Array.isArray(a) && a.every((s) => typeof s === "string");
+    if (!(okList(d) || (d && typeof d === "object" && Object.values(d).every(okList)))) {
+      throw new Error(`${where}: details は { 分類: [文字列…] } か [文字列…]`);
+    }
+  });
+  return logs;
+}
+
+/** 更新履歴の最新日付（footer.php の $lastUpdatedDate と同じ規則：文字列比較の最大値） */
 export function lastUpdatedDate() {
-  const src = readFileSync(join(WEBUI, "updatelogs.php"), "utf8");
-  const dates = [...src.matchAll(/"date"\s*=>\s*"(\d{4}-\d{2}-\d{2})"/g)].map((m) => m[1]);
-  if (!dates.length) throw new Error("updatelogs.php から日付を取得できません");
-  return dates.sort().at(-1);
+  return loadUpdateLogs().map((l) => l.date).sort().at(-1);
+}
+
+/** PHP の number_format()（小数なし・3 桁カンマ） */
+function numberFormat(n) {
+  return String(Math.round(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ",").replace(/^/, n < 0 ? "-" : "");
+}
+/** PHP の round($x, 1) を echo したときの表記（整数なら小数点なし） */
+function r1(x) {
+  const v = Math.round((x + Number.EPSILON) * 10) / 10;
+  return String(Object.is(v, -0) ? 0 : v);
+}
+const digitsOnly = (s) => parseInt(String(s).replace(/[^0-9]/g, ""), 10) || 0;
+
+/** logs.php の本文（ページ見出し・コード成長グラフ・更新履歴の一覧）を移植したもの */
+export function renderLogsBody() {
+  const logs = loadUpdateLogs();
+  const latest = logs[0];
+  let out = `        <div class="logs-shell">
+        <div class="logs-head">
+            <h1 class="logs-title"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> アップデート履歴</h1>
+            <p class="logs-sub">
+                ${h(latest.date)} 現在のリリース
+${logs.length > 1 ? `                    ・全 ${logs.length} 件の更新\n` : ""}            </p>
+        </div>
+`;
+  // コード成長グラフ（lines を持つ更新を古い→新しいの順に、実日付の時間軸で配置）
+  const pts = logs
+    .filter((l) => l.lines != null && digitsOnly(l.lines) > 0)
+    .map((l) => ({ date: l.date, n: digitsOnly(l.lines), disp: l.lines, ts: Date.parse(`${l.date}T00:00:00Z`) / 1000 }))
+    .reverse();
+  if (pts.length >= 2) {
+    const ns = pts.map((p) => p.n);
+    const cMin = Math.min(...ns), cMax = Math.max(...ns), cCount = pts.length;
+    const W = 860, H = 300, padL = 78, padR = 24, padT = 20, padB = 40;
+    const iw = W - padL - padR, ih = H - padT - padB;
+    const t0 = pts[0].ts, tSpan = Math.max(1, pts[cCount - 1].ts - t0);
+    const xOf = (p) => padL + iw * ((p.ts - t0) / tSpan);
+    const rng = Math.max(1, cMax - cMin);
+    const yMin = Math.max(0, cMin - rng * 0.1), yMax = cMax + rng * 0.08;
+    const yOf = (n) => padT + ih * (1 - (n - yMin) / Math.max(1, yMax - yMin));
+    const linePts = pts.map((p) => `${r1(xOf(p))},${r1(yOf(p.n))}`);
+    const baseY = r1(padT + ih);
+    const areaPath = `M ${linePts[0]} L ${linePts.slice(1).join(" L ")} L ${r1(xOf(pts[cCount - 1]))},${baseY} L ${r1(xOf(pts[0]))},${baseY} Z`;
+    const yVals = [yMin, yMin + (yMax - yMin) * 0.5, yMax];
+    const delta = pts[cCount - 1].n - pts[0].n;
+    out += `            <section class="card logs-chart-card">
+                <div class="logs-card-head">
+                    <h2 class="logs-card-title"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> コード成長（行数の推移）</h2>
+                    <div class="logs-card-meta">
+                        <span class="logs-delta ${delta < 0 ? "down" : ""}">
+                            <i class="fa-solid ${delta < 0 ? "fa-arrow-trend-down" : "fa-arrow-trend-up"}" aria-hidden="true"></i>
+                            ${delta < 0 ? "-" : "+"}${numberFormat(Math.abs(delta))}（累計）
+                        </span>
+                        <span class="log-lines-badge"><i class="fa-solid fa-code" aria-hidden="true"></i><span>${h(pts[cCount - 1].disp)}</span> lines</span>
+                    </div>
+                </div>
+                <div class="logs-chart">
+                    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="コード行数の推移グラフ">
+                        <defs>
+                            <linearGradient id="lineFillGrad" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#B11E7C" stop-opacity=".26"/>
+                                <stop offset="100%" stop-color="#B11E7C" stop-opacity=".02"/>
+                            </linearGradient>
+                        </defs>
+${yVals.map((yv) => {
+  const yLine = Math.round((yOf(yv) + Number.EPSILON) * 10) / 10;
+  return `                            <line x1="${padL}" y1="${r1(yLine)}" x2="${W - padR}" y2="${r1(yLine)}" stroke="rgba(120,120,140,.28)" stroke-width="1" stroke-dasharray="3 4"/>
+                            <text class="axis-label" x="${padL - 10}" y="${r1(yLine + 4)}" text-anchor="end" font-size="19" fill="rgba(90,90,110,.9)">${numberFormat(Math.round(yv))}</text>`;
+}).join("\n")}
+                        <path d="${areaPath}" fill="url(#lineFillGrad)"/>
+                        <polyline points="${linePts.join(" ")}" fill="none" stroke="#B11E7C" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+${pts.map((p) => `                            <circle cx="${r1(xOf(p))}" cy="${r1(yOf(p.n))}" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                                <title>${h(p.date)} — ${h(p.disp)} lines</title>
+                            </circle>`).join("\n")}
+                        <text class="axis-label" x="${padL}" y="${H - 12}" font-size="19" fill="rgba(90,90,110,.85)">${h(pts[0].date)}</text>
+                        <text class="axis-label" x="${W - padR}" y="${H - 12}" text-anchor="end" font-size="19" fill="rgba(90,90,110,.85)">${h(pts[cCount - 1].date)}</text>
+                    </svg>
+                </div>
+            </section>
+`;
+  }
+  // 更新履歴の一覧（分類 fix / add / change はバッジ。未知の分類は「その他」）
+  const known = {
+    fix: { label: "修正", icon: "fa-wrench" },
+    add: { label: "追加", icon: "fa-plus" },
+    change: { label: "変更", icon: "fa-arrow-right-arrow-left" },
+  };
+  out += `
+        <ol class="logs-timeline">
+${logs.map((log, index) => {
+  const cats = Array.isArray(log.details)
+    ? []
+    : Object.entries(log.details).filter(([, items]) => Array.isArray(items) && items.length);
+  const body = cats.length
+    ? cats.map(([key, items]) => {
+        const meta = known[key] ?? { label: "その他", icon: "fa-circle-dot" };
+        return `                                <section class="log-category">
+                                    <p class="log-cat-badge ${h(key)}">
+                                        <i class="fa-solid ${h(meta.icon)}" aria-hidden="true"></i>
+                                        ${h(meta.label)}
+                                    </p>
+                                    <ul>
+${items.map((d) => `                                            <li>${h(d)}</li>`).join("\n")}
+                                    </ul>
+                                </section>`;
+      }).join("\n")
+    : `                            <ul class="log-plain-list">
+${(Array.isArray(log.details) ? log.details : []).map((d) => `                                    <li>${h(d)}</li>`).join("\n")}
+                            </ul>`;
+  return `                <li class="card log-card ${index >= 10 ? "hidden-log" : ""}">
+                    <h3 class="log-date">
+                        <span class="log-date-text">${h(log.date)}</span>
+${index === 0 ? `                            <span class="log-latest-tag">最新</span>\n` : ""}                    </h3>
+                    <div class="log-body">
+${log.lines != null ? `                            <div class="log-lines-badge">
+                                <i class="fa-solid fa-code" aria-hidden="true"></i>
+                                <span>${h(log.lines)} lines</span>
+                            </div>\n` : ""}${body}
+${log.image != null ? `                            <img src="${h(log.image)}" class="log-image" alt="更新履歴の画面例" loading="lazy">\n` : ""}                    </div>
+                </li>`;
+}).join("\n")}
+        </ol>
+
+        <div class="logs-actions">
+            <a href="../" class="logs-back-link">
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> 通知ダッシュボードに戻る
+            </a>
+${logs.length > 10 ? `                <button id="load-more-btn" class="load-more-btn" type="button">もっと見る（古い履歴）</button>\n` : ""}        </div>
+        </div><!-- /.logs-shell -->`;
+  return out;
 }
 
 /**
@@ -91,7 +245,8 @@ export function lastUpdatedDate() {
 export function renderPhpPartial(name) {
   let src = readFileSync(join(WEBUI, name), "utf8").replace(/\r\n/g, "\n");
   if (name === "footer.php") {
-    src = src.replace(/^<\?php\s+require __DIR__ \. "\/updatelogs\.php";[\s\S]*?\?>\s*/, "");
+    // 先頭の $lastUpdatedDate 算出ブロック（updatelogs.json を読む）を除去し、値は JS 側で同じ規則で出す
+    src = src.replace(/^<\?php\s+\$updateLogs = json_decode\([\s\S]*?\?>\s*/, "");
   }
   src = src.replace(
     /<\?=\s*@filemtime\(__DIR__\s*\.\s*'([^']+)'\)\s*\?:\s*time\(\);\s*\?>/g,
@@ -260,6 +415,7 @@ export function renderPage(file) {
   let out = expandVersions(body);
   if (out.includes("{{header}}")) out = out.replace("{{header}}", () => renderPhpPartial("header.php").trimEnd());
   if (out.includes("{{footer}}")) out = out.replace("{{footer}}", () => renderPhpPartial("footer.php").trimEnd());
+  if (out.includes("{{logs}}")) out = out.replace("{{logs}}", () => renderLogsBody());
   // FAQ（meta.faq: [{ q, a }]）… 本文の {{faq}} に <details> 一覧、<head> 末尾に FAQPage の JSON-LD を出す
   // （質問と回答の単一ソース。検索のリッチリザルトと表示がずれない）
   let faqHead = "";

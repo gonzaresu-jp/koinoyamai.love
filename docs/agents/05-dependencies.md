@@ -239,7 +239,7 @@
       `php8.3-common 8.3.6-0ubuntu0.24.04.13`（noble-security）に
       "SECURITY UPDATE: Remote RCE via state corruption issue"（= CVE-2026-109618/109619）が含まれる。
       → **PPA 依存は解除できる**（`scripts/php/rollback-to-ubuntu-php.sh --apply`）。
-    - 記録: `updatelogs.php` には「サーバーの実行環境（PHP）を更新した」として記載する
+    - 記録: `updatelogs.json` には「サーバーの実行環境（PHP）を更新した」として記載する
   - 待つ間は **実行時緩和策**を適用する（下記 `scripts/php/apply-php-hardening.sh`）。
     Canonical がバックポートしたら `os:security:php8.3-fpm` が security-watch に
     現れ、適用後に PHP の指摘が解消される（監視が自動で検知する）。

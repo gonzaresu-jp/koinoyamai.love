@@ -147,6 +147,10 @@ git push -u origin fix/revert-xxx      # → PR → CI → マージで auto-dep
   - `package-lock.json`（npm が自動生成するロックファイル）
   - `*.svg`（アイコン素材）
   - `webui/compare.html`（比較レポート用の自動生成HTML）
+  - 静的ページの生成物 `webui/<name>.html`（`webui/pages/<name>.html` があるもの。元ファイルの `pages/` は数える。
+    2026-11-29 追加。生成物を数えると元ファイルと二重計上になり、ページ追加のたびに段差が出る）
+  - `webui/updatelogs.json`（更新履歴の本文。コードではない。旧 `updatelogs.php` は cloc が全行コメント扱いで 0 行
+    だったため、除外して連続性を保つ。2026-11-29 追加）
   - `mai_notification/`（Android アプリ）
   - `Windows/`（デスクトップアプリ）
   - ※ アプリ2種は git 追跡の開始時期が違う（Windows 2026-06-14 /

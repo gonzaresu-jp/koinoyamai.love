@@ -220,8 +220,8 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `head.php` / `header.php` / `footer.php` | 共通テンプレート（`header.php` に JST 表示・認証 JS） |
 | `index.php` | トップ（通知履歴・アクティビティ） |
 | `archive.php` | YouTube アーカイブ（検索/字幕/チャプター） |
-| `logs.php` / `updatelogs.php` | ログ・コード成長グラフ |
-| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki。**編集は `pages/` 側**（生成物は直接編集しない） |
+| `updatelogs.json` | 更新履歴のデータ（新しい順）。`pages/logs.html` → `logs.html`（コード成長グラフ付き）とフッターの「Last updated」の元。形式は `AGENTS.md §12` |
+| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki。**生成物に移行済み・`.php` の stub 削除待ち（nginx の反映後に削除）**: logs（更新履歴。データは `updatelogs.json`）。**編集は `pages/` 側**（生成物は直接編集しない） |
 | `download.php` | アプリDL（`dl/*.json` 参照） |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |
 | `_mb.php` | mbstring 非依存の UTF-8 補助関数（`mai_utf8_len` / `mai_utf8_strpos`）。mbstring は未導入（`AGENTS.md §5.1`） |
@@ -240,7 +240,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
     （`npm run build` に含まれる）。**生成物は直接編集しない**。
   - `<head>` は head.php を JS に移植したもの。ヘッダー / フッターは移行期間中 `header.php` / `footer.php` を読んで
     限られた PHP 構文だけ置換する（PHP ページと共有。想定外の PHP 構文があればビルドが失敗する）。
-  - `?v=` は内容ハッシュ。**`header.php` / `footer.php` / `updatelogs.php`（最新日付）/ `style.min.css` / `css/header.css` /
+  - `?v=` は内容ハッシュ。**`header.php` / `footer.php` / `updatelogs.json`/ `style.min.css` / `css/header.css` /
     `dist/main.bundle.min.js` 等を変えたら `npm run build` で生成物も更新してコミットする**。CI の
     `render-pages.mjs --check` が古い生成物を検出する。
   - canonical / OGP のドメインは本番固定（staging でも本番を指す。staging は noindex）。
