@@ -169,6 +169,12 @@
   **依存バージョンの差分は出さない**。差分が出た場合は `git checkout -- package-lock.json` で戻すこと。
 
 ### 5.1 PHP ランタイム（php-fpm）
+- **php-fpm は 2026-11-29 に停止・disable した**（`sudo systemctl stop php8.3-fpm && sudo systemctl disable php8.3-fpm`）。
+  脱 PHP（#150〜#162）で全公開ページが静的配信になり、php-fpm に届く経路は koinoyamai.love・staging の
+  webui 部品（`header.php` 等への直接アクセス）だけになっていたため。**サーバー上で PHP は一切実行されない**
+  （`php -l` 等の CLI は別バイナリで、テスト・CI には影響しない）。
+  復旧するとき: `sudo systemctl start php8.3-fpm`（停止中、webui の `.php$` は 502。
+  nginx 側で `.php$` を 404 化する変更を入れた後は 404）。
 - **PHP は 8.3 系（Ubuntu 24.04 の `php8.3-fpm`）**。`webui/*.php` の配信 SAPI は **php-fpm のみ**
   （`php-cgi` バイナリ無し。apache2 はパッケージ未導入＝dpkg `un`・unit なし・非稼働。
   `/usr/sbin/apache2` に残骸バイナリは残るが web サーバーとしては動いていない）。

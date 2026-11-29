@@ -190,7 +190,7 @@ else
   C2="$(http_code "${PUBLIC_URL}/")"
   [ "$C2" = "200" ] && ok "公開 URL ${PUBLIC_URL}/ : HTTP $C2" || ng "公開 URL ${PUBLIC_URL}/ : HTTP $C2"
   C3="$(http_code "${ORIGIN}/index.php")"
-  [ "$C3" = "200" ] && ok "PHP 直実行 ${ORIGIN}/index.php : HTTP $C3" || ng "PHP 直実行 ${ORIGIN}/index.php : HTTP $C3"
+  [ "$C3" = "301" ] && ok "旧 PHP URL ${ORIGIN}/index.php : HTTP $C3（301 で静的配信へ。php-fpm は 2026-11-29 停止済み）" || ng "旧 PHP URL ${ORIGIN}/index.php : HTTP $C3（301 が期待値）"
   echo
 fi
 
