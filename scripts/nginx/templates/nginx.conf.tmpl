@@ -1112,6 +1112,13 @@ add_header X-XSS-Protection "0" always;
     # 完全一致 location は正規表現の .php location より優先される。
     location = /wave.php { rewrite ^ /wave.html last; }
     location = /wiki.php { rewrite ^ /wiki.html last; }
+    # .php の直リンク（旧 URL・ブックマーク）は正規 URL へ 301。.php の stub を消しても 404 にしない
+    location = /info.php { return 301 /info/$is_args$args; }
+    location = /test.php { return 301 /test/$is_args$args; }
+    location = /status.php { return 301 /status/$is_args$args; }
+    location = /future.php { return 301 /future/$is_args$args; }
+    location = /twitter-media.php { return 301 /twitter-media/$is_args$args; }
+    location = /guide.php { return 301 /guide/$is_args$args; }
 
 	location ~ \.php$ {
 	    root /var/www/html/koinoyamai.love/webui;
