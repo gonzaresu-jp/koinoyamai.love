@@ -117,6 +117,70 @@ function r1(x) {
 }
 const digitsOnly = (s) => parseInt(String(s).replace(/[^0-9]/g, ""), 10) || 0;
 
+/** PHP の rawurlencode()（RFC 3986: 英数字と -_.~ 以外を %XX に） */
+function rawurlencode(s) {
+  return encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+/**
+ * アプリ配布ページの差し込み値（download.php の移植）。値は HTML エスケープ済み。
+ * 元データ: webui/dl/android.json（versionName / versionCode / notes / sizeBytes）と
+ *           webui/dl/desktop.json（version / url / notes / sizeBytes）。
+ * sizeBytes は配布ファイル（git 管理外）のバイト数。リリース時に更新する（docs/agents/10-apps.md）。
+ */
+export function downloadValues() {
+  const read = (name) => JSON.parse(readFileSync(join(WEBUI, "dl", name), "utf8"));
+  const apk = read("android.json");
+  const win = read("desktop.json");
+  const str = (v) => (v == null ? "" : String(v));
+  const size = (v, name) => {
+    if (v == null) return 0;
+    if (!Number.isInteger(v) || v <= 0) throw new Error(`dl/${name}: sizeBytes は正の整数（バイト数）`);
+    return v;
+  };
+  const apkVersion = str(apk.versionName), apkNotes = str(apk.notes);
+  const apkBytes = size(apk.sizeBytes, "android.json");
+  const winVersion = str(win.version), winNotes = str(win.notes);
+  const winBytes = size(win.sizeBytes, "desktop.json");
+  if (!Number.isInteger(apk.versionCode)) throw new Error("dl/android.json: versionCode は整数");
+  let winHref = "";
+  if (win.url) {
+    const u = new URL(String(win.url));
+    const file = u.pathname.split("/").filter(Boolean).pop() || "";
+    // 同名ファイルの上書きでキャッシュに旧版が残らないよう、feed の url の ?v=（配置時の mtime）を引き継ぐ
+    if (file) winHref = `/dl/${rawurlencode(decodeURIComponent(file))}${u.searchParams.get("v") ? `?v=${u.searchParams.get("v")}` : ""}`;
+  }
+  const appLd = (name, os, version) => ({
+    "@type": "SoftwareApplication",
+    name,
+    operatingSystem: os,
+    applicationCategory: "UtilitiesApplication",
+    softwareVersion: version !== "" ? version : "latest",
+    url: `${SITE}/download/`,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "JPY" },
+  });
+  return {
+    androidPill: apkVersion ? ` v${h(apkVersion)}` : "",
+    windowsPill: winVersion ? ` v${h(winVersion)}` : "",
+    apkBadge: apkVersion ? `v${h(apkVersion)}` : "APK",
+    winBadge: winVersion ? `v${h(winVersion)}` : "最新版",
+    apkNotes: apkNotes ? h(apkNotes) : "",
+    winNotes: winNotes ? h(winNotes) : "",
+    apkSizeMb: apkBytes ? h(`${r1(apkBytes / 1048576)} MB`) : "",
+    winSizeMb: winBytes ? h(`${Math.round(winBytes / 1048576)} MB`) : "",
+    // APK は同名で上書き配布するため、versionCode でキャッシュを分ける（リリースごとに必ず変わる）
+    apkVer: String(apk.versionCode),
+    winHref: winHref ? h(winHref) : "",
+    jsonLd: jsonLd({
+      "@context": "https://schema.org",
+      "@graph": [
+        appLd("まいちゃん通知 Androidアプリ", "Android 8.0 以上", apkVersion),
+        appLd("まいちゃん通知 Windowsアプリ", "Windows 10 / Windows 11 (64bit)", winVersion),
+      ],
+    }),
+  };
+}
+
 /** logs.php の本文（ページ見出し・コード成長グラフ・更新履歴の一覧）を移植したもの */
 export function renderLogsBody() {
   const logs = loadUpdateLogs();
@@ -439,9 +503,23 @@ export function renderPage(file) {
       })),
     })}</script>\n`;
   }
-  if (/\{\{[^}]*\}\}/.test(out)) throw new Error(`${file}: 未対応の差し込み {{…}} が残っています`);
+  // アプリ配布ページ（meta.download）… dl/android.json・dl/desktop.json から版・更新内容・サイズ・リンクを差し込む
+  let downloadHead = "";
+  if (meta.download) {
+    const dl = downloadValues();
+    out = out.replace(/<!--dl-if:(\w+)-->([\s\S]*?)(?:<!--dl-else-->([\s\S]*?))?<!--dl-end-->/g, (_, key, yes, no) => {
+      if (!(key in dl)) throw new Error(`${file}: 未知の条件 dl-if:${key}`);
+      return dl[key] ? yes : no ?? "";
+    });
+    out = out.replace(/\{\{dl:(\w+)\}\}/g, (_, key) => {
+      if (!(key in dl)) throw new Error(`${file}: 未知の差し込み dl:${key}`);
+      return dl[key];
+    });
+    downloadHead = `<script type="application/ld+json">${dl.jsonLd}</script>\n`;
+  }
+  if (/\{\{[^}]*\}\}|<!--dl-/.test(out)) throw new Error(`${file}: 未対応の差し込み {{…}} が残っています`);
   if (/<\?/.test(out)) throw new Error(`${file}: PHP 構文が残っています`);
-  const head = (meta.rawHead != null ? expandVersions(meta.rawHead) + "\n" : renderHead(meta)) + faqHead;
+  const head = (meta.rawHead != null ? expandVersions(meta.rawHead) + "\n" : renderHead(meta)) + faqHead + downloadHead;
   if (meta.bare) {
     // doctype / <html> / <head> を出さない（wiki.php の現行構造をそのまま再現。ブラウザは互換モードで描画する）。
     // doctype を付けると描画モードが変わり見た目が変わりうるため、付けるときは目視確認のうえ別途行う。

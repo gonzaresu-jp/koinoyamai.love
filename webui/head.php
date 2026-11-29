@@ -15,11 +15,7 @@ if (!isset($canonicalPath)) {
         '/index.php'         => '/',
         '/archive'           => '/archive/',
         '/archive.php'       => '/archive/',
-        '/logs'              => '/logs/',
-        '/logs.php'          => '/logs/',
-        '/download'          => '/download/',
-        '/download.php'      => '/download/',
-        // guide / status / future / info / twitter-media は静的化済み（webui/pages/ → *.html。canonical は
+        // logs / download / guide / status / future / info / twitter-media は静的化済み（webui/pages/ → *.html。canonical は
         // scripts/build/render-pages.mjs の canonicalPath）。.php は nginx で正規 URL へ 301
     ];
     $canonicalPath = $canonicalMap[$rawPath] ?? $rawPath;

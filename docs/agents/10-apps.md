@@ -144,10 +144,15 @@
 - **配布の順序**: `webui/mai-notification.apk` と `webui/dl/MaiPush-<ver>-Setup.exe` を
   **先に配置してから** `webui/dl/android.json` / `desktop.json` を更新する
   （逆にすると更新フィードが 404 を指す）。
-  - `desktop.json` の `url` の `?v=` は **サーバ側の ex の mtime**（`webui/dl/<exe>` の
-    `filemtime`）に合わせる。`webui/download.php` が同じ基準で `?v=` を生成するため、
-    ここだけ別の値になるとキャッシュキーが割れる（Windows 側のローカル mtime は
-    JST 変換で 9 時間ずれるので使わない）。
+  - `desktop.json` の `url` の `?v=` は **サーバ側の exe の mtime**（`webui/dl/<exe>` の
+    `stat -c %Y`）に合わせる。ダウンロードページのボタンもこの `?v=` をそのまま使う
+    （Windows 側のローカル mtime は JST 変換で 9 時間ずれるので使わない）。
+  - **`sizeBytes`（配布ファイルのバイト数）も更新する**。ダウンロードページ（`webui/download.html`）は
+    静的生成で、サイズ表示は `dl/*.json` の `sizeBytes` から作る（配布ファイルは git 管理外のため）。
+    Windows は配置後に `stat -c %s webui/dl/<exe>` の値を `desktop.json` に書く。Android は
+    `scripts/tools/build-android-apk.sh` が自動で書く。
+  - **`dl/*.json` を更新したら `npm run build` でダウンロードページを作り直し、一緒にコミットする**
+    （忘れると CI の `render-pages.mjs --check` が落ちる）。
   検証は `bash scripts/deploy/verify-deploy.sh webui/dl/desktop.json` 相当（配信バイト数 == ディスクのバイト数）。
 
 ### 10.2 配信開始アラーム（Android v1.7.3 で追加 / v1.7.4 で「止まるまで鳴らす」に強化）

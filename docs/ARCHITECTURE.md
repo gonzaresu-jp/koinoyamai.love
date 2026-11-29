@@ -221,8 +221,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `index.php` | トップ（通知履歴・アクティビティ） |
 | `archive.php` | YouTube アーカイブ（検索/字幕/チャプター） |
 | `updatelogs.json` | 更新履歴のデータ（新しい順）。`pages/logs.html` → `logs.html`（コード成長グラフ付き）とフッターの「Last updated」の元。形式は `AGENTS.md §12` |
-| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki。**生成物に移行済み・`.php` の stub 削除待ち（nginx の反映後に削除）**: logs（更新履歴。データは `updatelogs.json`）。**編集は `pages/` 側**（生成物は直接編集しない） |
-| `download.php` | アプリDL（`dl/*.json` 参照） |
+| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki / logs（更新履歴。データは `updatelogs.json`）。**生成物に移行済み・`.php` の stub 削除待ち（nginx の反映後に削除）**: download（アプリ配布。版・更新内容・サイズは `dl/android.json` / `dl/desktop.json`。リリース時に `sizeBytes` も更新して `npm run build`。`docs/agents/10-apps.md`）。**編集は `pages/` 側**（生成物は直接編集しない） |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |
 | `_mb.php` | mbstring 非依存の UTF-8 補助関数（`mai_utf8_len` / `mai_utf8_strpos`）。mbstring は未導入（`AGENTS.md §5.1`） |
 | `ios-helper.js` | iOS の PWA 判定と「ホーム画面に追加」案内。**`window.iosHelper` として公開**し、`js/main.js` が通知トグル時に参照（未参照だと iPhone で登録が無言失敗する） |
