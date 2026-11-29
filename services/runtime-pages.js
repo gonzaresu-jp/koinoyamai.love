@@ -15,6 +15,7 @@
  *   （回帰テストの基盤プロセスが services を require しても作業ツリーを書き換えないため）
  * - RUNTIME_PAGES_DIR で出力先を変えられる（回帰テストは一時ディレクトリに書く）
  * - 組み立てに失敗したら古い <name>.html を消して控えに落とす（古いマークアップ・古い ?v= を出し続けない）
+ * - ページごとの最後の書き出し結果を status() で返す（server.js が /api/health の runtimePages に出す）
  */
 
 const fs = require("fs");
@@ -35,6 +36,7 @@ const DEBOUNCE_MS = 1000;
 let started = false;
 let rendererPromise = null;
 const timers = {};
+const state = {}; // name -> { ok, message?, at }: 最後の書き出し結果（status() で health に出す）
 
 function renderer() {
   if (!rendererPromise) {
@@ -54,9 +56,11 @@ async function regenerate(name) {
     const mod = await renderer();
     const html = mod.renderRuntimePage(page.file, page.paths());
     await writeBufferAtomic(out, Buffer.from(html, "utf8"));
+    state[name] = { ok: true, at: Date.now() };
   } catch (e) {
     // 古い HTML を残すと、更新されないページを配信し続ける。消して控え（CI が最新を保証）に落とす
     try { fs.unlinkSync(out); } catch (_) {}
+    state[name] = { ok: false, message: e && e.message ? e.message : String(e), at: Date.now() };
     throw e;
   }
 }
@@ -79,4 +83,16 @@ function start() {
   for (const name of Object.keys(PAGES)) schedule(name);
 }
 
-module.exports = { start, schedule, regenerate, OUT_DIR, PAGES };
+/** ページごとの最後の書き出し結果（server.js が /api/health の runtimePages に出す） */
+function status() {
+  const out = {};
+  for (const name of Object.keys(PAGES)) {
+    const s = state[name];
+    out[name] = s
+      ? (s.ok ? "ok" : `error: ${s.message} (${new Date(s.at).toISOString()})`)
+      : "pending";
+  }
+  return out;
+}
+
+module.exports = { start, schedule, regenerate, status, OUT_DIR, PAGES };

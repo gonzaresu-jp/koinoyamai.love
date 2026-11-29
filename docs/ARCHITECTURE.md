@@ -259,6 +259,8 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
       一時ファイル → rename）。**`start()` を呼んだプロセスだけが書く**（require しただけのプロセス — 回帰テストの基盤など — は
       書かない）。組み立てに失敗したら古い `*.html` を消して控え（fallback）に落ちる。
       これらは **git 管理外**（`.gitignore`）。回帰テストは `RUNTIME_PAGES_DIR` で一時ディレクトリに書く（[22]）。
+    - ページごとの最後の書き出し結果は **`/api/health` の `runtimePages`** に出る（`"ok"` / `"error: …"` / `"pending"`）。
+      失敗時は console.error にも残る。
     - **コードをこの仕組みより前に戻すときは nginx の向き先も一緒に戻す**（auto-deploy の rollback でも同じ）。
       git 管理外の `webui/index.html`・`archive.html` はコードを戻しても残るため、nginx を戻さないと古いページを出し続ける。
       再起動を伴わない手動反映では `webui/pages/` 側の変更は次のデータ更新まで反映されない

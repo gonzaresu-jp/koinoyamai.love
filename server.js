@@ -281,7 +281,8 @@ if (!isTestInstance) require("./services/archive-snapshot").startArchiveSnapshot
 
 // --- 実行時ページ（トップ・配信アーカイブの HTML を最新の JSON から書き出す。脱 PHP） ---
 // staging でも動かす（staging のツリーに自分の history から書く）。回帰テストは RUNTIME_PAGES_DIR で一時ディレクトリ
-require("./services/runtime-pages").start();
+const runtimePagesSvc = require("./services/runtime-pages");
+runtimePagesSvc.start();
 
 // --- ベクトルDB同期（VECTOR_DB_URL / EMBEDDING_ENDPOINT 設定時のみ稼働・テスト環境では停止） ---
 if (!isTestInstance) require("./services/vector-sync").startVectorSync();
@@ -303,6 +304,7 @@ app.get("/api/health", (req, res) => {
     },
     port: Number(process.env.PORT || 8080),
     node: process.version,
+    runtimePages: runtimePagesSvc.status(),
   });
 });
 
