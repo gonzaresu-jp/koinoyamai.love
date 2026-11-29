@@ -10,6 +10,7 @@
  *   起動後に index.html / archive.html が書き出されるのは一時ディレクトリ（RUNTIME_PAGES_DIR）で確認する
  * - 通知を 1 件投げると history JSON → schedule を通って index.html に反映されること
  * - 作業ツリーの webui/index.html・archive.html はテスト全体で一度も書き換わらないこと（開始時の mtime と比較）
+ * - /api/health の runtimePages に両ページの最後の書き出し状態（ok）が出ること
  */
 
 const fs = require("fs");
@@ -97,5 +98,10 @@ module.exports = {
       return m === webuiMtimeBefore[f];
     });
     ok("作業ツリーの webui/index.html・archive.html は書き換えない", workTreeUntouched);
+
+    // 6. /api/health に実行時ページの状態が出る（書き出しの失敗が health から見える）
+    const health = await request("GET", "/api/health");
+    const rp = health.json && health.json.runtimePages;
+    ok("health の runtimePages に両ページの状態が出ており ok", !!rp && rp.index === "ok" && rp.archive === "ok", JSON.stringify(rp));
   },
 };
