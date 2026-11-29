@@ -33,6 +33,18 @@ function childEnv(env) {
   return out;
 }
 
+/**
+ * deploy-trigger.sh の起動コマンド。`setsid -f` で API（pm2 管理）のプロセスツリーから完全に切り離す。
+ * pm2 は restart 時に対象プロセスの子孫をまとめて終了させる（tree-kill）ため、API の子のまま
+ * auto-deploy.sh が `pm2 restart mai-push-api` を実行すると、デプロイ自身が途中で殺される
+ * （2026-11-29: 本番を更新した直後に止まり、完了の記録が残らず cron の再実行待ちになった）。
+ * `setsid -f` は fork してから新しいセッションで実行し、親（setsid）はすぐ終わるので、
+ * deploy-trigger は init に引き取られ、API の子孫ではなくなる。
+ */
+function triggerCommand(sha) {
+  return ["setsid", ["-f", "bash", path.join(REPO_ROOT, "scripts", "ops", "deploy-trigger.sh"), sha]];
+}
+
 function signatureValid(secret, rawBody, header) {
   if (typeof header !== "string" || !header.startsWith("sha256=")) return false;
   const provided = header.slice("sha256=".length);
@@ -74,12 +86,15 @@ function register(app) {
     try {
       fs.mkdirSync(path.join(REPO_ROOT, "logs"), { recursive: true });
       const logFd = fs.openSync(path.join(REPO_ROOT, "logs", "deploy-trigger.log"), "a");
-      const child = spawn("bash", [path.join(REPO_ROOT, "scripts", "ops", "deploy-trigger.sh"), sha], {
+      const [cmd, args] = triggerCommand(sha);
+      const child = spawn(cmd, args, {
         cwd: REPO_ROOT,
         env: childEnv(process.env),
         detached: true,
         stdio: ["ignore", logFd, logFd],
       });
+      // setsid が無い等の起動失敗は非同期の 'error' イベントになる。ハンドラが無いと API ごと落ちるため受ける
+      child.on("error", (e) => console.error("[deploy-hook] deploy-trigger spawn error:", e && e.message));
       child.unref();
       fs.closeSync(logFd);
     } catch (e) {
@@ -90,4 +105,4 @@ function register(app) {
   });
 }
 
-module.exports = { register, childEnv };
+module.exports = { register, childEnv, triggerCommand };
