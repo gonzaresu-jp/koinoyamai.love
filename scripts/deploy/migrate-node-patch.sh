@@ -299,5 +299,5 @@ cat <<TXT
   pm2 ls
   bash scripts/deploy/migrate-node-patch.sh --from ${FROM} --to ${TO}   # 全アプリが新版なら「スキップ」になる
   bash scripts/deploy/assert-port.sh prod && bash scripts/deploy/assert-port.sh staging
-  bash scripts/deploy/verify-deploy.sh webui/index.php
+  bash scripts/deploy/verify-deploy.sh webui/service-worker.js
 TXT

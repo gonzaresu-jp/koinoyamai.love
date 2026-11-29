@@ -52,14 +52,7 @@ module.exports = {
     const dynInclude = phpCode.filter((p) => /(include|require)(_once)?\s*\(?\s*\$/.test(p.code)).map((p) => path.basename(p.file));
     ok("webui/*.php に動的 include/require がない", dynInclude.length === 0, dynInclude.join(", "));
 
-    // 10-6. archive.php の $domain スコープ（関数内で global 宣言する）
-    //      漏れるとサーバサイドSEOが空になる（2026-10-21 実測）
-    const archiveCode = fs.readFileSync(path.join(projectDir, "webui", "archive.php"), "utf8");
-    ok("archive.php: mai_archive_fetch が global $domain を持つ",
-      /function\s+mai_archive_fetch[\s\S]*?global\s+\$domain\s*[;,]/.test(archiveCode));
-    ok("archive.php: ローカル API（$apiBase）を先に叩く（往復滞后を避ける）",
-      /global\s+\$domain\s*,\s*\$apiBase\s*;/.test(archiveCode) &&
-      /file_get_contents\(\s*\$apiBase\s*\./.test(archiveCode));
+    // 10-6. （archive.php の $domain スコープ検査は削除 — archive.php が 2026-11-29 に退役したため）
 
     // 10-6b. _domain.php のローカル API ポート導出（本番 8080 / staging 8081）
     const domainCode = fs.readFileSync(path.join(projectDir, "webui", "_domain.php"), "utf8");

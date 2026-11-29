@@ -218,8 +218,6 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | 対象 | 役割 |
 |---|---|
 | `head.php` / `header.php` / `footer.php` | 共通テンプレート（`header.php` に JST 表示・認証 JS） |
-| `index.php` | トップ（通知履歴・アクティビティ） |
-| `archive.php` | YouTube アーカイブ（検索/字幕/チャプター） |
 | `updatelogs.json` | 更新履歴のデータ（新しい順）。`pages/logs.html` → `logs.html`（コード成長グラフ付き）とフッターの「Last updated」の元。形式は `AGENTS.md §12` |
 | `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki / logs（更新履歴。データは `updatelogs.json`）/ download（アプリ配布。版・更新内容・サイズは `dl/android.json` / `dl/desktop.json`。リリース時に `sizeBytes` も更新して `npm run build`。`docs/agents/10-apps.md`）。**実行時ページ**（下記）: index（トップ）/ archive（配信アーカイブ）。**PHP のまま残っているもの**: 共通部品（`header.php` / `footer.php` は render-pages が部品として読む）。**編集は `pages/` 側**（生成物は直接編集しない） |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |

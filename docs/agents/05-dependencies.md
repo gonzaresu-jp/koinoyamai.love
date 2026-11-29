@@ -274,7 +274,7 @@
     → `bash scripts/php/verify-php-hardening.sh`（実測検証。root 不要）
   - **前提条件は回帰テスト [10] で固定**（`npm test`）:
     POST を読まない / method=post フォームなし / `mb_*` を使わない / eval・exec 等を使わない /
-    動的 include なし / `archive.php` の `global $domain` あり。
+    動的 include なし（かつての `archive.php` の `global $domain` 検査は、`archive.php` の退役に伴い削除）。
     **PHP を触るときは [10] を壊さないこと**。
 - **mbstring（`php8.3-mbstring`）は意図的に導入しない**:
   - Ubuntu 8.3.6-0ubuntu0.24.04.12 に未バックポートの **CVE-2026-6104**（`mb_convert_encoding` の
