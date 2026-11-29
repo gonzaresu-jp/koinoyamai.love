@@ -2,7 +2,7 @@
 # デプロイした静的ファイルの完全性を検証する
 #
 # 使い方:
-#   bash scripts/deploy/verify-deploy.sh webui/wave.php
+#   bash scripts/deploy/verify-deploy.sh webui/wave.html
 #   bash scripts/deploy/verify-deploy.sh webui/index.php https://koinoyamai.love/ [マーカー]
 #
 # なぜ必要か（2026-09-26 の実事故）:
@@ -66,7 +66,7 @@ else
 fi
 
 # 公開URLが未指定ならリポジトリ相対パスから推測する
-#   webui/wave.php → /wave.php   (nginx :1717 の docroot が webui/ のため)
+#   webui/wave.html → /wave.html   (nginx :1717 の docroot が webui/ のため)
 if [ -z "$PUBLIC_URL" ]; then
   case "$LOCAL" in
     webui/*) PUBLIC_URL="$PUBLIC_BASE/${LOCAL#webui/}" ;;

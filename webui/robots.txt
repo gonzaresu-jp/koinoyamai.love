@@ -7,7 +7,7 @@ Allow: /
 Disallow: /admin/
 Disallow: /admin.html
 Disallow: /test/
-Disallow: /test.php
+Disallow: /test.html
 Disallow: /chat.html
 Disallow: /compare.html
 
