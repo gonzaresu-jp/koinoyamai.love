@@ -267,9 +267,10 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
       （auto-deploy は毎回 API を再起動するので問題ない）。
     - ビルド（`npm run build`）は**データ無しの控え** `webui/index.fallback.html` / `webui/archive.fallback.html` を作り、追跡する。
     - nginx は `try_files /<name>.html /<name>.fallback.html =404`（Node がまだ書いていなくても控えで表示できる）。
-      `/index.php` / `/archive.php` は 301。
-    - archive のカテゴリ・検索語での絞り込みは JS（`archive.js`）が行う。検索語付き URL の `noindex` も JS が付ける
-      （canonical は常に `/archive/`）。
+      `/index.php` / `/archive.php` は 301。それ以外の `.php$`（部品への直接アクセス）は **404**。
+      テンプレートに fastcgi 参照はもう無い（php-fpm 停止・`AGENTS.md §5.1`）。
+    - archive のカテゴリ・検索語での絞り込みは JS（`archive.js`）が行う。検索語付き URL の `noindex` は
+      JS に加えて **nginx も `?q=` 付きに X-Robots-Tag を出す**（canonical は常に `/archive/`）。
 - 管理画面の「ハニーポット」タブは `webui/js/admin-honeypot.js`（`GET /api/admin/honeypot` を描画）。
   攻撃元の IP・UA・国を扱うため**管理画面専用**（`AGENTS.md §5.3`）。
 - **CSP は `script-src 'self'`**（nginx `scripts/nginx/templates/mai-test.conf.tmpl` 等）。インライン JS 不可 → 新規 JS は `/js/*.js` に置く。

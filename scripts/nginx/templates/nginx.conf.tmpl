@@ -597,6 +597,14 @@ map $arg_v $mai_versioned_cc {
     default "public, max-age=31536000, immutable";
 }
 
+# 検索語付きの /archive/?q= は検索エンジンに載せない（#158 レビュー指摘4）。
+# canonical は常に /archive/ だが、Google 以外のクローラーや JS を実行しない取得にも効くよう
+# nginx 側でも X-Robots-Tag を出す。?q= が空ならヘッダ自体が出ない
+map $arg_q $mai_archive_robots {
+    ""      "";
+    default "noindex, follow";
+}
+
 server {
     listen 1700;
     server_name mai.honna-yuzuki.com;
@@ -649,17 +657,11 @@ add_header X-XSS-Protection "0" always;
     
     # PHP-FPMへの転送設定
 	location ~ \.php$ {
-	    root /var/www/html/koinoyamai.love/webui;
-	    try_files $uri =404;
-	    fastcgi_pass unix:/run/php/php8.3-fpm.sock; # Ubuntu/Debian系の場合
-	    # fastcgi_pass 127.0.0.1:9000; # CentOSや個別設定の場合
-	    fastcgi_index index.php;
-	    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-	    include fastcgi_params;
-	    add_header Cache-Control "no-store, no-cache, must-revalidate, max-age=0" always;
-    	    add_header Pragma "no-cache" always;
-    	    add_header Expires "0" always;
-    include /etc/nginx/snippets/mai-security-headers.conf;
+	    # 脱 PHP 完了（2026-11-29）: php-fpm は停止・disable 済み（AGENTS.md §5.1）。公開ページは
+	    # すべて静的配信のため PHP を実行する location はもう要らない。部品（header.php 等）の
+	    # 直接アクセスは 404。緊急時に php-fpm を再稼働させる場合はこの 404 を元の fastcgi 設定へ戻す
+	    # （git 履歴を参照。メンテナンスモードの 503 は include の位置でこの 404 より優先される）
+	    return 404;
 	}
 
     # -------------------
@@ -1123,17 +1125,11 @@ add_header X-XSS-Protection "0" always;
     location = /logs.php { return 301 /logs/$is_args$args; }
 
 	location ~ \.php$ {
-	    root /var/www/html/koinoyamai.love/webui;
-	    try_files $uri =404;
-	    fastcgi_pass unix:/run/php/php8.3-fpm.sock; # Ubuntu/Debian系の場合
-	    # fastcgi_pass 127.0.0.1:9000; # CentOSや個別設定の場合
-	    fastcgi_index index.php;
-	    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-	    include fastcgi_params;
-	    add_header Cache-Control "no-store, no-cache, must-revalidate, max-age=0" always;
-    	    add_header Pragma "no-cache" always;
-    	    add_header Expires "0" always;
-    include /etc/nginx/snippets/mai-security-headers.conf;
+	    # 脱 PHP 完了（2026-11-29）: php-fpm は停止・disable 済み（AGENTS.md §5.1）。公開ページは
+	    # すべて静的配信のため PHP を実行する location はもう要らない。部品（header.php 等）の
+	    # 直接アクセスは 404。緊急時に php-fpm を再稼働させる場合はこの 404 を元の fastcgi 設定へ戻す
+	    # （git 履歴を参照。メンテナンスモードの 503 は include の位置でこの 404 より優先される）
+	    return 404;
 	}
 
     # -------------------
@@ -1308,6 +1304,7 @@ add_header X-XSS-Protection "0" always;
         add_header Cache-Control "no-cache, must-revalidate" always;
         add_header Pragma "no-cache" always;
         add_header Expires "0" always;
+        add_header X-Robots-Tag $mai_archive_robots always;
         include /etc/nginx/snippets/mai-security-headers.conf;
     }
     location = /index.php { return 301 /$is_args$args; }
