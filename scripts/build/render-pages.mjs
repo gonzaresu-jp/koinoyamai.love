@@ -85,6 +85,11 @@ export function loadUpdateLogs() {
   logs.forEach((l, i) => {
     const where = `updatelogs.json[${i}]`;
     if (!l || !/^\d{4}-\d{2}-\d{2}$/.test(l.date)) throw new Error(`${where}: date は YYYY-MM-DD`);
+    // 実在する日付か（2026-13-45 や 2026-02-30 を弾く。通るとグラフの座標が NaN になる）
+    const t = Date.parse(`${l.date}T00:00:00Z`);
+    if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== l.date) throw new Error(`${where}: date が実在しない日付: ${l.date}`);
+    // 新しい順であること（末尾に追記すると「最新」タグ・見出しの日付・グラフの起点が壊れる）
+    if (i > 0 && l.date > logs[i - 1].date) throw new Error(`${where}: 新しい順に並べること（${l.date} が前の ${logs[i - 1].date} より新しい）。新しい更新は配列の先頭に追加する`);
     if (l.lines != null && typeof l.lines !== "string") throw new Error(`${where}: lines は文字列（例 "59,112"）`);
     if (l.image != null && typeof l.image !== "string") throw new Error(`${where}: image は文字列`);
     const d = l.details;

@@ -128,7 +128,8 @@
   `{ "date": "YYYY-MM-DD", "lines": "59,112", "details": { "fix": ["…"], "add": ["…"], "change": ["…"] } }`（JSON なので末尾カンマ不可・文字列は `"` で囲む）。
 - 分類キー `fix` / `add` / `change` に、利用者目線の日本語で1行ずつ書く（内部実装の話は書かない）。
 - `lines` は `bash scripts/ops/count-lines.sh` の実測 `SUM code` を**その日の絶対値**として記録する（**集計対象は git 追跡ファイルのみ**なので、新規ファイルを追加した日は `git add` 後＝HEAD の状態で測る。未追跡のままだと過小値になる）（前日に増分を足す等の累積計算は禁止）。集計対象・除外・過去値の扱いは `docs/DEVELOPMENT-WORKFLOW.md` の「コード行数集計方法（updateLogs の "lines"）」節。
-- **更新したら `npm run build` を実行し、生成物（`webui/logs.html` と、フッターの「Last updated」を含む静的ページ）も一緒にコミットする**。形式の誤りはビルドが止めて教える。忘れると CI の `render-pages.mjs --check` が落ちる。
+- **更新したら `npm run build` を実行し、生成物（`webui/logs.html` と、フッターの「Last updated」を含む静的ページ）も一緒にコミットする**。形式の誤り（実在しない日付・新しい順になっていない等）はビルドが止めて教える。忘れると CI の `render-pages.mjs --check` が落ち、**main に入ると直すまで自動デプロイが全て止まる**。
+- 同じ日に複数の PR が更新履歴を触って `webui/*.html`（生成物）が競合したら、生成物はどちらか一方を採り、`updatelogs.json` を正しくマージしてから `npm run build` で作り直す（生成物を手で直さない）。
 - 対象外（更新不要）: 内部リファクタのみ・ドキュメントのみ・テストのみ・データ更新のみ。
 
 **変更時のセルフチェック（commit/push 前）**:

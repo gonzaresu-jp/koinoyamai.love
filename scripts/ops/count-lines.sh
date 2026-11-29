@@ -33,14 +33,22 @@ if [ $# -gt 1 ]; then
 fi
 
 REV="${1:-}"
-EXCL='(^webui/dist/|\.min\.(js|css)$|package-lock\.json$|\.svg$|^webui/compare\.html$|^mai_notification/|^Windows/)'
+# updatelogs.json は更新履歴の本文（コードではない。旧 updatelogs.php は cloc が全行コメント扱いで 0 行だった）
+EXCL='(^webui/dist/|\.min\.(js|css)$|package-lock\.json$|\.svg$|^webui/compare\.html$|^webui/updatelogs\.json$|^mai_notification/|^Windows/)'
+
+# 静的ページの生成物（webui/pages/<name>.html から作る webui/<name>.html）を除く。
+# 元ファイル（pages/）は数え、生成物の二重計上を避ける。ページを増やしても自動で追従する。
+drop_generated() { # 標準入力: パス一覧 → 標準出力: 生成物を除いた一覧
+    awk '{ lines[NR] = $0; if ($0 ~ /^webui\/pages\/[^\/]+\.html$/) { n = $0; sub(/^webui\/pages\//, "webui/", n); gen[n] = 1 } }
+         END { for (i = 1; i <= NR; i++) if (!(lines[i] in gen)) print lines[i] }'
+}
 
 # cloc は「現在の作業ディレクトリ」基準でファイルを開くため、展開先で実行すること。
 # パイプで渡すとスクリプト起動時の CWD（作業ツリー）を読んでしまう。
 count_tree() {
     local root="$1" list
     list="$(mktemp)"
-    find "$root" -type f | sed "s|^$root/||" | grep -vE "$EXCL" > "$list" || true
+    find "$root" -type f | sed "s|^$root/||" | grep -vE "$EXCL" | drop_generated > "$list" || true
     (
         cd "$root"
         cloc --list-file="$list" --quiet 2>/dev/null
@@ -49,7 +57,7 @@ count_tree() {
 }
 
 if [ -z "$REV" ]; then
-    git ls-files | grep -vE "$EXCL" | cloc --list-file=/dev/stdin --quiet 2>/dev/null \
+    git ls-files | grep -vE "$EXCL" | drop_generated | cloc --list-file=/dev/stdin --quiet 2>/dev/null \
         | awk -F' ' '/^SUM:/ {print $NF}'
     exit 0
 fi
