@@ -11,9 +11,13 @@
  * - 出力は webui/index.html・webui/archive.html（git 管理外）。nginx は無ければビルド時の控え
  *   webui/{index,archive}.fallback.html（データ無し。JS が読み込み後に描画する）を返す
  * - 書き出しは一時ファイル → rename（読み取りと重なっても壊れた HTML を返さない）
- * - RUNTIME_PAGES_DIR で出力先を変えられる（回帰テストは一時ディレクトリに書き、作業ツリーを汚さない）
+ * - **start() を呼んだプロセスだけが書き出す**（server.js が呼ぶ）。require しただけでは何もしない
+ *   （回帰テストの基盤プロセスが services を require しても作業ツリーを書き換えないため）
+ * - RUNTIME_PAGES_DIR で出力先を変えられる（回帰テストは一時ディレクトリに書く）
+ * - 組み立てに失敗したら古い <name>.html を消して控えに落とす（古いマークアップ・古い ?v= を出し続けない）
  */
 
+const fs = require("fs");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const ctx = require("./context");
@@ -21,42 +25,58 @@ const { writeBufferAtomic } = require("./atomic-write");
 
 const OUT_DIR = process.env.RUNTIME_PAGES_DIR || path.join(__dirname, "..", "webui");
 const RENDERER = path.join(__dirname, "..", "scripts", "build", "render-pages.mjs");
-const PAGES = { index: "index.html", archive: "archive.html" };
+// ページごとに必要な JSON だけを読む（index を作るたびに 500KB 近い archive-snapshot を読まない）
+const PAGES = {
+  index: { file: "index.html", paths: () => ({ history: ctx.HISTORY_JSON_PATH }) },
+  archive: { file: "archive.html", paths: () => ({ archive: ctx.ARCHIVE_SNAPSHOT_JSON_PATH }) },
+};
 const DEBOUNCE_MS = 1000;
 
+let started = false;
 let rendererPromise = null;
 const timers = {};
 
 function renderer() {
-  if (!rendererPromise) rendererPromise = import(pathToFileURL(RENDERER).href);
+  if (!rendererPromise) {
+    rendererPromise = import(pathToFileURL(RENDERER).href).catch((e) => {
+      rendererPromise = null; // 失敗したら次の回に読み直す
+      throw e;
+    });
+  }
   return rendererPromise;
 }
 
 async function regenerate(name) {
-  const file = PAGES[name];
-  if (!file) throw new Error(`unknown runtime page: ${name}`);
-  const mod = await renderer();
-  const html = mod.renderRuntimePage(file, {
-    history: ctx.HISTORY_JSON_PATH,
-    archive: ctx.ARCHIVE_SNAPSHOT_JSON_PATH,
-  });
-  await writeBufferAtomic(path.join(OUT_DIR, file), Buffer.from(html, "utf8"));
+  const page = PAGES[name];
+  if (!page) throw new Error(`unknown runtime page: ${name}`);
+  const out = path.join(OUT_DIR, page.file);
+  try {
+    const mod = await renderer();
+    const html = mod.renderRuntimePage(page.file, page.paths());
+    await writeBufferAtomic(out, Buffer.from(html, "utf8"));
+  } catch (e) {
+    // 古い HTML を残すと、更新されないページを配信し続ける。消して控え（CI が最新を保証）に落とす
+    try { fs.unlinkSync(out); } catch (_) {}
+    throw e;
+  }
 }
 
-/** 連続した更新は 1 秒まとめてから書き出す */
+/** 連続した更新は 1 秒まとめてから書き出す。start() 前は何もしない */
 function schedule(name) {
+  if (!started) return;
   if (timers[name]) clearTimeout(timers[name]);
   timers[name] = setTimeout(() => {
     timers[name] = null;
-    regenerate(name).catch((e) => console.error(`[runtime-pages] ${name} error:`, e && e.message ? e.message : e));
+    regenerate(name).catch((e) => console.error(`[runtime-pages] ${name} の書き出しに失敗（控えに切り替え）:`, e && e.message ? e.message : e));
   }, DEBOUNCE_MS);
   if (typeof timers[name].unref === "function") timers[name].unref();
 }
 
-// 起動時に一度書き出す（JSON が既にあれば最新の内容で、無ければデータ無しで。デプロイ直後の空白を作らない）
-const startupTimer = setTimeout(() => {
+/** 書き出しを有効にし、起動時に一度書き出す（JSON があれば最新の内容で、無ければデータ無しで） */
+function start() {
+  if (started) return;
+  started = true;
   for (const name of Object.keys(PAGES)) schedule(name);
-}, 2000);
-if (typeof startupTimer.unref === "function") startupTimer.unref();
+}
 
-module.exports = { schedule, regenerate, OUT_DIR, PAGES };
+module.exports = { start, schedule, regenerate, OUT_DIR, PAGES };
