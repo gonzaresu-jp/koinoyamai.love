@@ -6,7 +6,7 @@
 [![CI](https://github.com/gonzaresu-jp/koinoyamai.love/actions/workflows/ci.yml/badge.svg)](https://github.com/gonzaresu-jp/koinoyamai.love/actions/workflows/ci.yml)
 [![サイト稼働中](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fkoinoyamai.love%2Fapi%2Fhealth&query=%24.status&label=%E3%82%B5%E3%82%A4%E3%83%88&color=green)](https://koinoyamai.love/)
 [![PWA](https://img.shields.io/badge/PWA-%E5%B0%8E%E5%85%A5%E5%8F%AF-6A1FB2?logo=googlechrome&logoColor=white)](https://koinoyamai.love/)
-[![Windows版](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgonzaresu-jp%2Fkoinoyamai.love%2Fmain%2Fwebui%2Fdl%2Fdesktop.json&query=%24.version&label=Windows%E7%89%88&color=0078D6)](https://koinoyamai.love/download.php)
+[![Windows版](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgonzaresu-jp%2Fkoinoyamai.love%2Fmain%2Fwebui%2Fdl%2Fdesktop.json&query=%24.version&label=Windows%E7%89%88&color=0078D6)](https://koinoyamai.love/download/)
 [![Android版](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgonzaresu-jp%2Fkoinoyamai.love%2Fmain%2Fwebui%2Fdl%2Fandroid.json&query=%24.versionName&label=Android%E7%89%88&color=3DDC84)](https://koinoyamai.love/mai-notification.apk)
 
 ---

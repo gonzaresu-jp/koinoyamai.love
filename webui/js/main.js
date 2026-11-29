@@ -44,7 +44,7 @@ function showLegacyAndroidAppNotice() {
     '<div>このアプリは古いバージョン（v1.0）です。新しいバージョンは自動で更新できないため、<b>一度アンインストールしてから</b>ダウンロードページの新しいアプリを入れてください。入れ直した後は、通知の設定をもう一度オンにしてください。</div>' +
     '<div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end;">' +
     '<button type="button" data-act="later" style="border:1px solid #ccc;background:#fff;border-radius:999px;padding:6px 14px;font-size:13px;">あとで</button>' +
-    '<a href="/download.php" style="background:#b11e7c;color:#fff;border-radius:999px;padding:6px 16px;font-size:13px;font-weight:700;text-decoration:none;">ダウンロードページへ</a></div>';
+    '<a href="/download/" style="background:#b11e7c;color:#fff;border-radius:999px;padding:6px 16px;font-size:13px;font-weight:700;text-decoration:none;">ダウンロードページへ</a></div>';
   bar.querySelector('[data-act="later"]').addEventListener('click', () => {
     try { localStorage.setItem(KEY, String(Date.now())); } catch { }
     bar.remove();

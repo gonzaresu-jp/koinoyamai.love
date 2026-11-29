@@ -97,23 +97,30 @@ echo "==> share へコピー: $SHARE_APK"
 
 # 3) android.json を自動更新（versionCode / versionName / url）
 if [ -n "$VERSION_NAME" ] && [ -n "$VERSION_CODE" ] && [ -f "$ANDROID_JSON" ]; then
-  python3 - "$ANDROID_JSON" "$VERSION_CODE" "$VERSION_NAME" <<'PYEOF'
-import json, sys
-path, code, name = sys.argv[1], sys.argv[2], sys.argv[3]
+  python3 - "$ANDROID_JSON" "$VERSION_CODE" "$VERSION_NAME" "$APK" <<'PYEOF'
+import json, os, sys
+path, code, name, apk = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 with open(path) as f:
     data = json.load(f)
 data["versionCode"] = int(code)
 data["versionName"] = name
 data["url"] = f"https://koinoyamai.love/mai-notification.apk?v={code}"
+# ダウンロードページ（webui/download.html。静的生成）がサイズ表示に使う。APK は git 管理外なのでここで記録する
+data["sizeBytes"] = os.path.getsize(apk)
 with open(path, "w") as f:
     json.dump(data, f, ensure_ascii=False, indent=2)
     f.write("\n")
 print(f"==> android.json 更新: versionCode={code} versionName={name}")
 PYEOF
+  # ダウンロードページ（静的生成）をすぐ作り直す。配信中のツリーなので、作り直すまで旧版の番号・リンクが出続ける。
+  # render-pages.mjs は配布ファイルの実サイズと sizeBytes の食い違いも検査する
+  NODE_BIN="${NODE_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/node}"
+  [ -x "$NODE_BIN" ] || NODE_BIN="node"
+  "$NODE_BIN" "$ROOT/scripts/build/render-pages.mjs"
 fi
 
 echo ""
-echo "完了。コミットが必要な場合は:"
-echo "  git add webui/dl/android.json"
+echo "完了（ダウンロードページは作り直し済み）。コミットが必要な場合は:"
+echo "  git add webui/dl/android.json webui/download.html"
 echo "  git commit -m \"release(android): v${VERSION_NAME} (versionCode ${VERSION_CODE})\""
 echo "  git push"

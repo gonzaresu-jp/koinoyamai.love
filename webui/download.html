@@ -1,0 +1,804 @@
+<!doctype html>
+<!-- このファイルは scripts/build/render-pages.mjs が webui/pages/download.html から生成する。直接編集しないこと -->
+<html lang="ja">
+
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+
+<!-- JSON-LD: 構造化データ（SEO強化） -->
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"まいちゃん通知","alternateName":["Koinoya Mai Notification","恋乃夜まい通知","恋乃夜まい 通知ダッシュボード"],"url":"https://koinoyamai.love/","inLanguage":"ja","description":"Koinoya Mai（恋乃夜まい）の配信・活動をリアルタイムで通知する非公式ファンサービス。YouTube・TwitCasting・Twitch・Twitter・Pixiv Fanboxなど複数プラットフォームに対応。配信アーカイブの全文検索・まいAIチャット・非公式wikiなど、推し活を深める機能も揃えています。","publisher":{"@type":"Organization","name":"まいちゃん通知 開発チーム"},"potentialAction":{"@type":"SearchAction","target":"https://koinoyamai.love/archive/?q={search_term_string}","query-input":"required name=search_term_string"},"mainEntity":{"@type":"Person","name":"恋乃夜まい","alternateName":"Koinoya Mai","sameAs":["https://www.youtube.com/@koinoyamaich","https://x.com/koinoya_mai","https://twitcasting.tv/c:koinoya_mai","https://www.twitch.tv/koinoya_mai"]}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"まいちゃん通知","item":"https://koinoyamai.love/"},{"@type":"ListItem","position":2,"name":"アプリをダウンロード（Android・Windows）","item":"https://koinoyamai.love/download/"}]}</script>
+
+<!-- =====================================================
+     SEO: タイトル・概要
+     ===================================================== -->
+<title>アプリをダウンロード（Android・Windows） | まいちゃん通知</title>
+<meta name="description" content="恋乃夜まい通知アプリ（Android版・Windows版）のダウンロードページ。FCMプッシュ通知・配信アラーム・デスクトップ常駐機能、動作環境・推奨要件、インストール手順をまとめています。" />
+<meta name="keywords"
+  content="恋乃夜まい,koinoyamai,まいちゃん,まいちゃん通知,配信通知,ライブ通知,YouTube通知,TwitCasting,Twitch,Vtuber,バーチャルYouTuber,ファンサイト,配信アーカイブ,文字起こし検索,まいAI,wiki" />
+
+<!-- canonical：重複URLペナルティ防止 -->
+<link rel="canonical" href="https://koinoyamai.love/download/" />
+
+<meta name="robots" content="index, follow" />
+
+<!-- =====================================================
+     OGP（Open Graph）
+     ===================================================== -->
+<meta property="og:url" content="https://koinoyamai.love/download/" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="アプリをダウンロード（Android・Windows） | まいちゃん通知" />
+<meta property="og:description" content="恋乃夜まい通知アプリ（Android版・Windows版）のダウンロードページ。FCMプッシュ通知・配信アラーム・デスクトップ常駐機能、動作環境・推奨要件、インストール手順をまとめています。" />
+<meta property="og:site_name" content="まいちゃん通知" />
+<meta property="og:image" content="https://koinoyamai.love/social.jpg" />
+<meta property="og:image:alt" content="まいちゃん通知 ロゴ" />
+<meta property="og:locale" content="ja_JP" />
+
+<!-- =====================================================
+     Twitter Card
+     ===================================================== -->
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@Yuzuki_Mai_17" />
+<meta name="twitter:title" content="アプリをダウンロード（Android・Windows） | まいちゃん通知" />
+<meta name="twitter:description" content="恋乃夜まい通知アプリ（Android版・Windows版）のダウンロードページ。FCMプッシュ通知・配信アラーム・デスクトップ常駐機能、動作環境・推奨要件、インストール手順をまとめています。" />
+<meta name="twitter:image" content="https://koinoyamai.love/social.jpg" />
+<meta name="twitter:image:alt" content="まいちゃん通知 ロゴ" />
+
+<!-- =====================================================
+     iOS / PWA 対応
+     ===================================================== -->
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="まいちゃん通知" />
+<meta name="mobile-web-app-capable" content="yes" />
+
+<!-- =====================================================
+     アイコン / manifest
+     ===================================================== -->
+<link rel="icon" href="/icon.webp" />
+<link rel="apple-touch-icon" href="/icon-192.webp" />
+<link rel="apple-touch-icon" sizes="192x192" href="/icon-192.webp" />
+<link rel="apple-touch-icon" sizes="512x512" href="/icon-512.webp" />
+
+<!-- =====================================================
+     CSS / 基本アセット
+     ===================================================== -->
+<link rel="preconnect" href="https://img.icons8.com" />
+<link rel="stylesheet" href="/style.min.css?v=df4e4e6abf" />
+<link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
+  data-async-style="1" crossorigin="anonymous" />
+<noscript>
+  <link rel="stylesheet" href="/fontawesome-free-7.2.0-web/css/all.min.css" crossorigin="anonymous" />
+</noscript>
+<link rel="preload" href="/fontawesome-free-7.2.0-web/webfonts/fa-solid-900.woff2" as="font" type="font/woff2"
+  crossorigin="anonymous" />
+<link rel="preload" href="/fontawesome-free-7.2.0-web/webfonts/fa-regular-400.woff2" as="font" type="font/woff2"
+  crossorigin="anonymous" />
+<link rel="preload" href="/fontawesome-free-7.2.0-web/webfonts/fa-brands-400.woff2" as="font" type="font/woff2"
+  crossorigin="anonymous" />
+<link rel="stylesheet" href="/css/download.css?v=61d35836e4" />
+
+<!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
+<link rel="preload" href="/sp.min.css?v=2ee8f67511" as="style" data-async-style="1"
+  media="screen and (max-width: 800px)" />
+<noscript>
+  <link rel="stylesheet" href="/sp.min.css?v=2ee8f67511" media="screen and (max-width: 800px)" />
+</noscript>
+
+<link rel="stylesheet" href="/css/header.css?v=ba2de255e1" />
+
+<script src="/js/deferred-styles.js?v=9bf4bbc06c" defer></script>
+
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareApplication","name":"まいちゃん通知 Androidアプリ","operatingSystem":"Android 8.0 以上","applicationCategory":"UtilitiesApplication","softwareVersion":"1.7.4","url":"https://koinoyamai.love/download/","offers":{"@type":"Offer","price":"0","priceCurrency":"JPY"}},{"@type":"SoftwareApplication","name":"まいちゃん通知 Windowsアプリ","operatingSystem":"Windows 10 / Windows 11 (64bit)","applicationCategory":"UtilitiesApplication","softwareVersion":"1.8.11","url":"https://koinoyamai.love/download/","offers":{"@type":"Offer","price":"0","priceCurrency":"JPY"}}]}</script>
+</head>
+
+<body id="app-body">
+<div id="header-slot">
+        <header>
+    <div class="header-inner">
+        <div class="header-left">
+            <img src="/icon.webp" alt="まいちゃんロゴ" class="logo fade" fetchpriority="high" />
+            <a href="/" rel="noopener noreferrer" class="header-brand-link">
+                <h2 class="fade">まいちゃん通知</h2>
+            </a>
+            <a href="/status/" class="header-status-link fade" id="header-status-indicator" title="システムの稼働状況">
+                <span class="status-dot"></span>
+            </a>
+            <!-- 日本時間（端末が日本TZ以外のときだけ header-jst.js が表示する） -->
+            <span class="header-jst" id="header-jst" hidden title="日本時間（JST）">
+                <span class="header-jst-label">JST</span>
+                <span class="header-jst-time" id="header-jst-time">--:--</span>
+            </span>
+        </div>
+
+        <!-- ログインボタン（ヘッダー右側に常時表示） -->
+        <div class="header-auth fade" id="header-auth">
+            <!-- 未ログイン時 -->
+            <button class="auth-login-btn google" id="header-login-btn" style="display:none;" data-auth-action="login"
+                aria-label="Googleでログイン">
+                <svg width="16" height="16" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true">
+                    <path
+                        d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"
+                        fill="#4285F4" />
+                    <path
+                        d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.258c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"
+                        fill="#34A853" />
+                    <path
+                        d="M3.964 10.707A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.707V4.961H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.039l3.007-2.332z"
+                        fill="#FBBC05" />
+                    <path
+                        d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.961L3.964 6.293C4.672 4.166 6.656 3.58 9 3.58z"
+                        fill="#EA4335" />
+                </svg>
+            </button>
+
+            <!-- ログイン済み時 -->
+            <div class="auth-user-chip" id="header-user-chip" style="display:none;">
+                <!-- src 属性は未ログイン時に空文字のままだと「不正」（一部ブラウザはページURLの再取得を誘発する）。
+                     JS（header-auth.js）がログイン後に設定するため、属性自体を持たない -->
+                <img class="auth-avatar" id="header-avatar" alt="ユーザーアバター" width="28" height="28" />
+            </div>
+
+            <!-- 読み込み中 -->
+            <div class="auth-loading" id="header-auth-loading">
+                <span class="auth-loading-dot"></span>
+            </div>
+        </div>
+
+        <div class="hamburger-slot">
+            <div class="hamburger-icon fade" id="hamburger-toggle" role="button" tabindex="0" aria-label="メニューを開く"
+                aria-controls="nav-menu" aria-expanded="false">
+                <span></span>
+                <span></span>
+                <span></span>
+            </div>
+        </div>
+    </div>
+
+    <nav id="nav-menu" aria-label="ハンバーガーメニュー">
+        <ul class="nav-list">
+            <li><button id="btn-send-test">テスト通知を送信</button></li>
+
+            <li class="menu-notification-toggle">
+                <!-- 画像切り替えコンテナ -->
+                <div class="toggle-image-container">
+                    <img src="/off.webp" alt="通知オフ" class="toggle-image off" loading="lazy" decoding="async" />
+                    <img src="/on.webp" alt="通知オン" class="toggle-image on" loading="lazy" decoding="async" />
+                </div>
+
+                <div class="toggle-controls-wrapper">
+                    <span>通知を受信する</span>
+                    <div class="toggle-notify">
+                        <input id="toggle-notify" type="checkbox" aria-label="通知を受信する" />
+                        <span class="slider" aria-hidden="true"></span>
+                    </div>
+                </div>
+            </li>
+
+            <!-- ナビメニュー内のログイン情報（ログイン済み時のみ表示） -->
+            <li class="nav-setting-item nav-auth-info" id="nav-auth-info" style="display:none;">
+                <div class="nav-user-info">
+                    <img class="nav-auth-avatar" id="nav-avatar" alt="ユーザーアバター" width="36" height="36" />
+                    <div class="nav-user-text">
+                        <span class="nav-user-name" id="nav-display-name"></span>
+                        <span class="nav-user-email" id="nav-email"></span>
+                    </div>
+                </div>
+                <!-- 推し日数（ログイン時はサーバー保存値を表示） -->
+                <div class="nav-oshi-info" id="nav-oshi-info" style="display:none;">
+                    <i class="fa-solid fa-heart" style="color:#e75480;font-size:0.8rem;"></i>
+                    <span id="nav-oshi-days-text"></span>
+                </div>
+            </li>
+
+            <!-- ログインCTA（未ログイン時のみ表示） -->
+            <li class="nav-setting-item nav-login-cta" id="nav-login-cta">
+                <div class="nav-login-prompt">
+                    <p class="nav-login-desc">ログインするとどのデバイスからでも<br>通知設定や推し日数を引き継げます</p>
+                    <div class="nav-login-btns">
+                        <button class="nav-auth-btn google" data-auth-action="login">
+                            <svg width="14" height="14" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                                <path d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z" fill="#4285F4" />
+                                <path d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.258c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z" fill="#34A853" />
+                                <path d="M3.964 10.707A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.707V4.961H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.039l3.007-2.332z" fill="#FBBC05" />
+                                <path d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.961L3.964 6.293C4.672 4.166 6.656 3.58 9 3.58z" fill="#EA4335" />
+                            </svg>
+                            Googleでログイン
+                        </button>
+                    </div>
+                </div>
+            </li>
+            <!-- ログアウトボタン（ログイン済み時のみ） -->
+            <li id="nav-logout-item" style="display:none;">
+                <button data-auth-action="logout" class="nav-logout-btn">
+                    <img id="nav-logout-avatar" class="nav-logout-avatar" alt="ユーザーアバター">
+                    <i class="fa-solid fa-right-from-bracket" style="margin-right:6px;"></i>ログアウト
+                </button>
+            </li>
+
+            <li class="nav-setting-item">
+                <div id="subscriber-name-settings" class="platform-subscriber-name-section">
+
+                    <div class="platform-name-row">
+                        <div class="platform-name-label">ユーザー名</div>
+                    </div>
+
+                    <div class="platform-name-controls">
+                        <div class="subscriber-input-wrapper">
+                            <input id="subscriber-name-input" type="text" class="platform-name-input"
+                                placeholder="ユーザー名を入力">
+
+                            <img id="subscriber-linked-icon" class="subscriber-linked"
+                                src="https://img.icons8.com/?size=100&id=sz8cPVwzLrMP&format=png&color=000000"
+                                alt="連携済みアイコン" style="display:none;">
+                        </div>
+
+                        <button id="subscriber-name-submit" class="platform-setting-button">保存</button>
+                    </div>
+
+                    <label for="start" class="platform-name-row">推し始め</label>
+                    <input type="date" id="start" name="trip-start" min="2020-01-01" max="2099-12-31"
+                        title="推し始めの日付を選択してください" />
+
+                    <div id="subscriber-name-status" class="platform-name-status"></div>
+                </div>
+            </li>
+
+
+
+
+            <li class="nav-setting-item">
+                <div id="platform-settings">
+                    <ul class="platform-settings-list">
+                        <li>
+                            <button id="toggle-twitcasting" class="platform-setting-button is-on">
+                                TwitCasting: ON
+                            </button>
+                        </li>
+                        <li>
+                            <button id="toggle-youtube" class="platform-setting-button is-on">
+                                YouTube: ON
+                            </button>
+                        </li>
+                        <li>
+                            <button id="toggle-youtube-community" class="platform-setting-button is-on">
+                                YouTube Community: ON
+                            </button>
+                        </li>
+                        <li>
+                            <button id="toggle-twitch" class="platform-setting-button is-on">
+                                Twitch: ON
+                            </button>
+                        </li>
+                        <li>
+                            <button id="toggle-bilibili" class="platform-setting-button is-on">
+                                Bilibili: ON
+                            </button>
+                        </li>
+                        <li>
+                            <button id="toggle-fanbox" class="platform-setting-button is-on">
+                                Pixiv Fanbox: ON
+                            </button>
+                        </li>
+                        <li>
+                            <button id="toggle-twitter-main" class="platform-setting-button is-on">
+                                Twitter(@koinoya_mai): ON
+                            </button>
+                        </li>
+                        <li>
+                            <button id="toggle-twitter-sub" class="platform-setting-button is-on">
+                                Twitter(@koinoyamai17): ON
+                            </button>
+                        </li>
+                        <!--<li>
+                                <button id="toggle-gipt" class="platform-setting-button is-on">
+                                    Gipt: ON
+                                </button>
+                            </li>-->
+                        <li>
+                            <button id="toggle-milestone" class="platform-setting-button is-on">
+                                記念日通知: ON
+                            </button>
+                        </li>
+                        <li>
+                            <button id="toggle-schedule" class="platform-setting-button is-on">
+                                スケジュール: ON
+                            </button>
+                        </li>
+                    </ul>
+                    <!-- 配信開始アラーム（Android アプリのみ。ブラウザでは非表示） -->
+                    <div id="stream-alarm-settings" hidden>
+                        <ul class="platform-settings-list">
+                            <li>
+                                <button id="toggle-stream-alarm" class="platform-setting-button">
+                                    配信アラーム: OFF
+                                </button>
+                            </li>
+                            <li>
+                                <span class="platform-setting-label">鳴らすタイミング:</span>
+                                <select id="stream-alarm-offset" class="platform-setting-select"
+                                    aria-label="配信アラームを鳴らすタイミング">
+                                    <option value="0">開始時刻ちょうど</option>
+                                    <option value="5">5分前</option>
+                                    <option value="10">10分前</option>
+                                    <option value="15" selected>15分前</option>
+                                    <option value="30">30分前</option>
+                                </select>
+                            </li>
+                            <li>
+                                <span id="stream-alarm-status" class="platform-setting-note"></span>
+                            </li>
+                            <li>
+                                <button id="btn-stream-alarm-permission" class="platform-setting-button" hidden>
+                                    アラーム権限を開く
+                                </button>
+                            </li>
+                            <li>
+                                <button id="btn-stream-alarm-system" class="platform-setting-button" hidden>
+                                    標準アラームに設定
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </li>
+
+            <li class="nav-section-label"><i class="fa-solid fa-play" aria-hidden="true"></i>コンテンツ</li>
+            <li><a href="/archive/" rel="noopener noreferrer"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
+            <li><a href="/twitter-media/" rel="noopener noreferrer"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
+
+            <li class="nav-section-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>情報</li>
+            <li><a href="/guide/" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i>使い方・対応一覧</a></li>
+            <li><a href="/logs/" rel="noopener noreferrer"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>Update logs</a></li>
+            <li><a href="/future/" rel="noopener noreferrer"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
+
+            <li class="nav-section-label"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</li>
+            <li><a href="/status/" rel="noopener noreferrer"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
+            <li><a href="https://form.jotform.com/253191048959063" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
+            <li><a href="/download/" rel="noopener noreferrer"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード<br>（Android / Windows）</a></li>
+            <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ(使用方法)</a></li>
+
+
+        </ul>
+    </nav>
+
+    <div id="menu-overlay" style="position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 999; display: none;">
+    </div>
+</header>
+
+
+
+<script src="/js/header-auth.js?v=6a63f410cc"></script>
+<script src="/js/header-jst.js?v=a032088c3f" defer></script>
+    </div>
+
+    <main class="download-page">
+        <div class="dl-shell">
+            <!-- ヘッダー帯 -->
+            <section class="dl-hero">
+                <div class="dl-hero-main">
+                    <img src="/icon.webp" alt="まいちゃん通知 ロゴ" class="dl-hero-logo" width="64" height="64" fetchpriority="high" />
+                    <div class="dl-hero-text">
+                        <h1 class="dl-title">まいちゃん通知 アプリ</h1>
+                        <p class="dl-lead">端末にインストールして、配信・活動の通知をもっと確実に。無料・登録不要で使えます。</p>
+                    </div>
+                </div>
+                <div class="dl-hero-pills" aria-label="対応プラットフォーム概要">
+                    <a class="dl-os-pill is-android" href="#app-android">
+                        <i class="fa-brands fa-android" aria-hidden="true"></i>
+                        <span>Android v1.7.4</span>
+                    </a>
+                    <a class="dl-os-pill is-windows" href="#app-windows">
+                        <i class="fa-brands fa-windows" aria-hidden="true"></i>
+                        <span>Windows v1.8.11</span>
+                    </a>
+                    <a class="dl-os-pill is-req" href="#requirements">
+                        <i class="fa-solid fa-microchip" aria-hidden="true"></i>
+                        <span>推奨要件を見る</span>
+                    </a>
+                </div>
+            </section>
+
+            <!-- アプリダウンロード 2カラム -->
+            <section class="dl-band dl-cards-band" aria-label="アプリ一覧">
+                <div class="dl-grid">
+                    <!-- Android -->
+                    <article id="app-android" class="dl-card dl-card-android">
+                        <div class="dl-card-head">
+                            <div class="dl-logo dl-logo-android" aria-hidden="true">
+                                <i class="fa-brands fa-android"></i>
+                            </div>
+                            <div class="dl-card-title">
+                                <h2>Androidアプリ</h2>
+                                <div class="dl-badges">
+                                    <span class="dl-badge dl-badge-apk">
+                                        v1.7.4
+                                    </span>
+                                    <span class="dl-badge dl-badge-sub">APK 直配布</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <p class="dl-card-desc">スマホ・タブレット向け専用アプリ。FCM プッシュ通知と配信アラームで、画面を閉じていてもロック中でも配信開始を見逃しません。</p>
+
+                        <ul class="dl-features">
+                            <li><i class="fa-solid fa-bell" aria-hidden="true"></i><span>FCM プッシュ通知（ロック中・バックグラウンドも即時）</span></li>
+                            <li><i class="fa-solid fa-clock" aria-hidden="true"></i><span>止めるまで鳴る配信アラーム（最大15分で自動停止）</span></li>
+                            <li><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i><span>ホーム画面ウィジェット（カウント・まいちゃんの予定）</span></li>
+                            <li><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>プラットフォーム別の通知ON/OFF・アプリ内更新対応</span></li>
+                        </ul>
+
+                        
+                            <div class="dl-notes">
+                                <span class="dl-notes-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> 最新版の更新内容</span>
+                                <p>配信アラームが「止めるまで鳴る」ようになりました（1.7.4）。これまでは通知の音が1回鳴るだけで止まっていたため、配信開始に起きられないことがありました。今はアラーム音とバイブが繰り返し鳴り、通知の「停止」ボタンかアプリを開くと止まります（最大15分で自動停止）。配信の15分前（など）に鳴る設定は従来どおりです。</p>
+                            </div>
+                        
+
+                        <div class="dl-card-foot">
+                            <div class="dl-meta-chips">
+                                
+                                    <span class="dl-meta-chip"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> 6 MB</span>
+                                
+                                <span class="dl-meta-chip"><i class="fa-solid fa-mobile-screen" aria-hidden="true"></i> Android 8.0 以上</span>
+                                <span class="dl-meta-chip"><i class="fa-solid fa-check" aria-hidden="true"></i> 無料</span>
+                            </div>
+                            <a class="dl-btn dl-btn-android" href="/mai-notification.apk?v=12" target="_blank" rel="noopener noreferrer">
+                                <i class="fa-solid fa-download" aria-hidden="true"></i> APKをダウンロード
+                            </a>
+                        </div>
+                    </article>
+
+                    <!-- Windows -->
+                    <article id="app-windows" class="dl-card dl-card-windows">
+                        <div class="dl-card-head">
+                            <div class="dl-logo dl-logo-windows" aria-hidden="true">
+                                <i class="fa-brands fa-windows"></i>
+                            </div>
+                            <div class="dl-card-title">
+                                <h2>Windowsアプリ</h2>
+                                <div class="dl-badges">
+                                    <span class="dl-badge dl-badge-win">
+                                        v1.8.11
+                                    </span>
+                                    <span class="dl-badge dl-badge-sub">64bit / WinUI 3</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <p class="dl-card-desc">PC で常駐して使えるデスクトップアプリ。ブラウザ風のタブ操作や自動更新チェックに対応し、ログイン状態と通知監視をタブ間で共有します。</p>
+
+                        <ul class="dl-features">
+                            <li><i class="fa-solid fa-table-columns" aria-hidden="true"></i><span>ブラウザ風タブ操作（Ctrl+T / Ctrl+W / Ctrl+Tab）</span></li>
+                            <li><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>起動時＋6時間毎の自動アップデートチェック</span></li>
+                            <li><i class="fa-solid fa-bell" aria-hidden="true"></i><span>タスクトレイ常駐＆Windows 起動時の自動起動対応</span></li>
+                            <li><i class="fa-solid fa-box-open" aria-hidden="true"></i><span>.NET 8 同梱で追加ランタイム不要・管理者権限不要</span></li>
+                        </ul>
+
+                        
+                            <div class="dl-notes">
+                                <span class="dl-notes-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> 最新版の更新内容</span>
+                                <p>スクロールがたまに効かなくなる問題を修正しました。タブのドラッグ捕捉が残ってスクロールを止めるケースを即時解除し、ポーリング停止後も自動再開するようにしました。また、テスト以外の通知（配信など）が届かない問題を修正しました。通知履歴の順序や、タブをたくさん開いた時の受信制限を見直し、切断時も再取得するようにしました。アプリ内から更新できます。</p>
+                            </div>
+                        
+
+                        <div class="dl-card-foot">
+                            <div class="dl-meta-chips">
+                                
+                                    <span class="dl-meta-chip"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> 58 MB</span>
+                                
+                                <span class="dl-meta-chip"><i class="fa-solid fa-desktop" aria-hidden="true"></i> Windows 10/11 (64bit)</span>
+                                <span class="dl-meta-chip"><i class="fa-solid fa-check" aria-hidden="true"></i> 無料</span>
+                            </div>
+                            
+                                <a class="dl-btn dl-btn-windows" href="/dl/MaiPush-1.8.11-Setup.exe?v=1794066119" target="_blank" rel="noopener noreferrer">
+                                    <i class="fa-solid fa-download" aria-hidden="true"></i> セットアップをダウンロード
+                                </a>
+                            
+                        </div>
+                    </article>
+                </div>
+            </section>
+
+            <!-- 動作環境・推奨要件 -->
+            <section id="requirements" class="dl-band dl-req-band" aria-labelledby="dl-req-heading">
+                <div class="dl-section-head">
+                    <h2 id="dl-req-heading" class="dl-section-title">
+                        <i class="fa-solid fa-microchip" aria-hidden="true"></i> 動作環境・推奨要件
+                    </h2>
+                    <p class="dl-section-sub">快適に通知・画面表示を利用するための最小要件と推奨スペックの目安です。</p>
+                </div>
+
+                <div class="dl-req-grid">
+                    <!-- Android 要件 -->
+                    <div class="dl-req-card is-android">
+                        <div class="dl-req-card-head">
+                            <span class="dl-req-icon is-android" aria-hidden="true"><i class="fa-brands fa-android"></i></span>
+                            <h3>Android アプリ</h3>
+                        </div>
+                        <div class="dl-req-list">
+                            <div class="dl-req-row">
+                                <div class="dl-req-label">対応 OS</div>
+                                <div class="dl-req-val">
+                                    <div class="dl-req-line"><span class="dl-tier is-min">最小</span><span>Android 8.0（API 26）以上</span></div>
+                                    <div class="dl-req-line"><span class="dl-tier is-rec">推奨</span><span>Android 10.0 以上</span></div>
+                                </div>
+                            </div>
+                            <div class="dl-req-row">
+                                <div class="dl-req-label">メモリ（RAM）</div>
+                                <div class="dl-req-val">
+                                    <div class="dl-req-line"><span class="dl-tier is-min">最小</span><span>2 GB 以上</span></div>
+                                    <div class="dl-req-line"><span class="dl-tier is-rec">推奨</span><span>4 GB 以上</span></div>
+                                </div>
+                            </div>
+                            <div class="dl-req-row">
+                                <div class="dl-req-label">空きストレージ</div>
+                                <div class="dl-req-val">
+                                    <div class="dl-req-line"><span class="dl-tier is-min">最小</span><span>50 MB 以上</span></div>
+                                    <div class="dl-req-line"><span class="dl-tier is-rec">推奨</span><span>100 MB 以上（キャッシュ・更新一時領域含む）</span></div>
+                                </div>
+                            </div>
+                            <div class="dl-req-row">
+                                <div class="dl-req-label">必須コンポーネント</div>
+                                <div class="dl-req-val">
+                                    <div class="dl-req-line"><span>Google Play 開発者サービス（FCM プッシュ通知に必須）</span></div>
+                                    <div class="dl-req-line"><span>Android System WebView（最新版推奨）</span></div>
+                                </div>
+                            </div>
+                            <div class="dl-req-row">
+                                <div class="dl-req-label">通信・おすすめ設定</div>
+                                <div class="dl-req-val">
+                                    <div class="dl-req-line"><span>常時インターネット接続・通知権限の許可</span></div>
+                                    <div class="dl-req-line"><span>バッテリー最適化（省電力制限）の除外を推奨</span></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Windows 要件 -->
+                    <div class="dl-req-card is-windows">
+                        <div class="dl-req-card-head">
+                            <span class="dl-req-icon is-windows" aria-hidden="true"><i class="fa-brands fa-windows"></i></span>
+                            <h3>Windows アプリ</h3>
+                        </div>
+                        <div class="dl-req-list">
+                            <div class="dl-req-row">
+                                <div class="dl-req-label">対応 OS</div>
+                                <div class="dl-req-val">
+                                    <div class="dl-req-line"><span class="dl-tier is-min">最小</span><span>Windows 10 バージョン 1809（64bit）以降</span></div>
+                                    <div class="dl-req-line"><span class="dl-tier is-rec">推奨</span><span>Windows 10（2004 以降）または Windows 11（64bit）</span></div>
+                                </div>
+                            </div>
+                            <div class="dl-req-row">
+                                <div class="dl-req-label">CPU</div>
+                                <div class="dl-req-val">
+                                    <div class="dl-req-line"><span class="dl-tier is-min">最小</span><span>64bit（x64）対応プロセッサ</span></div>
+                                    <div class="dl-req-line"><span class="dl-tier is-rec">推奨</span><span>デュアルコア（2コア）以上 ※ Windows 11 ARM64 の x64 互換動作にも対応</span></div>
+                                </div>
+                            </div>
+                            <div class="dl-req-row">
+                                <div class="dl-req-label">メモリ（RAM）</div>
+                                <div class="dl-req-val">
+                                    <div class="dl-req-line"><span class="dl-tier is-min">最小</span><span>4 GB 以上</span></div>
+                                    <div class="dl-req-line"><span class="dl-tier is-rec">推奨</span><span>8 GB 以上（WebView2 の複数タブ利用時）</span></div>
+                                </div>
+                            </div>
+                            <div class="dl-req-row">
+                                <div class="dl-req-label">空きストレージ</div>
+                                <div class="dl-req-val">
+                                    <div class="dl-req-line"><span class="dl-tier is-min">最小</span><span>250 MB 以上</span></div>
+                                    <div class="dl-req-line"><span class="dl-tier is-rec">推奨</span><span>500 MB 以上（展開本体＋WebView2 キャッシュ含む）</span></div>
+                                </div>
+                            </div>
+                            <div class="dl-req-row">
+                                <div class="dl-req-label">ランタイム・権限</div>
+                                <div class="dl-req-val">
+                                    <div class="dl-req-line"><span>Microsoft Edge WebView2 ランタイム（Windows 11 は標準搭載）</span></div>
+                                    <div class="dl-req-line"><span>.NET 8・Windows App SDK は同梱済みのため追加導入不要 ／ 管理者権限不要</span></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- iOS / macOS 向け PWA 案内 -->
+                <div class="dl-pwa-callout">
+                    <div class="dl-pwa-icon" aria-hidden="true">
+                        <i class="fa-brands fa-apple"></i>
+                    </div>
+                    <div class="dl-pwa-body">
+                        <strong>iPhone / iPad・macOS をご利用の方へ</strong>
+                        <p>Safari の共有メニューから「ホーム画面に追加」を行うと、Web アプリ（PWA）としてプッシュ通知を受け取れます（iOS / iPadOS 16.4 以降推奨）。詳しくは<a href="/guide/">使い方・対応一覧</a>をご覧ください。</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- インストールのヒント -->
+            <section class="dl-band dl-help-band" aria-labelledby="dl-help-heading">
+                <div class="dl-section-head">
+                    <h2 id="dl-help-heading" class="dl-section-title">
+                        <i class="fa-solid fa-circle-question" aria-hidden="true"></i> インストールのヒント
+                    </h2>
+                    <p class="dl-section-sub">初回導入時に迷いやすいポイントをまとめました。</p>
+                </div>
+
+                <div class="dl-help-grid">
+                    <div class="dl-help-card">
+                        <h3><i class="fa-brands fa-android is-android" aria-hidden="true"></i> Android の場合</h3>
+                        <ol class="dl-step-list">
+                            <li>ダウンロードした <code>mai-notification.apk</code> をタップしてインストールします。初回は「不明なアプリのインストール」の許可が必要です。</li>
+                            <li>初回起動時に表示される通知権限（Android 13 以降）を許可してください。</li>
+                            <li>配信アラームや通知の遅れを防ぐため、端末設定の「バッテリー最適化」から本アプリを除外するのがおすすめです。</li>
+                        </ol>
+                    </div>
+                    <div class="dl-help-card">
+                        <h3><i class="fa-brands fa-windows is-windows" aria-hidden="true"></i> Windows の場合</h3>
+                        <ol class="dl-step-list">
+                            <li><code>MaiPush-Setup</code> を実行してインストールします（管理者権限なしで導入でき、スタートメニューから起動できます）。</li>
+                            <li>Windows Defender SmartScreen の警告が出た場合は、「詳細情報」→「実行」でインストールを進められます。</li>
+                            <li>Google ログインを使うと、スマホやブラウザ版と通知設定・推し日数をそのまま引き継げます。</li>
+                        </ol>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 下部アクション帯 -->
+            <div class="dl-actions">
+                <a class="dl-action-btn is-secondary" href="/guide/">
+                    <i class="fa-solid fa-book-open" aria-hidden="true"></i> 使い方・対応一覧を見る
+                </a>
+                <a class="dl-action-btn is-primary" href="/">
+                    <i class="fa-solid fa-house" aria-hidden="true"></i> 通知ダッシュボードに戻る
+                </a>
+            </div>
+        </div>
+    </main>
+
+    <div id="footer-slot">
+        <footer id="siteFooter">
+
+  <p>Mai's Platform</p>
+
+  <div class="footer-links icon-row">
+
+    <!-- YouTube (main) -->
+    <a class="icon-link" href="https://www.youtube.com/@koinoyamaich" target="_blank" rel="noopener noreferrer"
+      aria-label="YouTube (main)" data-tooltip="YouTube (main)">
+      <picture>
+        <source srcset="/logo/yt-main.webp" type="image/webp">
+        <img src="/assets/icons/youtube-sub.svg" alt="YouTube">
+      </picture>
+    </a>
+
+    <!-- YouTube (sub) -->
+    <a class="icon-link" href="https://www.youtube.com/@koinoyamaich" target="_blank" rel="noopener noreferrer"
+      aria-label="YouTube (sub)" data-tooltip="YouTube (sub)">
+      <picture>
+        <source srcset="/logo/yt-sub.webp" type="image/webp">
+        <img src="/assets/icons/youtube-sub.svg" alt="YouTube">
+      </picture>
+    </a>
+
+    <!-- X -->
+    <a class="icon-link" href="https://x.com/koinoya_mai" target="_blank" rel="noopener noreferrer"
+      aria-label="X (Twitter)" data-tooltip="X (Twitter)">
+      <picture>
+        <img src="/logo/twitter.svg" alt="twitter">
+      </picture>
+    </a>
+
+    <!-- Fanbox -->
+    <a class="icon-link" href="https://www.fanbox.cc/@koinoya-mai" target="_blank" rel="noopener noreferrer"
+      aria-label="Pixiv Fanbox" data-tooltip="Pixiv Fanbox">
+      <picture>
+        <source srcset="/logo/fanbox.webp" type="image/webp">
+        <img src="/assets/icons/fanbox.svg" alt="Pixiv Fanbox">
+      </picture>
+    </a>
+
+    <!-- TwitCasting -->
+    <a class="icon-link" href="https://twitcasting.tv/c:koinoya_mai" target="_blank" rel="noopener noreferrer"
+      aria-label="TwitCasting" data-tooltip="TwitCasting">
+      <picture>
+        <source srcset="https://twitcasting.tv/img/top/icon_application02.png" type="image/png">
+        <img src="https://twitcasting.tv/img/top/icon_application02.png" alt="TwitCasting">
+      </picture>
+    </a>
+
+    <!-- Twitch -->
+    <a class="icon-link" href="https://www.twitch.tv/koinoya_mai" target="_blank" rel="noopener noreferrer"
+      aria-label="Twitch" data-tooltip="Twitch">
+      <picture>
+        <source srcset="https://assets.twitch.tv/assets/favicon-32-e29e246c157142c94346.png" type="image/png">
+        <img src="https://assets.twitch.tv/assets/favicon-32-e29e246c157142c94346.png" alt="Twitch">
+      </picture>
+    </a>
+
+    <!-- bilibili -->
+    <a class="icon-link" href="https://space.bilibili.com/1900434152" target="_blank" rel="noopener noreferrer"
+      aria-label="bilibili" data-tooltip="bilibili">
+      <picture>
+        <source srcset="https://www.bilibili.com/favicon.ico" type="image/ico">
+        <img src="https://www.bilibili.com/favicon.ico" alt="bilibili">
+      </picture>
+    </a>
+
+    <!-- マシュマロ -->
+    <a class="icon-link" href="https://marshmallow-qa.com/koinoya_mai?t=HBJBYN" target="_blank"
+      rel="noopener noreferrer" aria-label="マシュマロ" data-tooltip="マシュマロ">
+      <picture>
+        <source srcset="/logo/mashumaro.webp" type="image/webp">
+        <img src="/logo/mashumaro.svg" alt="マシュマロ">
+      </picture>
+    </a>
+
+    <!-- booth -->
+    <a class="icon-link" href="https://koinoyamai.booth.pm/" target="_blank" rel="noopener noreferrer"
+      aria-label="booth" data-tooltip="booth">
+      <picture>
+        <source srcset="https://asset.booth.pm/favicon.ico" type="image/ico">
+        <img src="https://asset.booth.pm/favicon.ico" alt="booth">
+      </picture>
+    </a>
+
+    <!-- Gipt -->
+    <a class="icon-link" href="https://gi-pt.com/main/wishlist/fan-view/3a0fdc24-209e-d962-896b-cdd7d7828943"
+      target="_blank" rel="noopener noreferrer" aria-label="Gipt" data-tooltip="Gipt">
+      <picture>
+        <source srcset="/logo/gipt.ico" type="image/ico">
+        <img src="/logo/gipt.ico" alt="Gipt">
+      </picture>
+    </a>
+
+    <!-- DLsite -->
+    <a class="icon-link" href="https://www.dlsite.com/maniax/circle/profile/=/maker_id/RG01060252.html" target="_blank"
+      rel="noopener noreferrer" aria-label="DLsite" data-tooltip="DLsite">
+      <picture>
+        <source srcset="https://www.dlsite.com/images/web/common/favicon.ico" type="image/ico">
+        <img src="https://www.dlsite.com/images/web/common/favicon.ico" alt="DLsite">
+      </picture>
+    </a>
+
+  </div>
+  <nav class="footer-site-nav" aria-label="サイト内リンク">
+    <div class="footer-nav-group">
+      <p class="footer-nav-heading"><i class="fa-solid fa-play" aria-hidden="true"></i>コンテンツ</p>
+      <ul class="footer-nav-list">
+        <li><a href="/"><i class="fa-solid fa-house" aria-hidden="true"></i>ホーム</a></li>
+        <li><a href="/archive/"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
+        <li><a href="/twitter-media/"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
+      </ul>
+    </div>
+    <div class="footer-nav-group">
+      <p class="footer-nav-heading"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>情報</p>
+      <ul class="footer-nav-list">
+        <li><a href="/guide/"><i class="fa-solid fa-book-open" aria-hidden="true"></i>使い方・対応一覧</a></li>
+        <li><a href="/logs/"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>アップデート履歴</a></li>
+        <li><a href="/future/"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
+        <li><a href="/info/"><i class="fa-solid fa-circle-question" aria-hidden="true"></i>このサービスについて</a></li>
+      </ul>
+    </div>
+    <div class="footer-nav-group">
+      <p class="footer-nav-heading"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</p>
+      <ul class="footer-nav-list">
+        <li><a href="/status/"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
+        <li><a href="/download/"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード</a></li>
+        <li><a href="https://form.jotform.com/253191048959063" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
+        <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ</a></li>
+      </ul>
+    </div>
+  </nav>
+  <p><a href="/logs/">Last updated 2026-11-29</a></p>
+</footer>
+    </div>
+
+    <!-- iOS Helper を main.js より先に読み込む -->
+    <script src="/ios-helper.js" defer></script>
+    <script type="module" src="/dist/main.bundle.min.js?v=c4a1bc029b" defer></script>
+    <script src="/dist/ui-misc.min.js?v=433f4b399d" defer></script>
+
+</body>
+
+</html>
