@@ -74,15 +74,13 @@ server {
     location = /download.php { return 301 /download/$is_args$args; }
     location = /logs.php { return 301 /logs/$is_args$args; }
 
-    location ~ \.php$ {
-        try_files $uri =404;
-        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
-        fastcgi_index index.php;
-        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-        include fastcgi_params;
-        add_header Cache-Control "no-store, no-cache, must-revalidate, max-age=0" always;
-    include /etc/nginx/snippets/mai-security-headers.conf;
-    }
+	location ~ \.php$ {
+	    # 脱 PHP 完了（2026-11-29）: php-fpm は停止・disable 済み（AGENTS.md §5.1）。公開ページは
+	    # すべて静的配信のため PHP を実行する location はもう要らない。部品（header.php 等）の
+	    # 直接アクセスは 404。緊急時に php-fpm を再稼働させる場合はこの 404 を元の fastcgi 設定へ戻す
+	    # （git 履歴を参照。メンテナンスモードの 503 は include の位置でこの 404 より優先される）
+	    return 404;
+	}
 
     # 静的化済みページ（webui/*.html）。本番の `location ~* \.(html)$` と同じヘッダにする。
     # これが無いと location / が返し、server レベルの CSP（script-src 'self' のみ）が掛かって

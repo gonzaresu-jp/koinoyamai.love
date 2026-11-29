@@ -138,6 +138,14 @@ module.exports = {
     ok("staging の .html location がセキュリティヘッダのスニペットと noindex を付ける",
       /include \/etc\/nginx\/snippets\/mai-security-headers\.conf;/.test(stgHtmlLoc) && /X-Robots-Tag "noindex, nofollow"/.test(stgHtmlLoc));
 
+    // 脱 PHP 完了: テンプレートに fastcgi（php-fpm）参照が残っていないこと（php-fpm は 2026-11-29 停止・disable）
+    ok("nginx テンプレート（本番・staging）に fastcgi_pass が無い（.php$ は 404）",
+      !/fastcgi_pass/.test(prodTmpl) && !/fastcgi_pass/.test(stgTmpl));
+    // 検索語付き /archive/?q= は canonical に加えて nginx からも X-Robots-Tag noindex（JS 依存の回避。#158 レビュー指摘4）
+    ok("?q= 付き /archive/ に nginx からも X-Robots-Tag noindex を出す",
+      /map \$arg_q \$mai_archive_robots/.test(prodTmpl) &&
+      /add_header X-Robots-Tag \$mai_archive_robots always;/.test(prodSection));
+
     const wavePhp = fs.readFileSync(path.join(webuiDir, "wave.html") /* 静的化済み: wave.php は生成物を返すだけ */, "utf8");
     const pixiIdx = wavePhp.indexOf("pixi.min.js");
     const unsafeEvalIdx = wavePhp.indexOf("@pixi/unsafe-eval@7.4.0");
