@@ -63,7 +63,9 @@ module.exports = {
 
     // 4. 通知を 1 件投げると、書き出し済みの index.html に反映される（notify → history JSON → schedule → 再生成）
     //    待ち合わせは mtime の変化で行う。内容を読み続けると Windows でアンチウイルス等のスキャンと
-    //    rename が競合して書き出しが失敗することがあるため、読み取るのは mtime が変わった後の 1 回だけ。
+    //    rename が競合して書き出しが失敗することがあるため、読み取るのは mtime が変わったときだけ。
+    //    起動直後には history.js のモジュールタイマー由来の再生成など「この通知以外」の書き出しも来るので、
+    //    タイトルが見つかるまで基準の mtime を更新して待ち続ける（初回の変化で打ち切らない）。
     const idxPath = path.join(runtimePagesDir, "index.html");
     let idxMtimeBefore = null;
     try { idxMtimeBefore = fs.statSync(idxPath).mtimeMs; } catch (_) {}
@@ -74,12 +76,13 @@ module.exports = {
     ok("通知は 200 で受理される（suppressed）", accepted.status === 200, `got ${accepted.status}`);
     let reflected = false;
     if (accepted.status === 200) {
+      let lastM = idxMtimeBefore;
       for (let i = 0; i < 80; i++) {
         let m = null;
         try { m = fs.statSync(idxPath).mtimeMs; } catch (_) {}
-        if (m != null && m !== idxMtimeBefore) {
-          try { if (fs.readFileSync(idxPath, "utf8").includes(notifyTitle)) reflected = true; } catch (_) {}
-          break;
+        if (m != null && m !== lastM) {
+          lastM = m;
+          try { if (fs.readFileSync(idxPath, "utf8").includes(notifyTitle)) { reflected = true; break; } } catch (_) {}
         }
         await sleep(250);
       }
