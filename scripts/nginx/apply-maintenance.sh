@@ -7,7 +7,9 @@
 #   （CERT-EU: 「パッチが間に合わない場合は公開アプリを隔離せよ」）
 #
 # 影響:
-#   - **止まる**: PHP で描画される公開ページ（index.php / archive.php など） → 503 メンテナンス
+#   - **止まる**: PHP の実行（`location ~ \.php$` を既存より先にマッチさせ 503 にする）。
+#     2026-11-29 の脱 PHP 完了後は公開ページがすべて静的配信のため**見た目の変化は無い**。
+#     止まるのは webui 部品（`/header.php` 等）への直接アクセスだけ（通常時も php-fpm 停止で 502）
 #   - **止まらない**: API（`/api/`）・ワーカー・通知（push）・静的ファイル
 #     → 通知は届き続け、デスクトップアプリも通常どおり動く
 #
@@ -101,15 +103,15 @@ fi
 if [ "$MODE" = "on" ]; then
   nginx -s reload
   echo "=== メンテナンス開始 ==="
-  CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:1717/index.php || echo 000)"
-  echo "  /index.php → HTTP ${CODE}（503 が期待値）"
+  CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:1717/header.php || echo 000)"
+  echo "  /header.php → HTTP ${CODE}（503 が期待値。index.php は 301 リダイレクトが先に効くため探針に使わない）"
   if [ "$CODE" != "503" ]; then
     echo "[ERR] 503 になっていません（include の位置と既存 location の順序を確認してください）" >&2
     exit 1
   fi
   # メンテナンスページの中身が返るかも確認する（503 でも body が空だと意味がない）
   # ページ内容の確認（先頭数文字で判定すると title に届かない＝偽の失敗になる）
-  BODY="$(curl -s --max-time 10 http://127.0.0.1:1717/index.php || true)"
+  BODY="$(curl -s --max-time 10 http://127.0.0.1:1717/header.php || true)"
   case "$BODY" in
     *"サーバーオフライン"*|*"メンテナンス中"*) echo "  [OK] メンテナンスページ（/error/）が表示されます" ;;
     *) echo "[ERR] 503 ですがメンテナンスページが返っていません（/error/ を確認）" >&2; exit 1 ;;
@@ -123,6 +125,6 @@ else
   fi
   nginx -s reload
   echo "=== メンテナンス解除 ==="
-  CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:1717/index.php || echo 000)"
-  echo "  /index.php → HTTP ${CODE}（200 が期待値。php-fpm が停止中なら 502）"
+  CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:1717/header.php || echo 000)"
+  echo "  /header.php → HTTP ${CODE}（php-fpm 停止中は 502。nginx で .php$ を 404 化した後は 404 が期待値）"
 fi

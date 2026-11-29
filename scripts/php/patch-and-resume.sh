@@ -113,7 +113,7 @@ for p in 7080 3131 3333 5000 3100; do
   curl -s -o /dev/null -w "HTTP %{http_code}\n" --max-time 5 "http://127.0.0.1:${p}/" || echo "  (応答なし・意図して止めている場合あり)"
 done
 printf "  公開   "; curl -s -o /dev/null -w "HTTP %{http_code}\n" --max-time 15 https://koinoyamai.love/ || echo "(応答なし)"
-printf "  PHP    "; curl -s -o /dev/null -w "HTTP %{http_code}\n" --max-time 10 http://127.0.0.1:1717/index.php || echo "(応答なし)"
+printf "  PHP    "; curl -s -o /dev/null -w "HTTP %{http_code}（php-fpm 停止中は 502 が正常）\n" --max-time 10 http://127.0.0.1:1717/header.php || echo "(応答なし)"
 
 cat <<'TXT'
 

@@ -23,7 +23,7 @@
 | API サーバ | `server.js` | Web UI/API。ルーター登録・認証・SSE・レート制限の本体 |
 | ワーカー | `main.js` | 各プラットフォーム監視（スクレイパー）と通知発火。`/api/notify` も内包 |
 | Discord Bot | `discord-bot.js` | 監視・アラート・Discord 通知 |
-| フロント | `webui/` | PHP テンプレート + 静的 JS（`/webui`・nginx 直配信） |
+| フロント | `webui/` | 静的 HTML（render-pages が PHP 部品から生成。実行時ページを含む）+ 静的 JS（nginx 直配信） |
 | 外部 | nassy 192.168.1.70 | 配信後の動画DL→字幕→チャプター生成（`AGENTS.md §8`） |
 
 ---
@@ -38,7 +38,7 @@
 | `mai-push-worker-test` | 3003 | 127.0.0.1 | `/home/yuzuki/koinoyamai.love-test/main.js` | 手動起動運用 |
 | YouTube Webhook | 3001 | 0.0.0.0 | `src/scrapers/youtube.js startWebhook` | PubSubHubbub。外部フックのため唯一 0.0.0.0 |
 | `discord-bot` | – | – | `/var/www/html/koinoyamai.love/discord-bot.js` | |
-| `php8.3-fpm` | – | unix socket | `/etc/php/8.3/fpm/php-fpm.conf` | `webui/*.php` の配信 SAPI。`/run/php/php8.3-fpm.sock`。nginx が `fastcgi_pass` で向く（`AGENTS.md §5.1`） |
+| `php8.3-fpm` | – | unix socket | `/etc/php/8.3/fpm/php-fpm.conf` | **2026-11-29 停止・disable 済み**（脱 PHP 完了。全公開ページは静的配信で、php-fpm に届く経路は無い。`AGENTS.md §5.1`） |
 
 - 定義は `ecosystem.config.js`。**Node は v24.22.1 に統一**し、全プロセスで `interpreter` を明示指定する
   （既定 node = nvm alias に依存すると版が混在する／cron の `PATH` は `/usr/bin/node`=v18 を掴む）。`AGENTS.md §5` 参照。
@@ -230,7 +230,8 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `firebase-messaging-sw.js` | FCM バックグラウンド通知用SW（サイトルート `/firebase-messaging-sw.js` に置く）。**現在 apps 側は `/service-worker.js` を登録しており、この SW は未登録・未使用**（2026-10-20 追跡漏れの発見時に git 追跡対象へ） |
 | `manifest.json` | PWA manifest |
 
-- **静的ページ生成（脱 PHP、2026-11-29〜）**: php-fpm を止めるため、PHP ページを順にビルド時の静的 HTML へ移している。
+- **静的ページ生成（脱 PHP、2026-11-29 完了）**: php-fpm を止めるため、PHP ページをビルド時の静的 HTML へ移した。
+  全公開ページが静的配信になり、php-fpm は停止・disable 済み（`AGENTS.md §5.1`）。
   - 元ファイルは `webui/pages/<name>.html`（先頭の `<!--page {JSON} -->` に title / description / canonicalPath / extraHead、
     本文、`<!--scripts-->` 以降に </body> 直前のスクリプト）。`scripts/build/render-pages.mjs` が `webui/<name>.html` を生成する
     （`npm run build` に含まれる）。**生成物は直接編集しない**。
