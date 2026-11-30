@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>管理者通知パネル</title>
-    <link rel="stylesheet" href="/css/admin.css?v=20261130" />
+    <link rel="stylesheet" href="/css/admin.css?v=20261130b" />
 <link rel="stylesheet" href="/fontawesome-free-7.2.0-web/css/all.min.css" crossorigin="anonymous" />
 </head>
 <body>
@@ -13,6 +13,7 @@
     <nav class="admin-tabs" id="admin-tabs">
         <button type="button" class="admin-tab is-active" data-tab="notify"><i class="fa-solid fa-bullhorn"></i> 通知送信</button>
         <button type="button" class="admin-tab" data-tab="archive"><i class="fa-solid fa-photo-film"></i> アーカイブ管理</button>
+        <button type="button" class="admin-tab" data-tab="visitors"><i class="fa-solid fa-chart-line"></i> 訪問者統計</button>
         <button type="button" class="admin-tab" data-tab="events"><i class="fa-solid fa-calendar-days"></i> イベント管理</button>
         <button type="button" class="admin-tab" data-tab="weekly"><i class="fa-solid fa-calendar-week"></i> 今週の一言</button>
         <button type="button" class="admin-tab" data-tab="ai"><i class="fa-solid fa-robot"></i> まいAI</button>
@@ -149,6 +150,22 @@
             </div>
             <div id="passkey-list" style="margin-top:12px; font-size:.85rem; color:#555;"></div>
             <div class="status-message" id="passkey-status"></div>
+        </section>
+
+        <section class="sub-panel admin-panel" data-panel="visitors">
+            <h2><i class="fa-solid fa-chart-line"></i> 訪問者統計</h2>
+            <div class="vs-toolbar">
+                <div class="vs-range" id="visitors-range" role="group" aria-label="期間">
+                    <button type="button" data-days="7">7日</button>
+                    <button type="button" data-days="30" class="is-active">30日</button>
+                    <button type="button" data-days="90">90日</button>
+                    <button type="button" data-days="365">1年</button>
+                </div>
+                <button type="button" class="btn-secondary" id="visitors-reload"><i class="fa-solid fa-rotate"></i> 更新</button>
+            </div>
+            <div id="visitors">
+                <div class="vs-empty">読み込み中…</div>
+            </div>
         </section>
 
         <section class="sub-panel admin-panel" data-panel="honeypot">
@@ -331,5 +348,6 @@
     <script src="./js/admin-mai-state.js?v=20261007a"></script>
     <script src="./js/admin-tts.js?v=20261005b"></script>
     <script src="./js/admin-honeypot.js?v=20261023a"></script>
+    <script src="./js/admin-visitors.js?v=20261130"></script>
 </body>
 </html>

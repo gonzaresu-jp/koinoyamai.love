@@ -1,4 +1,5 @@
 const ctx = require("./context");
+const visitorStats = require("./visitor-stats");
 
 function initDatabase() {
   const db = ctx.db;
@@ -71,6 +72,9 @@ function initDatabase() {
     db.run(`CREATE INDEX IF NOT EXISTS idx_events_start_time_asc ON events (start_time ASC, status)`);
     db.run(`CREATE INDEX IF NOT EXISTS idx_events_status ON events (status)`);
     db.run(`CREATE INDEX IF NOT EXISTS idx_events_platform ON events (platform)`);
+
+    // 訪問者統計・購読者数の推移（services/visitor-stats.js）
+    visitorStats.createTables(db);
 
     db.run(`CREATE TABLE IF NOT EXISTS weekly_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

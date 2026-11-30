@@ -155,6 +155,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `admin-archive.js` | `/api/admin/archive/*`（nassy 管理・編集/削除/要約/スナップショット即時再生成） |
 | `admin-honeypot.js` | `GET /api/admin/honeypot`（ハニーポットの可視化。管理専用・集計は `services/honeypot-report.js`） |
 | `admin-twitter-stats.js` | `/api/admin/mai-state`, `/api/admin/twitter/stats` |
+| `visitor-stats.js` | `POST /api/visit`（各ページの `webui/js/visit-beacon.js` が送る・常に 204）、`GET /api/admin/visitor-stats`（管理専用）。集計は `services/visitor-stats.js`（IP・UA は保存せず、日替わり salt の HMAC でその日のユニークだけ判定。国は CF-IPCountry。購読者数は毎時スナップショット）。`VISITOR_STATS_DISABLED=1` で停止 |
 | `archive.js` | `/api/archive/*`（videos/search/transcript/chapters/minutes/buzzwords…）, `POST /api/internal/archive/refresh` |
 | `ai-usage.js` | `/api/ai-usage` |
 | `android.js` | `/api/android/register|send-test|settings` |
@@ -272,6 +273,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
     - archive のカテゴリ・検索語での絞り込みは JS（`archive.js`）が行う。検索語付き URL の `noindex` は
       JS に加えて **nginx も `?q=` 付きに X-Robots-Tag を出す**（canonical は常に `/archive/`）。
 - 管理画面の「ハニーポット」タブは `webui/js/admin-honeypot.js`（`GET /api/admin/honeypot` を描画）。
+- 管理画面の「訪問者統計」タブは `webui/js/admin-visitors.js`（`GET /api/admin/visitor-stats` を SVG の推移グラフと内訳で描画）。
   攻撃元の IP・UA・国を扱うため**管理画面専用**（`AGENTS.md §5.3`）。
 - **CSP は `script-src 'self'`**（nginx `scripts/nginx/templates/mai-test.conf.tmpl` 等）。インライン JS 不可 → 新規 JS は `/js/*.js` に置く。
 - 公開 HTML の反映は `bash scripts/deploy/verify-deploy.sh webui/<file>` でバイト比較（`open_file_cache` 切詰め検出、`AGENTS.md §7.1`）。同スクリプトは配信ファイルが other 読み取り可か（php-fpm から読めるか）も検査する。
