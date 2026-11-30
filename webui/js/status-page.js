@@ -201,7 +201,7 @@
                 }).join('');
 
             } catch (e) {
-                grid.innerHTML = '<div class="ai-muted" style="color:#ff8a80">Failed to load status. Please try again.</div>';
+                grid.innerHTML = '<div class="ai-muted is-error">Failed to load status. Please try again.</div>';
             }
         }
 

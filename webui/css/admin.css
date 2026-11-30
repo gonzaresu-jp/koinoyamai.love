@@ -798,3 +798,172 @@
             margin-right: 6px;
         }
         .event-meta i { margin-right: 4px; }
+
+/* =====================================================================
+   デザイン統一（2026-11-30）: ホーム・アップデート履歴・稼働状況と同じ
+   「背景写真＋白いフロストガラスパネル＋ローズのピル」に合わせる。
+   既存のレイアウト・クラス名は変えず、配色・質感だけをここで上書きする。
+   ===================================================================== */
+:root {
+    --mai-primary: #B11E7C;
+    --mai-primary-2: #d63b97;
+    --mai-text: #2c2c3e;
+    --mai-sub: #6d6779;
+    --mai-line: rgba(177, 30, 124, 0.14);
+    --mai-glass: rgba(255, 255, 255, 0.88);
+    --mai-shadow:
+        0 14px 38px -10px rgba(177, 30, 124, 0.17),
+        0 4px 16px -4px rgba(138, 79, 255, 0.10),
+        0 1px 0 rgba(255, 255, 255, 0.96) inset;
+}
+
+body {
+    background: #f0f0f4;
+    color: var(--mai-text);
+}
+/* ホームと同じ背景写真と、写真を落ち着かせる淡いグラデーション */
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    background: url('/bg.webp') center / cover no-repeat;
+}
+body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(180deg, rgba(255, 248, 252, 0.55) 0%, rgba(248, 242, 252, 0.45) 55%, rgba(48, 22, 48, 0.30) 100%);
+    pointer-events: none;
+}
+
+/* パネル: 1 枚の白いフロストガラス */
+.container {
+    background: var(--mai-glass);
+    border: 1px solid rgba(255, 255, 255, 0.94);
+    border-radius: 18px;
+    box-shadow: var(--mai-shadow);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+h1 {
+    color: var(--mai-primary);
+}
+label {
+    color: #4a4658;
+}
+
+/* 入力欄: 淡いローズの枠、フォーカスでローズ＋柔らかい光 */
+input[type="text"],
+input[type="search"],
+input[type="url"],
+input[type="number"],
+input[type="datetime-local"],
+input[type="date"],
+textarea,
+select {
+    border: 1.5px solid var(--mai-line);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.96);
+    color: var(--mai-text);
+}
+input[type="text"]:focus,
+input[type="search"]:focus,
+input[type="url"]:focus,
+input[type="number"]:focus,
+input[type="datetime-local"]:focus,
+input[type="date"]:focus,
+textarea:focus,
+select:focus {
+    outline: none;
+    border-color: var(--mai-primary);
+    box-shadow: 0 0 0 3px rgba(177, 30, 124, 0.12);
+}
+
+/* 主ボタン: ホームと同じローズのグラデーション＋色付きの影 */
+.btn-send {
+    background: linear-gradient(135deg, var(--mai-primary-2) 0%, var(--mai-primary) 60%, #8e1763 100%);
+    border-radius: 999px;
+}
+.btn-send:hover {
+    box-shadow: 0 8px 20px -6px rgba(177, 30, 124, 0.45);
+}
+.btn-clear {
+    background: rgba(255, 255, 255, 0.95);
+    color: var(--mai-primary);
+    border: 1px solid rgba(177, 30, 124, 0.28);
+    border-radius: 999px;
+}
+.btn-clear:hover {
+    background: #fbe9f3;
+}
+
+/* 上部: 「ホームに戻る」とタブを、ホームのヘッダーと同じ白いフロストの帯にまとめる */
+.back-home {
+    align-self: flex-start;
+    background: rgba(255, 255, 255, 0.9);
+    color: var(--mai-primary);
+    border: 1px solid rgba(255, 255, 255, 0.94);
+    border-radius: 999px;
+    box-shadow: 0 4px 14px -6px rgba(177, 30, 124, 0.25);
+}
+.back-home:hover {
+    background: var(--mai-primary);
+    color: #fff;
+}
+.admin-tabs {
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.94);
+    border-radius: 18px;
+    box-shadow: 0 8px 24px -10px rgba(177, 30, 124, 0.22);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    padding: 8px;
+    margin: 0 0 4px;
+    top: 8px;
+}
+.admin-tab {
+    border: 1px solid transparent;
+    background: transparent;
+    color: #5d5a6b;
+    font-weight: 600;
+}
+.admin-tab:hover {
+    background: #fbe9f3;
+    color: var(--mai-primary);
+}
+.admin-tab.is-active {
+    background: var(--mai-primary);
+    color: #fff;
+    border-color: var(--mai-primary);
+    box-shadow: 0 6px 16px -6px rgba(177, 30, 124, 0.5);
+}
+
+/* 状態表示（成功・失敗など）の角を他のパネルとそろえる */
+.status-message {
+    border-radius: 10px;
+}
+
+/* 汎用ボタン（まいAI・イベント・アーカイブ等）もローズ系にそろえる（以前は濃紺 #111827） */
+.btn-primary {
+    background: linear-gradient(135deg, var(--mai-primary-2) 0%, var(--mai-primary) 60%, #8e1763 100%);
+    color: #fff;
+    border-radius: 999px;
+}
+.btn-primary:hover {
+    box-shadow: 0 8px 20px -6px rgba(177, 30, 124, 0.45);
+}
+.btn-secondary {
+    background: rgba(255, 255, 255, 0.95);
+    color: var(--mai-primary);
+    border: 1px solid rgba(177, 30, 124, 0.28);
+    border-radius: 999px;
+}
+.btn-secondary:hover {
+    background: #fbe9f3;
+}
+.event-panel {
+    border-color: var(--mai-line);
+    border-radius: 14px;
+}
