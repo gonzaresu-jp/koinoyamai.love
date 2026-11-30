@@ -581,6 +581,7 @@ ${expandVersions(page.extraHead ?? "")}
 <link rel="stylesheet" href="/css/header.css?v=${v("/css/header.css")}" />
 
 <script src="/js/deferred-styles.js?v=${v("/js/deferred-styles.js")}" defer></script>
+<script src="/js/visit-beacon.js?v=${v("/js/visit-beacon.js")}" defer></script>
 ${expandVersions(page.extraHeadEnd ?? "")}
 `;
 }
