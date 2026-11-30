@@ -67,7 +67,8 @@
     const tab = btn.dataset.tab;
     $('arc-pane-cats').style.display = tab === 'cats' ? '' : 'none';
     $('arc-pane-deleted').style.display = tab === 'deleted' ? '' : 'none';
-    if (tab === 'deleted' && $('arc-del-list').textContent.trim() === '読み込み中...') loadDeleted();
+    // 初回だけ読み込む（以前は一覧が空のため条件が成立せず、再読み込みを押すまで「読み込み中...」のままだった）
+    if (tab === 'deleted' && !deletedLoaded) loadDeleted();
   });
 
   // --- カテゴリ一覧（マスター） ---
@@ -365,7 +366,9 @@
   }
 
   // --- 削除済み動画タブ ---
+  let deletedLoaded = false;
   async function loadDeleted() {
+    deletedLoaded = true;
     const info = $('arc-del-info');
     const listEl = $('arc-del-list');
     listEl.innerHTML = '読み込み中...';

@@ -1014,3 +1014,142 @@ select:focus {
   .vs-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .vs-kpi { padding: 10px 12px; }
 }
+
+/* ── アーカイブ管理の見た目調整（2026-11-30） ──
+   汎用 button（flex:1・大きい余白）や旧来の event-btn をそのまま使っていたため、
+   サブタブが全幅の巨大ボタン・「▶ YT」が縦長に潰れる・再読み込みが灰色の帯になる等の崩れがあった。 */
+[data-panel="archive"] button,
+[data-panel="archive"] a.btn-secondary,
+[data-panel="archive"] a.btn-primary {
+    flex: 0 0 auto;
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 16px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    text-decoration: none;
+    border-radius: 999px;
+}
+[data-panel="archive"] button i,
+[data-panel="archive"] a i { margin-right: 0; }
+
+/* サブタブ: 訪問者統計の期間切替と同じセグメント型 */
+.arc-tabbar {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    margin: 4px 0 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    border: 1px solid var(--mai-line);
+}
+[data-panel="archive"] .arc-tab {
+    border: 0;
+    background: transparent;
+    color: var(--mai-text);
+}
+[data-panel="archive"] .arc-tab:hover { background: rgba(177, 30, 124, 0.08); }
+[data-panel="archive"] .arc-tab.is-active,
+[data-panel="archive"] .arc-tab.is-active:hover { background: var(--mai-primary); color: #fff; }
+
+/* 検索バー: 入力・選択・ボタンの高さをそろえる */
+.arc-searchbar { align-items: stretch; gap: 8px; }
+.arc-searchbar input[type="text"],
+.arc-searchbar select { height: 40px; padding: 0 14px; font-size: 0.9rem; }
+.arc-searchbar input[type="text"] { min-width: 180px; }
+.arc-searchbar select { min-width: 140px; }
+[data-panel="archive"] .event-btn-main,
+[data-panel="archive"] .event-btn-sub {
+    background: rgba(255, 255, 255, 0.95);
+    color: var(--mai-primary);
+    border: 1px solid rgba(177, 30, 124, 0.28);
+}
+[data-panel="archive"] .event-btn-main:hover,
+[data-panel="archive"] .event-btn-sub:hover { background: #fbe9f3; }
+[data-panel="archive"] .event-btn-danger {
+    background: #fff;
+    color: #c62828;
+    border: 1px solid #f5c2bd;
+}
+[data-panel="archive"] .event-btn-danger:hover { background: #fdecea; }
+
+/* 一括適用バー */
+.arc-batchbar { border-color: var(--mai-line); background: #fdf5fa; border-style: solid; }
+.arc-batchbar select { height: 34px; padding: 0 10px; font-size: 0.85rem; }
+[data-panel="archive"] .arc-batchbar button { padding: 6px 14px; font-size: 0.8rem; }
+
+/* 動画の行 */
+.arc-row {
+    border: 1px solid var(--mai-line);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.95);
+    box-shadow: 0 2px 10px -6px rgba(177, 30, 124, 0.18);
+}
+.arc-list { gap: 10px; }
+.arc-row-title { min-width: 0; color: var(--mai-text); line-height: 1.45; }
+.arc-badge { background: #f3e6ef; color: #8e1763; }
+.arc-cat-chip { background: #f6eef3; color: #6d3a5c; border-color: #f6eef3; }
+.arc-cat-chip:hover { border-color: rgba(177, 30, 124, 0.35); }
+.arc-cat-chip.on { background: var(--mai-primary); border-color: var(--mai-primary); color: #fff; }
+.arc-row-meta { color: #7a7588; }
+.arc-stat-cell { margin-left: 6px; }
+
+/* 行の右のボタン: 同じ大きさのピルを縦に並べる */
+#arc-cat-list .arc-row { flex-wrap: wrap; }
+#arc-cat-list .arc-row-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    margin-top: 0;
+    flex: 0 0 auto;
+}
+[data-panel="archive"] .arc-row-actions .btn-secondary,
+[data-panel="archive"] .arc-row-actions .btn-primary,
+[data-panel="archive"] .arc-row-actions .event-btn { padding: 6px 12px; font-size: 0.78rem; }
+#arc-cat-list .arc-editor { flex: 1 0 100%; }
+
+/* 詳細編集・追加フォーム */
+.arc-editor { background: #fdf5fa; border-color: rgba(177, 30, 124, 0.25); border-radius: 12px; }
+.arc-editor .cat-opts label { padding: 4px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--mai-line); cursor: pointer; }
+.arc-editor .cat-opts input { accent-color: var(--mai-primary); }
+.arc-addform {
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--mai-line);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.9);
+}
+.arc-addform summary { cursor: pointer; font-weight: 700; color: var(--mai-primary); font-size: 0.9rem; }
+.arc-addform-body input { width: 100%; height: 40px; padding: 0 14px; font-size: 0.9rem; }
+[data-panel="archive"] .arc-addform-body button { align-self: flex-start; }
+.arc-ctlbar { justify-content: flex-end; }
+
+/* 削除済み動画の行 */
+#arc-del-list .arc-row-actions { margin-top: 10px; }
+.arc-row.dim { opacity: 1; background: #faf7f9; }
+.arc-row.dim .arc-row-title { color: #5d5a6b; }
+
+/* ページ送り */
+.arc-pagination { margin-top: 16px; }
+[data-panel="archive"] .arc-pagination button:disabled { opacity: 0.4; cursor: default; }
+
+/* 狭い画面: サムネを小さく、右のボタンは下に横並び */
+@media (max-width: 700px) {
+    #arc-cat-list .arc-row { gap: 10px; }
+    #arc-cat-list .arc-row-actions { flex: 1 0 100%; flex-direction: row; justify-content: flex-end; }
+    .arc-searchbar input[type="text"] { flex: 1 0 100%; }
+    .arc-searchbar select { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+    [data-panel="archive"] .arc-searchbar button { flex: 1 0 100%; }
+    .arc-thumb { width: 72px; height: 40px; }
+    #arc-cat-list .arc-row { padding: 10px; gap: 8px; }
+    #arc-cat-list .arc-row-body { flex: 1 1 calc(100% - 110px); }
+    .arc-row-title { flex: 1 1 100%; font-size: 0.86rem; }
+    .arc-cat-chip { font-size: 0.74rem; padding: 2px 8px; }
+    .arc-tabbar { display: flex; }
+    [data-panel="archive"] .arc-tab { flex: 1 1 0; }
+}
