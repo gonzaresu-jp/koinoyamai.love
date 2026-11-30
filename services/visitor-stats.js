@@ -5,8 +5,12 @@
  * 方針（プライバシー優先・2026-11-30）:
  *   - IP アドレス・User-Agent そのものは保存しない。Cookie も使わない。
  *   - その日のユニーク判定にだけ「日ごとに作り直す乱数（salt）」で IP+UA を HMAC したハッシュを使う。
- *     salt は日付が変わったら DB から消すので、過去のハッシュから IP を逆算・照合できなくなる。
+ *     salt と既訪問ハッシュは**プロセスのメモリにだけ**置き、DB には書かない（DB のバックアップから
+ *     salt とハッシュがそろって IP を総当たりで逆算・照合されるのを防ぐ。独立レビューの指摘・2026-11-30）。
+ *     日付が変わるか再起動すると消える。再起動した日はユニークが少し重複して数えられるが許容する。
  *     （同じ人でも日が変われば別人扱い。期間のユニーク数は「日ごとのユニークの合計」になる）
+ *   - 水増し対策: /api/visit 専用のレート制限（routes 側）に加え、同じ IP からの「新しい人」と
+ *     「新しい内訳の種類」の数に 1 日の上限を設ける（UA を変えるだけで別人になれるため）。
  *   - 残すのは日別の集計値だけ（国・端末・OS・ブラウザ・表示形態・流入元のドメイン・ページ）。
  *   - 国は Cloudflare が付ける CF-IPCountry ヘッダ（IP を外部へ問い合わせない）。
  *   - ボットらしい UA は数えない。ブラウザの「追跡拒否（GPC / DNT）」は送信側（visit-beacon.js）で尊重する。
@@ -21,6 +25,9 @@ const crypto = require("crypto");
 
 const MAX_KEYS_PER_DIM = 200; // 1 日・1 項目あたりの種類の上限（流入元ドメインなどの無限増加を防ぐ）
 const MAX_PV_PER_VISITOR = 300; // 1 人・1 日あたりのページビュー上限（連打による水増し防止）
+const MAX_NEW_VISITORS_PER_IP = 20; // 同じ IP からの 1 日の新規ユニーク上限（家庭・学校の NAT を考えて少し余裕）
+const MAX_NEW_KEYS_PER_IP = 10; // 同じ IP が 1 日に登録できる新しい内訳の種類の上限（流入元スパム対策）
+const MAX_SEEN_PER_DAY = 500000; // メモリに持つ既訪問ハッシュの上限（超えたら新規を数えない）
 const BACKFILL_MAX_DAYS = 365;
 const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -164,11 +171,7 @@ function all(db, sql, params = []) {
 /** テーブル作成（services/database.js の initDatabase から呼ぶ） @param {any} db */
 function createTables(db) {
   const log = (name) => (err) => { if (err) console.error(`[visitor-stats] ${name} err:`, err.message); };
-  db.run(`CREATE TABLE IF NOT EXISTS visit_salt (day TEXT PRIMARY KEY, salt TEXT NOT NULL)`, log("visit_salt"));
-  db.run(`CREATE TABLE IF NOT EXISTS visit_seen (
-    day TEXT NOT NULL, vh TEXT NOT NULL, pv INTEGER NOT NULL DEFAULT 1,
-    PRIMARY KEY (day, vh)
-  ) WITHOUT ROWID`, log("visit_seen"));
+  // salt・既訪問ハッシュは DB に置かない（メモリのみ。先頭コメント参照）
   db.run(`CREATE TABLE IF NOT EXISTS visit_daily (
     day TEXT PRIMARY KEY, uniques INTEGER NOT NULL DEFAULT 0, pageviews INTEGER NOT NULL DEFAULT 0
   )`, log("visit_daily"));
@@ -182,46 +185,67 @@ function createTables(db) {
   )`, log("subscriber_daily"));
 }
 
-/** @type {{ day: string, salt: Buffer } | null} */
-let saltCache = null;
-/** @type {{ day: string, keys: Map<string, Set<string>> }} */
-let dimKeys = { day: "", keys: new Map() };
-
 /**
- * その日の salt（無ければ作る）。日付が変わったら前日までの salt と既訪問ハッシュを消す。
- * @param {any} db @param {string} day
+ * その日の状態（メモリのみ）。日付が変わったら丸ごと捨てる＝前日の salt とハッシュは残らない。
+ * @typedef {object} DayState
+ * @property {string} day
+ * @property {Buffer} salt
+ * @property {Map<string, number>} seen      訪問者ハッシュ → その日の PV
+ * @property {Map<string, {visitors:number, keys:number}>} perIp  IP のハッシュ → 新規ユニーク数・新規キー数
+ * @property {Map<string, Set<string>>} keys  項目 → その日に出た種類（上限判定用）
+ * @property {Map<string, Promise<void>>} loaded 項目ごとの DB からの読み込み（再起動後も上限を保つ）
  */
-async function saltFor(db, day) {
-  if (saltCache && saltCache.day === day) return saltCache.salt;
-  await run(db, "INSERT OR IGNORE INTO visit_salt (day, salt) VALUES (?, ?)", [day, crypto.randomBytes(32).toString("hex")]);
-  const rows = await all(db, "SELECT salt FROM visit_salt WHERE day = ?", [day]);
-  const salt = Buffer.from(String(rows[0]?.salt || ""), "hex");
-  if (salt.length < 16) throw new Error("salt の取得に失敗");
-  await run(db, "DELETE FROM visit_salt WHERE day < ?", [day]);
-  await run(db, "DELETE FROM visit_seen WHERE day < ?", [day]);
-  saltCache = { day, salt };
-  return salt;
+/** @type {DayState | null} */
+let state = null;
+
+/** @param {string} day @returns {DayState} */
+function stateFor(day) {
+  if (!state || state.day !== day) {
+    state = { day, salt: crypto.randomBytes(32), seen: new Map(), perIp: new Map(), keys: new Map(), loaded: new Map() };
+  }
+  return state;
 }
 
 /**
- * 項目の値を丸める（1 日の種類数が上限を超えたら "その他"）。
- * @param {string} day @param {string} dim @param {string} key
+ * 項目の種類の集合（初回はその日の DB の既存キーを読み込む＝再起動で上限が広がらない）。
+ * @param {any} db @param {DayState} st @param {string} dim
  */
-function capKey(day, dim, key) {
-  if (dimKeys.day !== day) dimKeys = { day, keys: new Map() };
-  let set = dimKeys.keys.get(dim);
-  if (!set) { set = new Set(); dimKeys.keys.set(dim, set); }
+async function keySet(db, st, dim) {
+  let p = st.loaded.get(dim);
+  if (!p) {
+    p = all(db, "SELECT key FROM visit_dim_daily WHERE day = ? AND dim = ?", [st.day, dim]).then((rows) => {
+      const set = st.keys.get(dim) || new Set();
+      for (const r of rows) set.add(String(r.key));
+      st.keys.set(dim, set);
+    }).catch(() => { if (!st.keys.has(dim)) st.keys.set(dim, new Set()); });
+    st.loaded.set(dim, p);
+  }
+  await p;
+  return /** @type {Set<string>} */ (st.keys.get(dim));
+}
+
+/**
+ * 項目の値を丸める。1 日の種類数の上限、または同じ IP が新しい種類を作りすぎたら "その他"。
+ * @param {any} db @param {DayState} st @param {{visitors:number, keys:number}} ipq @param {string} dim @param {string} key
+ */
+async function capKey(db, st, ipq, dim, key) {
+  const set = await keySet(db, st, dim);
   if (set.has(key)) return key;
-  if (set.size >= MAX_KEYS_PER_DIM) return "その他";
+  // 種類が無限にありうる項目（流入元・ページ）だけ、同じ IP からの新しい種類を制限する。
+  // 国・端末・OS などは種類が少ないので制限しない（同じ回線の家族の端末が「その他」にならないように）
+  const spammable = dim === "referrer" || dim === "path";
+  if (set.size >= MAX_KEYS_PER_DIM || (spammable && ipq.keys >= MAX_NEW_KEYS_PER_IP)) return "その他";
+  if (spammable) ipq.keys++;
   set.add(key);
   return key;
 }
 
-/** @param {any} db @param {string} day @param {string} dim @param {string} key */
-function bumpDim(db, day, dim, key) {
+/** @param {any} db @param {DayState} st @param {{visitors:number, keys:number}} ipq @param {string} dim @param {string} key */
+async function bumpDim(db, st, ipq, dim, key) {
+  const k = await capKey(db, st, ipq, dim, key);
   return run(db,
     "INSERT INTO visit_dim_daily (day, dim, key, n) VALUES (?, ?, ?, 1) ON CONFLICT(day, dim, key) DO UPDATE SET n = n + 1",
-    [day, dim, capKey(day, dim, key)]);
+    [st.day, dim, k]);
 }
 
 /**
@@ -232,35 +256,50 @@ function bumpDim(db, day, dim, key) {
  */
 async function recordVisit(db, v) {
   if (isBot(v.ua)) return "bot";
-  const day = dayOf(v.now || new Date());
-  const salt = await saltFor(db, day);
-  const vh = crypto.createHmac("sha256", salt).update(`${v.ip}\n${v.ua}`).digest("hex").slice(0, 32);
+  const st = stateFor(dayOf(v.now || new Date()));
+  const ipKey = crypto.createHmac("sha256", st.salt).update(`ip
+${v.ip}`).digest("hex").slice(0, 32);
+  const vh = crypto.createHmac("sha256", st.salt).update(`v
+${v.ip}
+${v.ua}`).digest("hex").slice(0, 32);
+  let ipq = st.perIp.get(ipKey);
 
-  const ins = await run(db, "INSERT OR IGNORE INTO visit_seen (day, vh, pv) VALUES (?, ?, 1)", [day, vh]);
-  const isNew = ins.changes > 0;
-  if (!isNew) {
-    const up = await run(db, "UPDATE visit_seen SET pv = pv + 1 WHERE day = ? AND vh = ? AND pv < ?", [day, vh, MAX_PV_PER_VISITOR]);
-    if (up.changes === 0) return "capped";
+  const pv = st.seen.get(vh);
+  const isNew = pv == null;
+  if (isNew) {
+    if (!ipq) { ipq = { visitors: 0, keys: 0 }; st.perIp.set(ipKey, ipq); }
+    // 同じ IP から UA を変えて「新しい人」を量産する水増しを止める。メモリの上限も守る
+    if (ipq.visitors >= MAX_NEW_VISITORS_PER_IP || st.seen.size >= MAX_SEEN_PER_DAY) return "capped";
+    ipq.visitors++;
+    st.seen.set(vh, 1);
+  } else {
+    if (/** @type {number} */ (pv) >= MAX_PV_PER_VISITOR) return "capped";
+    st.seen.set(vh, /** @type {number} */ (pv) + 1);
   }
+  const q = ipq || { visitors: 0, keys: 0 };
+  if (!ipq) st.perIp.set(ipKey, q);
 
   await run(db,
     "INSERT INTO visit_daily (day, uniques, pageviews) VALUES (?, ?, 1) ON CONFLICT(day) DO UPDATE SET uniques = uniques + excluded.uniques, pageviews = pageviews + 1",
-    [day, isNew ? 1 : 0]);
-  await bumpDim(db, day, "path", normalizePath(v.path));
+    [st.day, isNew ? 1 : 0]);
+  await bumpDim(db, st, q, "path", normalizePath(v.path));
 
   if (isNew) {
     // 人単位の内訳は、その日の最初のアクセスでだけ数える（= ユニーク数の内訳）
     const { os, device, browser } = classifyUa(v.ua, { touch: !!v.touch });
-    await bumpDim(db, day, "country", v.country || "??");
-    await bumpDim(db, day, "device", device);
-    await bumpDim(db, day, "os", os);
-    await bumpDim(db, day, "browser", browser);
-    await bumpDim(db, day, "mode", v.standalone ? "ホーム画面アプリ（PWA）" : "ブラウザ");
+    await bumpDim(db, st, q, "country", v.country || "??");
+    await bumpDim(db, st, q, "device", device);
+    await bumpDim(db, st, q, "os", os);
+    await bumpDim(db, st, q, "browser", browser);
+    await bumpDim(db, st, q, "mode", v.standalone ? "ホーム画面アプリ（PWA）" : "ブラウザ");
     const ref = referrerOf(v.referrer, v.selfHost || "");
-    if (ref) await bumpDim(db, day, "referrer", ref);
+    if (ref) await bumpDim(db, st, q, "referrer", ref);
   }
   return isNew ? "new" : "repeat";
 }
+
+/** テスト用: メモリの状態を捨てる（再起動の再現） */
+function _resetState() { state = null; }
 
 // ---- 購読者数 ----
 
@@ -382,6 +421,7 @@ async function getStats(db, opt = {}) {
 module.exports = {
   createTables,
   recordVisit,
+  _resetState,
   getStats,
   snapshotSubscribers,
   backfillSubscribers,

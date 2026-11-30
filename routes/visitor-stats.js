@@ -2,6 +2,8 @@
 //   POST /api/visit                 … 各ページの visit-beacon.js が 1 ページビューごとに送る（応答は常に 204）
 //   GET  /api/admin/visitor-stats   … 管理画面「訪問者統計」用の集計（?days=7..365）
 // 収集内容とプライバシーの方針は services/visitor-stats.js の先頭コメントを参照。
+const rateLimit = require("express-rate-limit");
+const { ipKeyGenerator } = require("express-rate-limit");
 const vs = require("../services/visitor-stats");
 
 function selfHost() {
@@ -17,7 +19,18 @@ function register(app, db) {
   const disabled = process.env.VISITOR_STATS_DISABLED === "1";
   const host = selfHost();
 
-  app.post("/api/visit", (req, res) => {
+  // ビーコンは 1 ページビューに 1 回なので、普通の閲覧ではまず届かない値にする（水増し対策）。
+  // 超えた分も 204 で黙って捨てる（送信側は結果を見ない）
+  const visitLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(vs.clientIp(req)),
+    handler: (req, res) => res.status(204).end(),
+  });
+
+  app.post("/api/visit", visitLimiter, (req, res) => {
     // 送信側は結果を使わないので、集計の成否に関係なくすぐ返す
     res.set("Cache-Control", "no-store");
     res.status(204).end();

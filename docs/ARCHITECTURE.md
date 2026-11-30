@@ -155,7 +155,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `admin-archive.js` | `/api/admin/archive/*`（nassy 管理・編集/削除/要約/スナップショット即時再生成） |
 | `admin-honeypot.js` | `GET /api/admin/honeypot`（ハニーポットの可視化。管理専用・集計は `services/honeypot-report.js`） |
 | `admin-twitter-stats.js` | `/api/admin/mai-state`, `/api/admin/twitter/stats` |
-| `visitor-stats.js` | `POST /api/visit`（各ページの `webui/js/visit-beacon.js` が送る・常に 204）、`GET /api/admin/visitor-stats`（管理専用）。集計は `services/visitor-stats.js`（IP・UA は保存せず、日替わり salt の HMAC でその日のユニークだけ判定。国は CF-IPCountry。購読者数は毎時スナップショット）。`VISITOR_STATS_DISABLED=1` で停止 |
+| `visitor-stats.js` | `POST /api/visit`（各ページの `webui/js/visit-beacon.js` が送る・常に 204）、`GET /api/admin/visitor-stats`（管理専用）。集計は `services/visitor-stats.js`（IP・UA は保存せず、日替わり salt の HMAC でその日のユニークだけ判定。salt と既訪問ハッシュはメモリのみで DB に書かない。/api/visit は 30 回/分/IP・同一 IP の新規ユニークは 1 日 20 まで。国は CF-IPCountry。購読者数は毎時スナップショット）。`VISITOR_STATS_DISABLED=1` で停止 |
 | `archive.js` | `/api/archive/*`（videos/search/transcript/chapters/minutes/buzzwords…）, `POST /api/internal/archive/refresh` |
 | `ai-usage.js` | `/api/ai-usage` |
 | `android.js` | `/api/android/register|send-test|settings` |

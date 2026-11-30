@@ -60,7 +60,8 @@ module.exports = {
     ok("ページ別 PV（/・/archive/・/logs/）", get("path", "/") === 1 && get("path", "/archive/") === 1 && get("path", "/logs/") === 1);
 
     // プライバシー: IP・UA を平文で保存していない
-    const tables = ["visit_seen", "visit_daily", "visit_dim_daily", "visit_salt"];
+    const tables = (await dbAll("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'visit%'")).map((r) => r.name);
+    ok("salt・既訪問ハッシュの表を DB に作らない（バックアップから IP を逆算されない）", !tables.includes("visit_salt") && !tables.includes("visit_seen") && tables.includes("visit_daily"), JSON.stringify(tables));
     let leaked = false;
     for (const t of tables) {
       const rows = await dbAll(`SELECT * FROM ${t}`);
@@ -77,15 +78,27 @@ module.exports = {
     const now1 = new Date();
     const a = await vs.recordVisit(mem, { ip: "198.51.100.1", ua: winChrome, country: "JP", path: "/", referrer: "", now: now1 });
     const b = await vs.recordVisit(mem, { ip: "198.51.100.1", ua: winChrome, country: "JP", path: "/", referrer: "", now: tomorrow });
-    const salts = await new Promise((r) => mem.all("SELECT day FROM visit_salt", [], (e, rows) => r(rows || [])));
-    const seen = await new Promise((r) => mem.all("SELECT day FROM visit_seen", [], (e, rows) => r(rows || [])));
     ok("翌日は同じ人も新しいユニーク（日ごとに別人扱い）", a === "new" && b === "new", `${a} ${b}`);
-    ok("翌日になると前日の salt・既訪問ハッシュを消す", salts.length === 1 && seen.length === 1 && salts[0].day === vs.dayOf(tomorrow), JSON.stringify({ salts, seen }));
 
     // 1 人あたりの PV 上限
     let last = "";
     for (let i = 0; i < 305; i++) last = await vs.recordVisit(mem, { ip: "198.51.100.2", ua: winChrome, country: "JP", path: "/", referrer: "", now: tomorrow });
     ok("1 人・1 日の PV は上限で止まる", last === "capped", last);
+
+    // 同じ IP から UA を変えて「新しい人」を量産しても、1 日の上限で止まる
+    const results = [];
+    for (let i = 0; i < 30; i++) results.push(await vs.recordVisit(mem, { ip: "198.51.100.3", ua: `${winChrome} X/${i}`, country: "JP", path: "/", referrer: `https://spam${i}.example/`, now: tomorrow }));
+    ok("同じ IP の新規ユニークは 1 日 20 まで", results.filter((r) => r === "new").length === 20 && results[29] === "capped", results.join(","));
+    const refs = await new Promise((r) => mem.all("SELECT key FROM visit_dim_daily WHERE dim = 'referrer' AND key LIKE 'spam%'", [], (e, rows) => r(rows || [])));
+    ok("同じ IP が作れる流入元の種類は上限まで（残りは「その他」）", refs.length <= 10, `${refs.length}`);
+
+    // 再起動（メモリが空）しても、その日の種類数の上限は DB から復元する
+    const day2 = vs.dayOf(tomorrow);
+    for (let i = 0; i < 200; i++) await new Promise((r) => mem.run("INSERT OR IGNORE INTO visit_dim_daily (day, dim, key, n) VALUES (?, 'referrer', ?, 1)", [day2, `fill${i}.example`], r));
+    vs._resetState();
+    await vs.recordVisit(mem, { ip: "198.51.100.4", ua: winChrome, country: "JP", path: "/", referrer: "https://after-restart.example/", now: tomorrow });
+    const after = await new Promise((r) => mem.all("SELECT key FROM visit_dim_daily WHERE day = ? AND dim = 'referrer' AND key = 'after-restart.example'", [day2], (e, rows) => r(rows || [])));
+    ok("再起動後も 1 日の種類数の上限が効く", after.length === 0);
 
     // 購読者数: 推定の埋め戻しとスナップショット
     await new Promise((r) => mem.run(`CREATE TABLE subscriptions (id INTEGER PRIMARY KEY, created_at DATETIME)`, [], r));
