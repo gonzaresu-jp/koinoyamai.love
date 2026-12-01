@@ -173,7 +173,8 @@ jobs:
         run: node scripts/build/render-pages.mjs
 
       - name: リンクチェック（内部・外部）
-        run: node scripts/ci/check-links.mjs
+        # YouTube の応答ヘッダが既定の上限（16KB）を超えるため広げる（check-links.mjs の先頭コメント参照）
+        run: node --max-http-header-size=131072 scripts/ci/check-links.mjs
 
   watchdog:
     # 外部死活監視（tools/watchdog、Go）。Pi で動かす実行ファイルを作る（README.md）

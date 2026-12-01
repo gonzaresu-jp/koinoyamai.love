@@ -12,6 +12,18 @@
     {
       "host": "booth.pm",
       "reason": "ボット対策で 403（2026-12-01 確認）"
+    },
+    {
+      "host": "marshmallow-qa.com",
+      "reason": "GitHub Actions のランナーからは 403（ボット拒否。2026-12-01 CI で確認）"
+    },
+    {
+      "host": "dic.pixiv.net",
+      "reason": "GitHub Actions のランナーからは 403（ボット拒否。2026-12-01 CI で確認）"
+    },
+    {
+      "host": "bilibili.com",
+      "reason": "GitHub Actions のランナーからは 412（ボット拒否。2026-12-01 CI で確認）"
     }
   ],
   "internalSkipPrefixes": [

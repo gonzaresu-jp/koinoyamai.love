@@ -21,8 +21,10 @@
 //   ボットを弾くホストは link-check.config.json の externalSkipHosts に追加する（問い合わせ自体しない）。
 //
 // 使い方:
-//   node scripts/ci/check-links.mjs                 内部 + 外部
-//   node scripts/ci/check-links.mjs --internal-only 内部のみ（オフラインでも動く）
+//   node --max-http-header-size=131072 scripts/ci/check-links.mjs   内部 + 外部
+//   node scripts/ci/check-links.mjs --internal-only                 内部のみ（オフラインでも動く）
+//   ※ YouTube は応答ヘッダが Node 既定の上限（16KB）を超えることがある（UND_ERR_HEADERS_OVERFLOW）。
+//     fetch（undici）はこの上限に --max-http-header-size を使うので、外部も見るときは付ける。
 // =============================================================================
 
 import { existsSync, readFileSync, statSync } from "node:fs";
