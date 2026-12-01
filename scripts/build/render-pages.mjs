@@ -76,9 +76,65 @@ function expandVersions(text) {
 
 /**
  * 更新履歴（webui/updatelogs.json）。新しい順の配列で、各要素は
- *   { "date": "YYYY-MM-DD", "lines"?: "59,112", "details": { "fix"|"add"|"change": [文字列…] } | [文字列…], "image"?: "/x.png" }
+ *   { "date": "YYYY-MM-DD", "lines"?: "59,112", "details": { "fix"|"add"|"change": [文字列…] } | [文字列…], "image"?: "/x.png",
+ *     "evaluation"?: { "total": 3.9, "target": 4.0, "previous"?: 3.39, "summary"?: "…", "link"?: "https://…",
+ *                      "rows": [{ "name": "…", "weight": 25, "score": 3.8 | null, "note"?: "…" }…] } }
+ *   evaluation は定期評価（docs/EVALUATION-CRITERIA.md）の結果。logs ページに点数表として出す。
  * 形が崩れていたらビルドを失敗させる（logs ページとフッターの両方が壊れるため）。
  */
+function validateEvaluation(e, where) {
+  const num = (v) => typeof v === "number" && Number.isFinite(v);
+  const score = (v) => num(v) && v >= 1 && v <= 5;
+  if (!e || typeof e !== "object") throw new Error(`${where}: オブジェクトであること`);
+  if (!score(e.total)) throw new Error(`${where}.total: 1〜5 の数値`);
+  if (!score(e.target)) throw new Error(`${where}.target: 1〜5 の数値`);
+  if (e.previous != null && !score(e.previous)) throw new Error(`${where}.previous: 1〜5 の数値`);
+  if (e.summary != null && typeof e.summary !== "string") throw new Error(`${where}.summary: 文字列`);
+  if (e.link != null && !(typeof e.link === "string" && /^https:\/\//.test(e.link))) throw new Error(`${where}.link: https:// で始まる URL`);
+  if (!Array.isArray(e.rows) || !e.rows.length) throw new Error(`${where}.rows: 空でない配列`);
+  e.rows.forEach((r, j) => {
+    const w = `${where}.rows[${j}]`;
+    if (!r || typeof r.name !== "string" || !r.name) throw new Error(`${w}.name: 文字列`);
+    if (!num(r.weight) || r.weight <= 0) throw new Error(`${w}.weight: 正の数（%）`);
+    if (r.score !== null && !score(r.score)) throw new Error(`${w}.score: 1〜5 の数値か null（未評価）`);
+    if (r.note != null && typeof r.note !== "string") throw new Error(`${w}.note: 文字列`);
+  });
+}
+
+/** 定期評価の点数表（logs ページの更新カードの中に出す。docs/EVALUATION-CRITERIA.md） */
+function renderEvaluation(e) {
+  const fmt = (v) => {
+    const t = (Math.round(v * 100) / 100).toFixed(2);
+    return t.endsWith("0") ? t.slice(0, -1) : t; // 3.40 → 3.4 / 3.39 → 3.39 / 4.00 → 4.0
+  };
+  const pct = (v) => r1(Math.max(0, Math.min(100, ((v - 1) / 4) * 100)));
+  const diff = e.previous != null ? Math.round((e.total - e.previous) * 100) / 100 : null;
+  const met = e.total >= e.target;
+  const rows = e.rows.map((r) => `                                        <tr>
+                                            <th scope="row">${h(r.name)}<span class="log-eval-weight">${h(r.weight)}%</span></th>
+                                            <td class="log-eval-score">${r.score == null ? '<span class="log-eval-na">未評価</span>' : `<span class="log-eval-bar" aria-hidden="true"><span style="width:${pct(r.score)}%"></span></span><strong>${h(fmt(r.score))}</strong>`}</td>
+                                            <td class="log-eval-note">${h(r.note || "")}</td>
+                                        </tr>`).join("\n");
+  return `                            <section class="log-category log-eval">
+                                <p class="log-cat-badge eval">
+                                    <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+                                    品質評価
+                                </p>
+                                <div class="log-eval-total">
+                                    <span class="log-eval-total-num"><strong>${h(fmt(e.total))}</strong> / 5</span>
+                                    <span class="log-eval-target ${met ? "met" : "unmet"}">目標 ${h(fmt(e.target))}${met ? " 達成" : " 未達"}</span>
+${diff != null ? `                                    <span class="log-eval-diff ${diff < 0 ? "down" : "up"}">前回 ${h(fmt(e.previous))} から ${diff < 0 ? "" : "+"}${h(diff.toFixed(2))}</span>\n` : ""}                                </div>
+${e.summary ? `                                <p class="log-eval-summary">${h(e.summary)}</p>\n` : ""}                                <div class="log-eval-table-wrap">
+                                    <table class="log-eval-table">
+                                        <thead><tr><th scope="col">項目（配点）</th><th scope="col">点数</th><th scope="col">主な根拠</th></tr></thead>
+                                        <tbody>
+${rows}
+                                        </tbody>
+                                    </table>
+                                </div>
+${e.link ? `                                <p class="log-eval-link"><a href="${h(e.link)}" target="_blank" rel="noopener noreferrer">評価の詳細（GitHub） <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a></p>\n` : ""}                            </section>`;
+}
+
 export function loadUpdateLogs() {
   const logs = JSON.parse(readFileSync(join(WEBUI, "updatelogs.json"), "utf8"));
   if (!Array.isArray(logs) || !logs.length) throw new Error("updatelogs.json は空でない配列であること");
@@ -92,6 +148,7 @@ export function loadUpdateLogs() {
     if (i > 0 && l.date > logs[i - 1].date) throw new Error(`${where}: 新しい順に並べること（${l.date} が前の ${logs[i - 1].date} より新しい）。新しい更新は配列の先頭に追加する`);
     if (l.lines != null && typeof l.lines !== "string") throw new Error(`${where}: lines は文字列（例 "59,112"）`);
     if (l.image != null && typeof l.image !== "string") throw new Error(`${where}: image は文字列`);
+    if (l.evaluation != null) validateEvaluation(l.evaluation, `${where}.evaluation`);
     const d = l.details;
     const okList = (a) => Array.isArray(a) && a.every((s) => typeof s === "string");
     if (!(okList(d) || (d && typeof d === "object" && Object.values(d).every(okList)))) {
@@ -400,6 +457,7 @@ ${items.map((d) => `                                            <li>${h(d)}</li>
     : `                            <ul class="log-plain-list">
 ${(Array.isArray(log.details) ? log.details : []).map((d) => `                                    <li>${h(d)}</li>`).join("\n")}
                             </ul>`;
+  const evalHtml = log.evaluation ? renderEvaluation(log.evaluation) + "\n" : "";
   return `                <li class="card log-card ${index >= 10 ? "hidden-log" : ""}">
                     <h3 class="log-date">
                         <span class="log-date-text">${h(log.date)}</span>
@@ -408,7 +466,7 @@ ${index === 0 ? `                            <span class="log-latest-tag">最新
 ${log.lines != null ? `                            <div class="log-lines-badge">
                                 <i class="fa-solid fa-code" aria-hidden="true"></i>
                                 <span>${h(log.lines)} lines</span>
-                            </div>\n` : ""}${body}
+                            </div>\n` : ""}${evalHtml}${body}
 ${log.image != null ? `                            <img src="${h(log.image)}" class="log-image" alt="更新履歴の画面例" loading="lazy">\n` : ""}                    </div>
                 </li>`;
 }).join("\n")}

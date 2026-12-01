@@ -500,3 +500,146 @@
         flex-direction: column-reverse;
     }
 }
+
+/* ---------- 品質評価（定期評価の点数表。docs/EVALUATION-CRITERIA.md） ---------- */
+.log-cat-badge.eval {
+    background-color: #f6e3f0;
+    color: #8c1762;
+    border: 1px solid #ebc6df;
+}
+
+.log-eval {
+    margin-bottom: 14px;
+}
+
+.log-eval-total {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+    margin: 2px 0 6px;
+}
+
+.log-eval-total-num {
+    color: #343144;
+    font-size: 0.95rem;
+}
+
+.log-eval-total-num strong {
+    font-size: 1.9rem;
+    font-weight: 800;
+    color: #B11E7C;
+    font-variant-numeric: tabular-nums;
+}
+
+.log-eval-target,
+.log-eval-diff {
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 2px 10px;
+    border-radius: 999px;
+}
+
+.log-eval-target.met { background: #dcf5e8; color: #14663c; }
+.log-eval-target.unmet { background: #fff1d6; color: #7a4e00; }
+.log-eval-diff.up { background: #e4eefc; color: #1b4f8f; }
+.log-eval-diff.down { background: #ffe6e6; color: #b3261e; }
+
+.log-eval-summary {
+    margin: 0 0 8px;
+    color: #343144;
+    font-size: 0.92rem;
+    line-height: 1.75;
+}
+
+.log-eval-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.log-eval-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+    color: #343144;
+}
+
+.log-eval-table th,
+.log-eval-table td {
+    padding: 7px 8px;
+    border-bottom: 1px solid rgba(177, 30, 124, 0.12);
+    text-align: left;
+    vertical-align: top;
+}
+
+.log-eval-table thead th {
+    font-size: 0.74rem;
+    color: #6b6678;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.log-eval-table tbody tr:last-child th,
+.log-eval-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.log-eval-table th[scope="row"] {
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.log-eval-weight {
+    margin-left: 6px;
+    font-weight: 500;
+    font-size: 0.74rem;
+    color: #6b6678;
+}
+
+.log-eval-score {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.log-eval-bar {
+    display: inline-block;
+    width: 56px;
+    height: 6px;
+    margin-right: 8px;
+    border-radius: 999px;
+    background: #f3e6ef;
+    overflow: hidden;
+    vertical-align: middle;
+}
+
+.log-eval-bar span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #d63b97, #8a4fff);
+}
+
+.log-eval-na {
+    color: #6b6678;
+    font-size: 0.8rem;
+}
+
+.log-eval-note {
+    min-width: 14em;
+    line-height: 1.6;
+}
+
+.log-eval-link {
+    margin: 8px 0 0;
+    font-size: 0.85rem;
+}
+
+.log-eval-link a {
+    color: #B11E7C;
+    font-weight: 700;
+}
+
+@media (max-width: 560px) {
+    .log-eval-table th[scope="row"] { white-space: normal; }
+    .log-eval-bar { display: none; }
+}
