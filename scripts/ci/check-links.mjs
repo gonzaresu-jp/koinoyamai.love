@@ -1,7 +1,9 @@
 // =============================================================================
 // 静的ページのリンクチェック（docs/EVALUATION-CRITERIA.md の「リンクチェック」）
 // =============================================================================
-// 対象: scripts/build/render-pages.mjs が書き出す webui/*.html（実行時ページは *.fallback.html）。
+// 対象: scripts/build/render-pages.mjs が書き出す webui/*.html（実行時ページは *.fallback.html と、
+//       scripts/ci/fixtures/ の固定データで組み立てた版の両方）と、その JSON-LD の URL。
+//       /api/ へのリンクは routes/*.js・server.js の app.get と照らして、存在する GET の口かを見る。
 // 依存の追加なし（HTML の解析は既存の cheerio、HTTP は Node 標準の fetch）。
 //
 // 内部リンク（/〜 と https://koinoyamai.love/〜）:
@@ -27,11 +29,20 @@
 //     fetch（undici）はこの上限に --max-http-header-size を使うので、外部も見るときは付ける。
 // =============================================================================
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as cheerio from "cheerio";
-import { buildOutputName, listPages, SITE } from "../build/render-pages.mjs";
+import { buildOutputName, isRuntimePage, listPages, renderRuntimePage, SITE } from "../build/render-pages.mjs";
+
+// 実行時ページ（index / archive）は本番では Node が最新の JSON で組み立てる。控え（*.fallback.html）は
+// データ無しなので、データ由来の部分（通知履歴・アーカイブ一覧・JSON-LD）のリンクを見られない
+// （#185: 初期表示のサムネイルが存在しない /api/thumbnail/:id を指していたのを CI が見逃した）。
+// そこで固定のデータ（scripts/ci/fixtures/）でも組み立てて、同じ規則で検査する。
+const RUNTIME_FIXTURES = {
+  history: join(dirname(fileURLToPath(import.meta.url)), "fixtures", "runtime-history.json"),
+  archive: join(dirname(fileURLToPath(import.meta.url)), "fixtures", "runtime-archive.json"),
+};
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const WEBUI = join(ROOT, "webui");
@@ -72,9 +83,8 @@ function collect() {
     if (!found.has(key)) found.set(key, new Set());
     found.get(key).add(page);
   };
-  for (const src of listPages()) {
-    const page = buildOutputName(src);
-    const $ = cheerio.load(readFileSync(join(WEBUI, page), "utf8"));
+  const scan = (html, page) => {
+    const $ = cheerio.load(html);
     const base = new URL($('link[rel="canonical"]').attr("href") || "/", `${SITE}/`).href;
     for (const [sel, attr] of SELECTORS) {
       $(sel).each((_, el) => {
@@ -84,9 +94,44 @@ function collect() {
         for (const v of values) if (v) add(v, page, base);
       });
     }
+    // JSON-LD の URL（url / thumbnailUrl / image など）。検索エンジンが辿るので同じ規則で見る
+    $('script[type="application/ld+json"]').each((_, el) => {
+      let data;
+      try { data = JSON.parse($(el).text()); } catch { return; }
+      const walk = (v, key) => {
+        if (typeof v === "string") {
+          if (/(^|[a-z])(url|image|logo)$/i.test(key || "") && /^(https?:\/\/|\/)/i.test(v)) add(v, `${page}（JSON-LD）`, base);
+        } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
+        else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
+      };
+      walk(data, "");
+    });
+  };
+  for (const src of listPages()) {
+    const page = buildOutputName(src);
+    scan(readFileSync(join(WEBUI, page), "utf8"), page);
+    if (isRuntimePage(src)) scan(renderRuntimePage(src, RUNTIME_FIXTURES), `${src}（データ付き）`);
   }
   return found;
 }
+
+// ---- API へのリンク ---------------------------------------------------------
+// /api/ は Node の API でファイルではない。ルートの定義（routes/*.js・server.js の app.get）と照らして、
+// 存在する GET の口かを確かめる（:param は 1 段、* は任意）。
+function apiGetRoutes() {
+  const files = [join(ROOT, "server.js"), ...readdirSync(join(ROOT, "routes")).filter((f) => f.endsWith(".js")).map((f) => join(ROOT, "routes", f))];
+  const re = /app\.get\(\s*(["'`])(\/api\/[^"'`]+)\1/g;
+  const out = [];
+  for (const f of files) {
+    const src = readFileSync(f, "utf8");
+    for (const m of src.matchAll(re)) {
+      const pattern = m[2].replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\\\*/g, ".*").replace(/:[A-Za-z_]\w*/g, "[^/]+");
+      out.push(new RegExp(`^${pattern}/?$`));
+    }
+  }
+  return out;
+}
+const API_ROUTES = apiGetRoutes();
 
 // ---- 内部リンク -------------------------------------------------------------
 const isFile = (p) => existsSync(p) && statSync(p).isFile();
@@ -109,6 +154,10 @@ function resolveInternal(pathname) {
 function checkInternal(path, pages) {
   if (config.internalSkipPrefixes.some((s) => path.startsWith(s.prefix))) return null;
   if (config.internalSkipSuffixes.some((s) => path.toLowerCase().endsWith(s.suffix))) return null;
+  if (path.startsWith("/api/")) {
+    if (API_ROUTES.some((r) => r.test(path))) return null;
+    return { url: path, pages, reason: "対応する GET の API（routes/*.js・server.js の app.get）が無い" };
+  }
   // 実行時ページ（index.html / archive.html）は git 管理外。控え（*.fallback.html）があれば可
   if (resolveInternal(path)) return null;
   return { url: path, pages, reason: "webui/ 配下に対応するファイルが無い" };

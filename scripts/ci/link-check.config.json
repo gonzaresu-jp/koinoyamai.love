@@ -28,10 +28,6 @@
   ],
   "internalSkipPrefixes": [
     {
-      "prefix": "/api/",
-      "reason": "Node の API（ビルド成果物ではない）"
-    },
-    {
       "prefix": "/fontawesome-free-7.2.0-web/",
       "reason": "サーバー上の symlink（git 管理外・.gitignore）"
     },
