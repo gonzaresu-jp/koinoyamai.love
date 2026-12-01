@@ -27,7 +27,7 @@ module.exports = {
     ok("ジャンルは多い順、「お知らせ」は数えない", s.streams.categories[0].name === "雑談" && s.streams.categories[0].count === 3 && !s.streams.categories.some((c) => c.name === "お知らせ"));
     ok("再生数の多い順・最長の配信", s.streams.topViewed.map((x) => x.video_id).join() === "b,a,c" && s.streams.longest.video_id === "b");
     ok("ゲーム・コラボ", s.streams.games[0].name === "Minecraft" && s.streams.collaborators[0].name === "ゆい");
-    ok("流行語は上位 10 語", yr.summarizeBuzzwords({ 2026: { buzzwords: Array.from({ length: 12 }, (_, i) => ({ word: `w${i}`, count: i })) } }, 2026).length === 10
+    ok("流行語は上位 20 語", yr.summarizeBuzzwords({ 2026: { buzzwords: Array.from({ length: 25 }, (_, i) => ({ word: `w${i}`, count: i })) } }, 2026).length === 20
       && yr.summarizeBuzzwords({}, 2026).length === 0);
 
     // 年末までは final: false、年が明けたら true

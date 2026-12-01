@@ -114,11 +114,11 @@ function summarizeVideos(videos, year) {
   };
 }
 
-/** 流行語（スナップショットの年別データ）→ 上位 10 語 */
+/** 流行語（スナップショットの年別データ）→ 上位 20 語 */
 function summarizeBuzzwords(buzzwords, year) {
   const y = buzzwords && buzzwords[String(year)];
   const list = y && Array.isArray(y.buzzwords) ? y.buzzwords : [];
-  return list.slice(0, 10).map((b) => ({ word: String(b.word || ""), count: Number(b.count) || 0 })).filter((b) => b.word);
+  return list.slice(0, 20).map((b) => ({ word: String(b.word || ""), count: Number(b.count) || 0 })).filter((b) => b.word);
 }
 
 /** 通知の記録 → プラットフォームごとの数（その年・JST） */
