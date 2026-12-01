@@ -129,6 +129,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `fanbox.js` | Fanbox 投稿監視。`startPolling/checkFanboxPosts` |
 | `twitch.js` | Twitch ポーリング。`startTwitchPolling` |
 | `bilibili-live.js` / `bilibili-dynamic.js` | Bilibili 直播/动态 監視 |
+| `bilibili-wbi.js` | bilibili WBI 署名（nav から img/sub_key → mixin_key・`w_rid` 付与。-352 時 1 回リトライ。dynamic 専用、live は未使用） |
 | `ytcommunity.js` | YouTube コミュニティ投稿監視 |
 | `gipt.js` | gipt（チケット等）監視 |
 | `twitter-media-saver.js` | Twitter メディア保存 |
