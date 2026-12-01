@@ -24,7 +24,8 @@ const {
 const ARCHIVE_API_BASE = (process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766").replace(/\/+$/, "");
 
 const JSON_TIMEOUT_MS = 12000;
-const SEARCH_TIMEOUT_MS = 25000;
+// 回帰テスト [24] が短くして使う（本番は既定値）
+const SEARCH_TIMEOUT_MS = Number(process.env.ARCHIVE_SEARCH_TIMEOUT_MS) || 25000;
 const THUMB_TIMEOUT_MS = 15000;
 
 // 上流は単一プロセスの Python HTTP サーバなので、短時間の再問い合わせはキャッシュで吸収する
@@ -79,14 +80,35 @@ function markUpstream(healthy, err) {
   if (!healthy) upstreamState.lastError = String((err && err.message) || err);
 }
 
-/** 上流の /api/health を短タイムアウトで確認し状態を更新する */
-async function refreshHealth() {
-  try {
-    const res = await fetchUpstream("/api/health", 3000);
-    markUpstream(res.ok, res.ok ? null : new Error(`HTTP ${res.status}`));
-  } catch (err) {
-    markUpstream(false, err);
+/** 上流の /api/health を短タイムアウトで確認し状態を更新する（同時に走るのは 1 本だけ） */
+let healthCheck = null;
+function refreshHealth() {
+  if (!healthCheck) {
+    healthCheck = (async () => {
+      try {
+        const res = await fetchUpstream("/api/health", 3000);
+        markUpstream(res.ok, res.ok ? null : new Error(`HTTP ${res.status}`));
+      } catch (err) {
+        markUpstream(false, err);
+      }
+    })().finally(() => { healthCheck = null; });
   }
+  return healthCheck;
+}
+
+/**
+ * 上流への問い合わせが失敗したときの記録。
+ * - 接続できない（ECONNREFUSED 等）: ダウンとみなし、cooldown（HEALTH_TTL_MS）に入る
+ * - タイムアウト: 重い検索 1 件で全体をダウン扱いにしない。/api/health で生死を確かめ、
+ *   応答がなければそこでダウンになる（上流は単一プロセスで、重い全文検索の間は他の要求も遅れる。
+ *   以前はタイムアウト 1 件で 15 秒間すべてのアーカイブ API が 503 になっていた #178）
+ */
+function noteUpstreamFailure(err) {
+  if (err && err.name === "AbortError") {
+    refreshHealth().catch(() => {});
+    return;
+  }
+  markUpstream(false, err);
 }
 
 async function fetchUpstream(pathWithQuery, timeoutMs) {
@@ -109,6 +131,27 @@ function serveStaleOrNull(res, cacheKey) {
   return null;
 }
 
+// 同じ URL への同時の問い合わせは上流へ 1 本にまとめる（単一プロセスの上流に同じ重い検索を重ねない）
+const inflight = new Map();
+
+/** 上流から JSON を取る。結果は { status, ok, body } / { error } / { parseError } */
+async function fetchJsonOnce(pathWithQuery, timeoutMs) {
+  let upstream;
+  try {
+    upstream = await fetchUpstream(pathWithQuery, timeoutMs);
+  } catch (err) {
+    noteUpstreamFailure(err);
+    return { error: err };
+  }
+  // 成功したらヘルス状態を復旧させる
+  markUpstream(true, null);
+  try {
+    return { status: upstream.status, ok: upstream.ok, body: await upstream.json() };
+  } catch {
+    return { parseError: true };
+  }
+}
+
 /** 上流の JSON をキャッシュ付きで中継する */
 async function proxyJson(res, pathWithQuery, { timeoutMs = JSON_TIMEOUT_MS, useCache = true } = {}) {
   if (useCache) {
@@ -126,13 +169,21 @@ async function proxyJson(res, pathWithQuery, { timeoutMs = JSON_TIMEOUT_MS, useC
     return res.status(503).json({ error: "アーカイブAPIが現在利用できません（前回の接続失敗から復旧待ち）" });
   }
 
-  let upstream;
-  try {
-    upstream = await fetchUpstream(pathWithQuery, timeoutMs);
-  } catch (err) {
-    markUpstream(false, err);
+  let pending = useCache ? inflight.get(pathWithQuery) : null;
+  const shared = Boolean(pending);
+  if (!pending) {
+    pending = fetchJsonOnce(pathWithQuery, timeoutMs);
+    if (useCache) {
+      inflight.set(pathWithQuery, pending);
+      pending.finally(() => inflight.delete(pathWithQuery)).catch(() => {});
+    }
+  }
+  const result = await pending;
+
+  if (result.error) {
+    const err = result.error;
     const aborted = err && err.name === "AbortError";
-    // ダウン時は stale があればそれを返す
+    // 失敗時は stale があればそれを返す
     const stale = useCache ? serveStaleOrNull(res, pathWithQuery) : null;
     if (stale) return stale;
     return res.status(aborted ? 504 : 502).json({
@@ -140,20 +191,13 @@ async function proxyJson(res, pathWithQuery, { timeoutMs = JSON_TIMEOUT_MS, useC
       detail: String((err && err.message) || err),
     });
   }
-
-  // 成功したらヘルス状態を復旧させる
-  markUpstream(true, null);
-
-  let body;
-  try {
-    body = await upstream.json();
-  } catch {
+  if (result.parseError) {
     return res.status(502).json({ error: "アーカイブAPIの応答を解釈できません" });
   }
 
-  if (useCache && upstream.ok) cacheSet(pathWithQuery, { status: upstream.status, body });
-  res.set("X-Archive-Cache", "MISS");
-  return res.status(upstream.status).json(body);
+  if (useCache && result.ok && !shared) cacheSet(pathWithQuery, { status: result.status, body: result.body });
+  res.set("X-Archive-Cache", shared ? "SHARED" : "MISS");
+  return res.status(result.status).json(result.body);
 }
 
 /** クエリから許可したキーだけを取り出して上流へ渡す */
@@ -264,7 +308,7 @@ function register(app) {
     try {
       upstream = await fetchUpstream(`/api/transcript/${id}?from_ms=1&to_ms=2`, JSON_TIMEOUT_MS);
     } catch (err) {
-      markUpstream(false, err);
+      noteUpstreamFailure(err);
       return res.status(504).json({ error: "アーカイブAPIに接続できません", has_transcript: null, source: null });
     }
     let value;
