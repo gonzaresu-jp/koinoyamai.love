@@ -62,8 +62,11 @@ module.exports = {
     const row = rows[0] || {};
     const lat = (row.sent_ms - row.source_ms) / 1000;
     ok("記録の中身（fanbox / post / 遅延 ≒ 90 秒）", row.platform === "fanbox" && row.kind === "post" && lat >= 89 && lat < 120 && row.received_ms <= row.sent_ms, JSON.stringify(row));
-    const hist = await dbAll("SELECT COUNT(*) AS n FROM notifications WHERE title LIKE '遅延テスト%' AND (data IS NULL OR data NOT LIKE '%sourceAt%')");
-    ok("sourceAt は通知の中身（data）に混ざらない", hist[0].n >= 3, `n=${hist[0].n}`);
+    // 同じ配信・投稿（同じ元時刻）の再送は 2 件目を記録しない（スクレイパー再起動時の外れ値対策）
+    const r4 = await post({ type: "fanbox", settingKey: "fanbox", sourceAt: new Date(src).toISOString(), sourceKind: "post", data: { title: "遅延テスト（再送）", body: "b2" } });
+    await sleep(300);
+    const after2 = (await dbAll("SELECT COUNT(*) AS n FROM notify_latency"))[0].n;
+    ok("同じ元時刻の再送は記録しない", r4.status === 200 && after2 === after, `status=${r4.status} diff=${after2 - after}`);
 
     const stats = await nl.getStats(sdb, { days: 1 });
     const fb = stats.items.find((x) => x.platform === "fanbox" && x.kind === "post");

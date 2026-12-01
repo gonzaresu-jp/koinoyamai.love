@@ -36,6 +36,7 @@ function createTables(db) {
     sent_ms INTEGER NOT NULL
   )`);
   db.run("CREATE INDEX IF NOT EXISTS idx_notify_latency_sent ON notify_latency (sent_ms)");
+  db.run("CREATE INDEX IF NOT EXISTS idx_notify_latency_source ON notify_latency (platform, kind, source_ms)");
 }
 
 /** sourceAt（ISO 文字列 / epoch ミリ秒 / epoch 秒）をミリ秒にする。読めなければ null */
@@ -76,9 +77,12 @@ function record(db, r) {
   if (sent - source > MAX_LATENCY_MS) return false;
   // 時計のずれで元時刻が少し未来に見える分は 0 に寄せる
   const src = Math.min(source, received);
+  // 同じ元時刻（＝同じ配信・投稿）の 2 回目以降は記録しない。スクレイパーの再起動で
+  // 同じ配信の開始通知がもう一度送られたとき、それを「何時間も遅れた通知」として数えないため
   db.run(
-    "INSERT INTO notify_latency (platform, kind, source_ms, received_ms, sent_ms) VALUES (?, ?, ?, ?, ?)",
-    [platform, kind, src, received, sent],
+    "INSERT INTO notify_latency (platform, kind, source_ms, received_ms, sent_ms) " +
+    "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM notify_latency WHERE platform = ? AND kind = ? AND source_ms = ?)",
+    [platform, kind, src, received, sent, platform, kind, src],
     (err) => { if (err) console.error("[notify-latency] insert err:", err.message); }
   );
   maybePrune(db, sent);

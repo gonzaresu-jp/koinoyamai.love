@@ -176,7 +176,8 @@ function register(app, db) {
       } else { console.log("[/api/notify] FCM not configured; skipping Android"); }
 
       const sentCount = webSentCount + androidSentCount;
-      recordLatency(type);
+      // 宛先があるのに 1 件も届かなかった通知は「送信できた時刻」が無いので記録しない
+      if (sentCount > 0 || total + androidTotal === 0) recordLatency(type);
       console.log(`[/api/notify] Done: ${sentCount}/${total + androidTotal} (web=${webSentCount}, android=${androidSentCount})`);
       res.json({ success: true, message: `Notification sent to ${sentCount} clients`, sentCount, totalCount: total + androidTotal, detailsSummary: { attempted: total + androidTotal, succeeded: sentCount, failed: total + androidTotal - sentCount }, webPush: { sentCount: webSentCount, totalCount: total }, android: { sentCount: androidSentCount, totalCount: androidTotal } });
     });
