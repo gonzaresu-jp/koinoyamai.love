@@ -6,6 +6,7 @@ const sse = require("../services/sse");
 const { isPlainObject, str, ValidationError } = require("../lib/validate");
 const { scheduleHistoryJsonUpdate } = require("../services/history");
 const { scheduleNotificationStatsUpdate } = require("../services/notification-stats");
+const notifyLatency = require("../services/notify-latency");
 
 const notifyLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, message: { error: "Too many notify requests, please try again later." } });
 
@@ -50,6 +51,14 @@ function register(app, db) {
   const NOTIFY_TEXT_LIMITS = { title: 500, body: 4000, url: 2048, icon: 2048, image: 2048 };
 
   app.post("/api/notify", notifyLimiter, requireNotifyToken, verifyNotifyHmac, (req, res) => {
+    const receivedMs = Date.now();
+    // 通知遅延の計測用（任意）。元の投稿・配信開始の時刻と種類。値がおかしくても通知は止めない
+    const latencySrc = isPlainObject(req.body) ? { sourceAt: req.body.sourceAt, kind: req.body.sourceKind } : {};
+    const recordLatency = (platform) => {
+      try {
+        notifyLatency.record(db, { platform, kind: latencySrc.kind, sourceAt: latencySrc.sourceAt, receivedMs, sentMs: Date.now() });
+      } catch (e) { console.error("[/api/notify] latency record err:", e?.message); }
+    };
     let data;
     let type;
     let settingKey;
@@ -89,6 +98,7 @@ function register(app, db) {
         [data.title || "テスト", data.body || "", data.url || null, data.icon || null, data.image || null, settingKey || type, "test", data.tweet_id || null]);
       scheduleHistoryJsonUpdate();
       scheduleNotificationStatsUpdate();
+      recordLatency(type);
       console.log("[/api/notify] suppressed (DISABLE_NOTIFICATIONS) — logged to test DB only");
       return res.json({ success: true, message: "Notification suppressed (test env)", sentCount: 0, totalCount: 0, suppressed: true });
     }
@@ -166,6 +176,7 @@ function register(app, db) {
       } else { console.log("[/api/notify] FCM not configured; skipping Android"); }
 
       const sentCount = webSentCount + androidSentCount;
+      recordLatency(type);
       console.log(`[/api/notify] Done: ${sentCount}/${total + androidTotal} (web=${webSentCount}, android=${androidSentCount})`);
       res.json({ success: true, message: `Notification sent to ${sentCount} clients`, sentCount, totalCount: total + androidTotal, detailsSummary: { attempted: total + androidTotal, succeeded: sentCount, failed: total + androidTotal - sentCount }, webPush: { sentCount: webSentCount, totalCount: total }, android: { sentCount: androidSentCount, totalCount: androidTotal } });
     });

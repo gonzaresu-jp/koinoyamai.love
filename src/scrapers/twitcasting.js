@@ -58,7 +58,8 @@ async function retryAsync(fn, retries=3, baseDelay=300) {
     }
 }
 
-async function sendNotify(screenId, movieId, title = '【ツイキャス】ライブ配信', body = '', image = null) {
+// sourceAt: 配信開始の時刻（通知遅延の計測用。docs/EVALUATION-CRITERIA.md 3.1）。不明なら null
+async function sendNotify(screenId, movieId, title = '【ツイキャス】ライブ配信', body = '', image = null, sourceAt = null) {
     if (DISABLE_NOTIFICATIONS) {
         console.log(`[${screenId}] notify suppressed (DISABLE_NOTIFICATIONS) - movie ${movieId}`);
         return;
@@ -81,7 +82,8 @@ async function sendNotify(screenId, movieId, title = '【ツイキャス】ラ�
         // settingKey は購読者の通知ON/OFF設定・履歴のplatform列・カスタムリンク変換の
         // キーになる。screenId を入れると settings['c:koinoya_mai'] を見に行ってしまい
         // ツイキャスのOFF設定が一切効かなくなるため、固定キーを渡す。
-        settingKey: 'twitcasting'
+        settingKey: 'twitcasting',
+        ...(sourceAt ? { sourceAt, sourceKind: 'live' } : {})
     };
 
     let agent;
@@ -333,7 +335,9 @@ async function checkLiveStatus(screenId){
                         thumbUrl = 'https://' + thumbUrl.slice(7);
                     }
                     try {
-                        await sendNotify(screenId, currentLiveId, notifyTitle, notifyBody, thumbUrl);
+                        // API v2 の movie.created は配信開始の UNIX 秒
+                        const liveStartedAt = movie.created ? Number(movie.created) * 1000 : (movie.started_at || null);
+                        await sendNotify(screenId, currentLiveId, notifyTitle, notifyBody, thumbUrl, liveStartedAt);
                     } catch (e) {
                         console.error(`[${screenId}] sendNotify error:`, e && (e.stack || e.message) ? (e.stack || e.message) : e);
                     }

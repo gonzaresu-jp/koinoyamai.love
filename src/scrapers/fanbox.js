@@ -65,11 +65,13 @@ async function checkFanboxPosts() {
 
     const currentIds = [];
     const postTitleMap = new Map();
+    const postPublishedMap = new Map(); // 通知遅延の計測用（docs/EVALUATION-CRITERIA.md 3.1）
     
     items.forEach(item => {
       const id = parseInt(item.id, 10);
       currentIds.push(id);
       postTitleMap.set(id, item.title);
+      if (item.publishedDatetime) postPublishedMap.set(id, item.publishedDatetime);
     });
 
     console.log(`Fanbox: 取得した最新の投稿ID: ${currentIds.join(', ')}`);
@@ -113,6 +115,7 @@ async function checkFanboxPosts() {
       const payload = {
         type: 'fanbox',
         settingKey: 'fanbox',
+        ...(postPublishedMap.get(newId) ? { sourceAt: postPublishedMap.get(newId), sourceKind: 'post' } : {}),
         data: {
           title: '【Fanbox】恋乃夜まい｜pixivFANBOX',
           body: postTitle || undefined,

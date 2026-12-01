@@ -186,6 +186,13 @@ function summarizeTweetForLog(t) {
 }
 
 // --- 通知送信 ---
+// X の snowflake ID → 投稿時刻（ミリ秒）。ID でなければ null
+function tweetTimeMs(id) {
+  const s = String(id == null ? '' : id);
+  if (!/^\d{15,20}$/.test(s)) return null;
+  try { return Number((BigInt(s) >> 22n) + 1288834974657n); } catch { return null; }
+}
+
 async function sendNotify(username, tweet, settingKey, sendText) {
   if (DISABLE_NOTIFICATIONS) {
     console.log(`[${username}] notify suppressed (DISABLE_NOTIFICATIONS) - tweet ${tweet.id}`);
@@ -195,9 +202,13 @@ async function sendNotify(username, tweet, settingKey, sendText) {
         ? tweet.text.replace(/\s+/g, ' ').trim().slice(0, 200) + (tweet.text.length > 200 ? '…' : '')
         : "クリックでツイートを開きます";
 
+  // 通知遅延の計測用（docs/EVALUATION-CRITERIA.md 3.1）。投稿時刻は snowflake ID から出す。
+  // リポストは ID も時刻も元ツイートのものになり得て遅延として意味をなさないので送らない。
+  const tweetAt = tweet.isRepost ? null : (tweetTimeMs(tweet.id) || tweet.datetime || null);
   const payload = {
     type: "twitter",
     settingKey: settingKey,
+    ...(tweetAt ? { sourceAt: tweetAt, sourceKind: 'post' } : {}),
     data: {
       title: tweet.isRepost ? `リポスト (@${username})` : (tweet.isQuote ? `引用ツイート (@${username})` : `新着ツイート (@${username})`),
       body: notificationBody,

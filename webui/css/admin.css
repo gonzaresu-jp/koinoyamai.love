@@ -1153,3 +1153,19 @@ select:focus {
     .arc-tabbar { display: flex; }
     [data-panel="archive"] .arc-tab { flex: 1 1 0; }
 }
+
+/* ===== 通知遅延タブ ===== */
+.nl-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.nl-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.nl-table th, .nl-table td { padding: 8px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid rgba(177, 30, 124, 0.10); color: var(--mai-text); }
+.nl-table thead th { font-size: 0.75rem; color: #7a7588; font-weight: 700; vertical-align: bottom; }
+.nl-table thead th small { font-weight: 500; }
+.nl-table th[scope="row"], .nl-table thead th:first-child { text-align: left; font-weight: 700; }
+.nl-table tbody tr:last-child th, .nl-table tbody tr:last-child td { border-bottom: 0; }
+.nl-score { display: inline-block; min-width: 3em; text-align: center; padding: 2px 8px; border-radius: 999px; font-weight: 800; font-size: 0.78rem; cursor: help; }
+.nl-score-5 { background: #e3f4e5; color: #1b5e20; }
+.nl-score-4 { background: #eaf4d9; color: #33691e; }
+.nl-score-3 { background: #fff4d6; color: #8a5a00; }
+.nl-score-2 { background: #fde7d9; color: #a84300; }
+.nl-score-1 { background: #fdecea; color: #b71c1c; }
+.nl-score-na { background: transparent; color: #9a95a8; cursor: default; }

@@ -592,6 +592,7 @@ function createWebhookApp(opts = {}) {
                     const payload = {
                         type: 'youtube',
                         settingKey: 'youtube',
+                        ...(publishedStr ? { sourceAt: publishedStr, sourceKind: 'planned' } : {}),
                         data: {
                             title: `【予定】`,
                             body: `${title}`,
@@ -628,6 +629,7 @@ function createWebhookApp(opts = {}) {
                     const payload = {
                         type: 'youtube',
                         settingKey: 'youtube',
+                        ...(live.actualStartTime ? { sourceAt: live.actualStartTime, sourceKind: 'live' } : {}),
                         data: {
                             title: `【ライブ】`,
                             body: `${title}`,
@@ -681,9 +683,11 @@ function createWebhookApp(opts = {}) {
                     // If rec is empty => new/newly detected (ログにない)
                     if (recIsEmpty) {
                         // 1) send notify
+                        const videoPublishedAt = item.snippet?.publishedAt || publishedStr || null;
                         const notifyPayload = {
                             type: 'youtube',
                             settingKey: 'youtube',
+                            ...(videoPublishedAt ? { sourceAt: videoPublishedAt, sourceKind: 'video' } : {}),
                             data: {
                                 title: `【動画】`,
                                 body: `${title}`,
@@ -984,6 +988,7 @@ async function notifyPlannedFromRss(item, publishedStr, title) {
     const payload = {
         type: 'youtube',
         settingKey: 'youtube',
+        ...(publishedStr ? { sourceAt: publishedStr, sourceKind: 'planned' } : {}),
         data: {
             title: `【予定】`,
             body: `${title}`,
@@ -1024,9 +1029,11 @@ async function notifyLiveFromRss(item, title) {
     const preNoticeSent = await hasSentPreNotice(videoId);
     const startChannel = startNotificationChannel(preNoticeSent);
 
+    const liveStartedAt = item.liveStreamingDetails?.actualStartTime || null;
     const payload = {
         type: 'youtube',
         settingKey: 'youtube',
+        ...(liveStartedAt ? { sourceAt: liveStartedAt, sourceKind: 'live' } : {}),
         data: {
             title: `【ライブ】`,
             body: `${title}`,
