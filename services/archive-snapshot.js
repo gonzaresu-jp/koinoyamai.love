@@ -99,7 +99,12 @@ function fetchMinutesVideoIds(db) {
   });
 }
 
-/** nassy から全公開動画一覧をページング取得する */
+/**
+ * nassy から全公開動画一覧をページング取得する。
+ * 上流は 1 回に返す件数を自分の上限（100 件）に切り詰めるので、「頼んだ件数より少ない＝最後のページ」とは
+ * 判断しない（以前はそう判断して先頭 100 件で止まり、アーカイブが 100 本しか出ていなかった）。
+ * total があれば total まで、無ければ空のページが返るまで読む。
+ */
 async function fetchAllVideos() {
   const all = [];
   let offset = 0;
@@ -111,7 +116,6 @@ async function fetchAllVideos() {
     if (!list.length) break;
     all.push(...list);
     offset += list.length;
-    if (list.length < PAGE_LIMIT) break;
     if (total !== null && offset >= total) break;
   }
   return { total: total ?? all.length, videos: all };
@@ -349,4 +353,5 @@ module.exports = {
   compareVideos,
   badgeFlagFromStatus,
   _setArchiveSnapshotForTest,
+  _fetchAllVideosForTest: fetchAllVideos,
 };
