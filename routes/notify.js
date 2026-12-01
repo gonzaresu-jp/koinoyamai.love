@@ -170,7 +170,10 @@ function register(app, db) {
               const result = await sendFcmNotification(fcm, row.fcm_token, transformedData, type, settingKey);
               const invalid = !result.sent && result.error && isInvalidFcmError(result.error);
               if (invalid) db.run("DELETE FROM android_devices WHERE fcm_token = ?", [row.fcm_token]);
-              return { sent: result.sent, result: result.sent ? "sent" : invalid ? "gone" : result.error ? "failed" : "skipped" };
+              // 失敗率の分類: トークンが無効（未登録・形式違い）だけを gone にする。invalid-argument は
+              // こちらのペイロードの不備でも起きるので failed として数える（削除の条件は従来どおり）
+              const tokenGone = invalid && /registration-token/.test(String(result.error?.code || ""));
+              return { sent: result.sent, result: result.sent ? "sent" : tokenGone ? "gone" : result.error ? "failed" : "skipped" };
             }
             const androidResults = await mapWithLimit(androidRows, ANDROID_CONCURRENCY, sendForAndroidRow);
             androidSentCount = androidResults.filter(r => r?.sent).length;

@@ -107,6 +107,9 @@ async function sendPushNotification(subscription, payload, isTest = false, outco
     const verdict = await pushGuard.check(subscription.endpoint);
     if (!verdict.ok) {
       console.warn("[push-guard] 送信を拒否", JSON.stringify({ reason: verdict.reason, host: verdict.hostname, addresses: verdict.addresses }));
+      // DNS の失敗（dns-failure / dns-timeout / dns-empty）は「届かなかった」ので failed として数える。
+      // 内部 IP 等の方針による拒否だけを skipped にする（DNS 障害で失敗率が 0% に見えないように）
+      if (/^dns-/.test(String(verdict.reason || ""))) mark("failed");
       return false; // DB 行は残す（404/410 の削除とは別経路）
     }
   }
@@ -373,7 +376,7 @@ async function mapWithLimit(items, limit, iterator) {
     while (true) {
       const i = idx++;
       if (i >= items.length) break;
-      try { results[i] = await iterator(items[i], i); } catch (e) { results[i] = { error: e?.message || String(e) }; }
+      try { results[i] = await iterator(items[i], i); } catch (e) { results[i] = { error: e?.message || String(e), result: "failed" }; }
     }
   });
   await Promise.all(workers);

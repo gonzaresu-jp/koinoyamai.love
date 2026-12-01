@@ -9,7 +9,12 @@ function register(app, db) {
     try {
       res.set("Cache-Control", "no-store");
       const days = Number(req.query.days) || 30;
-      const [latency, delivery] = await Promise.all([nl.getStats(db, { days }), nl.getDeliveryStats(db, { days })]);
+      const latency = await nl.getStats(db, { days });
+      // 送信失敗率の集計が失敗しても、遅延の表示は止めない
+      const delivery = await nl.getDeliveryStats(db, { days }).catch((e) => {
+        console.error("[/api/admin/notify-latency] delivery error:", e?.message);
+        return null;
+      });
       res.json({ ...latency, delivery });
     } catch (e) {
       console.error("[/api/admin/notify-latency] error:", e?.message);

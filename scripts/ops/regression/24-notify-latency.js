@@ -91,14 +91,17 @@ module.exports = {
       && nl.deliveryScore(9.99) === 2 && nl.deliveryScore(10) === 1 && nl.deliveryScore(null) === null);
     const fake2 = { run() { throw new Error("呼ばれてはいけない"); } };
     ok("宛先が 0 件の通知は記録しない", nl.recordDelivery(fake2, { platform: "twitter", sentMs: Date.now(), web: { sent: 0 }, android: null }) === false);
-    const dBefore = (await dbAll("SELECT COUNT(*) AS n FROM notify_delivery"))[0].n;
+    // 前後の差で見る（他の検査が先に記録していても結果がぶれないように）
+    const dv0 = await nl.getDeliveryStats(sdb, { days: 1 });
     nl.recordDelivery(sdb, { platform: "twitter", sentMs: Date.now(), web: { sent: 97, failed: 1, gone: 5 }, android: { sent: 1, failed: 1, gone: 1 } });
     await sleep(200);
-    const dAfter = (await dbAll("SELECT COUNT(*) AS n FROM notify_delivery"))[0].n;
     const dv = await nl.getDeliveryStats(sdb, { days: 1 });
-    ok("送信結果を記録して集計できる（gone は失敗率に入れない: 2 / 100 = 2%）",
-      dAfter - dBefore === 1 && dv.total.sent >= 98 && dv.total.failed >= 2 && dv.total.gone >= 6
-      && (dBefore > 0 || (dv.total.ratePct === 2 && dv.total.score === 3)), JSON.stringify(dv.total));
+    const dSent = dv.total.sent - dv0.total.sent, dFailed = dv.total.failed - dv0.total.failed, dGone = dv.total.gone - dv0.total.gone;
+    ok("送信結果を記録して集計できる（成功 98・失敗 2・無効 6）",
+      dv.notifications - dv0.notifications === 1 && dSent === 98 && dFailed === 2 && dGone === 6
+      && dv.web.sent - dv0.web.sent === 97 && dv.android.gone - dv0.android.gone === 1, JSON.stringify({ dSent, dFailed, dGone }));
+    const only = await nl.getDeliveryStats({ all: (sql, params, cb) => cb(null, [{ notifications: 1, ws: 97, wf: 1, wg: 5, asent: 1, af: 1, ag: 1 }]) }, { days: 1 });
+    ok("失敗率は gone を除いて計算する（2 / 100 = 2% → 3 点）", only.total.ratePct === 2 && only.total.score === 3, JSON.stringify(only.total));
 
     // 送信関数の結果の分類（実送信はしない: http(s) 以外の宛先は送らずに "skipped"）
     const notif = require(path.join(projectDir, "services", "notification.js"));
