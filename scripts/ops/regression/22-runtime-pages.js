@@ -50,6 +50,20 @@ module.exports = {
     ok("JSON-LD から </script> で脱出できない", !/<\/script>/i.test(ar.jsonLd) && ar.jsonLd.includes("\\u003C/script\\u003E"));
     ok("動画タイトルを本文でエスケープする", ar.body.includes("&lt;/script&gt;") && !ar.body.includes("</script>"));
     ok("データが無ければ本文も JSON-LD も空", mod.renderArchiveSsr(null).body === "" && mod.renderArchiveSsr(null).jsonLd === "");
+    // サムネイル: 上流のパス /api/thumbnail/:id をそのまま出すと 404（#185）。video_id があれば YouTube の CDN、
+    // 無ければこのサイトの中継 /api/archive/thumbnail/:id に読み替える。// 始まり（別ホスト）は出さない
+    const th = mod.renderArchiveSsr({ videos: [
+      { video_id: "Qs2UPojkiSw", title: "a", thumbnail: "/api/thumbnail/Qs2UPojkiSw" },
+      { title: "b", thumbnail: "/api/thumbnail/abc" },
+      { title: "c", thumbnail: "//evil.example/x.jpg" },
+    ] });
+    ok("アーカイブ初期表示のサムネイルが存在するパスを指す（/api/thumbnail/ を出さない）",
+      th.body.includes('src="https://i.ytimg.com/vi/Qs2UPojkiSw/mqdefault.jpg"')
+      && th.body.includes('src="/api/archive/thumbnail/abc"')
+      && !th.body.includes('"/api/thumbnail/') && !th.body.includes("evil.example")
+      && th.jsonLd.includes("https://i.ytimg.com/vi/Qs2UPojkiSw/hqdefault.jpg")
+      && !th.jsonLd.includes("/api/thumbnail/") && !th.jsonLd.includes("evil.example"),
+      th.body.slice(0, 200));
 
     // 3. 起動後に実行時ページが書き出される（server.js の start() → 1 秒まとめ）
     let files = [];

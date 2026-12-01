@@ -314,6 +314,23 @@ ${body !== "" ? `                                <p class="sns-body">${h(body)}<
  * データが無ければ空（archive.js が一覧を描画する）。カテゴリ・検索語での絞り込みは JS 側が行う
  * （canonical は常に /archive/ なので、検索エンジン向けの本文は絞り込み無しの一覧でよい）。
  */
+/**
+ * アーカイブ動画のサムネイル。archive.js と同じく YouTube の CDN を使う（ブラウザ・CF のキャッシュに乗る）。
+ * video_id が無いときだけデータの thumbnail を使う。その値は上流（アーカイブ API）のパス `/api/thumbnail/:id`
+ * なので、このサイトの中継 `/api/archive/thumbnail/:id` に読み替える（そのままだと 404。定期評価 #185 で検出）。
+ * @returns {{ img: string, ld: string }} img は <img src>、ld は JSON-LD 用の絶対 URL（無ければどちらも空）
+ */
+export function archiveThumb(row) {
+  const vid = isSet(row.video_id) ? phpTrim(phpStr(row.video_id)) : "";
+  if (/^[A-Za-z0-9_-]{6,20}$/.test(vid)) {
+    return { img: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`, ld: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` };
+  }
+  const raw = (isSet(row.thumbnail) ? phpTrim(phpStr(row.thumbnail)) : "").replace(/^\/api\/thumbnail\//, "/api/archive/thumbnail/");
+  if (/^https:\/\//i.test(raw)) return { img: raw, ld: raw };
+  if (/^\/(?!\/)/.test(raw)) return { img: raw, ld: SITE + raw };
+  return { img: "", ld: "" };
+}
+
 export function renderArchiveSsr(snapshot) {
   const rows = snapshot && Array.isArray(snapshot.videos)
     ? snapshot.videos.slice(0, 12).map((x) => (x && typeof x === "object" ? x : {}))
@@ -331,7 +348,7 @@ export function renderArchiveSsr(snapshot) {
         "@type": "VideoObject",
         name: isSet(row.title) ? row.title : "",
         url: isSet(row.url) ? row.url : "",
-        thumbnailUrl: SITE + (isSet(row.thumbnail) ? phpStr(row.thumbnail) : ""),
+        thumbnailUrl: archiveThumb(row).ld,
         uploadDate: isSet(row.stream_date_jst) ? `${phpStr(row.stream_date_jst).replace(/ /g, "T")}+09:00` : "",
       })),
     },
@@ -342,11 +359,10 @@ export function renderArchiveSsr(snapshot) {
     const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
     const date = isSet(row.stream_date_jst) ? phpStr(row.stream_date_jst).slice(0, 10) : "";
     const cat = isSet(row.category) ? phpStr(row.category) : "";
-    const rawThumb = isSet(row.thumbnail) ? phpTrim(phpStr(row.thumbnail)) : "";
-    const thumb = /^(\/|https?:\/\/)/i.test(rawThumb) ? rawThumb : "";
+    const thumb = archiveThumb(row).img;
     return `                <article class="ar-card">
 ${thumb !== "" ? `                    <div class="ar-thumb">
-                        <img src="${h(thumb)}" alt="${h(title)}" loading="lazy" decoding="async" />
+                        <img src="${h(thumb)}" alt="${h(title)}" width="480" height="270" loading="lazy" decoding="async" />
                     </div>\n` : ""}                    <div class="ar-body">
                         <h2 class="ar-title">
 ${url !== "" ? `                                <a href="${h(url)}" target="_blank" rel="noopener noreferrer">${h(title)}</a>` : `                                ${h(title)}`}
