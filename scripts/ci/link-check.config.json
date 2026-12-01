@@ -1,0 +1,67 @@
+{
+  "_comment": "scripts/ci/check-links.mjs の設定。externalSkipHosts は「ボットを弾く等で CI から機械的に確認できないホスト」。追加するときは reason に理由を書く（サブドメインも一致する。例: x.com は www.x.com も含む）。knownBroken は既知のリンク切れ（警告として出し続ける。直したら消す）",
+  "externalSkipHosts": [
+    {
+      "host": "x.com",
+      "reason": "未ログインのアクセスを制限しており、データセンター IP からは応答が不安定"
+    },
+    {
+      "host": "twitter.com",
+      "reason": "x.com と同じ"
+    },
+    {
+      "host": "booth.pm",
+      "reason": "ボット対策で 403（2026-12-01 確認）"
+    }
+  ],
+  "internalSkipPrefixes": [
+    {
+      "prefix": "/api/",
+      "reason": "Node の API（ビルド成果物ではない）"
+    },
+    {
+      "prefix": "/fontawesome-free-7.2.0-web/",
+      "reason": "サーバー上の symlink（git 管理外・.gitignore）"
+    },
+    {
+      "prefix": "/styles/",
+      "reason": "サーバー上の symlink（git 管理外・.gitignore）"
+    },
+    {
+      "prefix": "/data/",
+      "reason": "実行時データ（git 管理外）"
+    },
+    {
+      "prefix": "/admin/",
+      "reason": "管理画面（nginx の別 location・認証付き）"
+    }
+  ],
+  "internalSkipSuffixes": [
+    {
+      "suffix": ".apk",
+      "reason": "配布物（.gitignore の *.apk。サーバーにのみ置く）"
+    },
+    {
+      "suffix": ".exe",
+      "reason": "配布物（.gitignore の *.exe。サーバーにのみ置く）"
+    }
+  ],
+  "knownBroken": [
+    {
+      "url": "/assets/icons/youtube-sub.svg",
+      "reason": "footer.php が参照。リポジトリにも本番にも無い（2026-12-01 リンクチェック導入時に検出。要修正）"
+    },
+    {
+      "url": "/assets/icons/fanbox.svg",
+      "reason": "同上"
+    },
+    {
+      "url": "/test/mai.gif",
+      "reason": "test ページの相対パス mai.gif（/test/mai.gif に解決）が参照。リポジトリにも本番にも無い（同上）"
+    },
+    {
+      "url": "/test/mai.png",
+      "reason": "同上"
+    }
+  ]
+}

@@ -8,6 +8,8 @@ name: ci
 #    ビルド成果物を公開 repo に載せない運用なので、CI で守る。
 # 2) JS / PHP の構文チェック
 # 3) 回帰テスト（scripts/ops/regression-test.js）
+# 4) npm audit（重大・高の脆弱性で失敗。docs/EVALUATION-CRITERIA.md のリリース判定）
+# 5) 静的ページのリンクチェック（scripts/ci/check-links.mjs。別ジョブ）
 
 on:
   pull_request:
@@ -34,6 +36,11 @@ jobs:
 
       - name: 依存インストール
         run: npm ci
+
+      - name: 依存の脆弱性検査（npm audit：重大・高で失敗）
+        # 中・低は失敗にしない（評価基準のリリース判定は「重大・高で未対応のものがない」）。
+        # 出たら `npm audit` で内容を見て、更新できなければ PR に理由を書く。
+        run: npm audit --audit-level=high
 
       - name: バージョン整合チェック
         run: bash scripts/ops/check-app-version.sh
@@ -141,6 +148,32 @@ jobs:
             })
             .catch((e) => { console.error('[smoke] NG:', e.message); process.exit(1); });
           "
+
+  links:
+    # 静的ページ（render-pages.mjs の生成物）のリンク切れ。内部リンクは必ず失敗、
+    # 外部リンクは再試行のうえ 404 / 410 / 名前解決不可 / 401・403 だけ失敗（5xx・タイムアウトは警告）。
+    # ボットを弾くホストは scripts/ci/link-check.config.json の externalSkipHosts に足す。
+    name: リンクチェック（静的ページ）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: 依存インストール
+        # HTML の解析に既存依存の cheerio を使うだけなので install スクリプトは不要
+        run: npm ci --ignore-scripts
+
+      - name: 静的ページを生成
+        # 実行時ページ（index / archive）は *.fallback.html を見る。--check は check ジョブが行う
+        run: node scripts/build/render-pages.mjs
+
+      - name: リンクチェック（内部・外部）
+        run: node scripts/ci/check-links.mjs
 
   watchdog:
     # 外部死活監視（tools/watchdog、Go）。Pi で動かす実行ファイルを作る（README.md）
