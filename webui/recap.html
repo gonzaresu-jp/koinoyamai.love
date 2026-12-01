@@ -75,7 +75,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="/css/recap.css?v=98443ee702" />
+<link rel="stylesheet" href="/css/recap.css?v=52dc74a5aa" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -423,21 +423,20 @@
       <div id="recap-longest"></div>
     </section>
 
-    <section class="recap-section recap-two" aria-label="ゲームとコラボ" id="recap-gc">
-      <div id="recap-games-wrap">
-        <h2>遊んだゲーム（YouTube）</h2>
-        <ul class="recap-tags" id="recap-games"></ul>
-      </div>
-      <div id="recap-collab-wrap">
-        <h2>コラボ（YouTube）</h2>
-        <ul class="recap-tags" id="recap-collab"></ul>
-      </div>
+    <section class="recap-section" aria-labelledby="h-games" id="recap-games-wrap">
+      <h2 id="h-games">遊んだゲーム（YouTube）</h2>
+      <ul class="recap-tags" id="recap-games"></ul>
+    </section>
+
+    <section class="recap-section" aria-labelledby="h-collab" id="recap-collab-wrap">
+      <h2 id="h-collab">コラボ配信（YouTube）</h2>
+      <ol class="recap-videos" id="recap-collab"></ol>
     </section>
 
     <section class="recap-section" aria-labelledby="h-buzz" id="recap-buzz-wrap">
       <h2 id="h-buzz">今年の流行語</h2>
       <ol class="recap-buzz" id="recap-buzz"></ol>
-      <p class="recap-note">YouTube の配信の字幕とチャットから、その年によく出てきた言葉を選んでいます。</p>
+      <p class="recap-note">YouTube の配信の字幕とチャットから、その年によく出てきた言葉を選んでいます。言葉を押すと、その言葉が出てきた配信を開けます。</p>
     </section>
 
     <section class="recap-section" aria-labelledby="h-posts" id="recap-posts-wrap">
@@ -588,7 +587,7 @@
 
   <script src="/ios-helper.js" defer></script>
   <script type="module" src="/dist/main.bundle.min.js?v=9b11291c57" defer></script>
-  <script src="/js/recap.js?v=bd273a3104" defer></script>
+  <script src="/js/recap.js?v=b71da86af3" defer></script>
 
 </body>
 
