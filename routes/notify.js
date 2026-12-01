@@ -134,23 +134,25 @@ function register(app, db) {
 
       async function sendForRow(row) {
         const clientId = row.client_id;
-        if (!row.subscription_json) return { clientId, sent: false, reason: "no_subscription" };
+        if (!row.subscription_json) return { clientId, sent: false, reason: "no_subscription", result: "skipped" };
         let subscription;
-        try { subscription = JSON.parse(row.subscription_json); } catch (e) { return { clientId, sent: false, reason: "parse_error" }; }
+        try { subscription = JSON.parse(row.subscription_json); } catch (e) { return { clientId, sent: false, reason: "parse_error", result: "skipped" }; }
         let settings = parseAndMergePlatformSettings(row.settings_json);
-        if (settingKey && settings[settingKey] === false) return { clientId, sent: false, reason: "disabled" };
+        if (settingKey && settings[settingKey] === false) return { clientId, sent: false, reason: "disabled", result: "disabled" };
         const transformedData = { ...data };
         if (data.url) transformedData.url = transformUrl(data.url, settingKey || type, settings);
+        const outcome = {};
         try {
-          const sent = await sendPushNotification(subscription, transformedData);
-          return { clientId, sent };
-        } catch (e) { return { clientId, sent: false, error: e?.message }; }
+          const sent = await sendPushNotification(subscription, transformedData, false, outcome);
+          return { clientId, sent, result: outcome.result || (sent ? "sent" : "failed") };
+        } catch (e) { return { clientId, sent: false, error: e?.message, result: "failed" }; }
       }
 
       const results = await mapWithLimit(rows, CONCURRENCY, sendForRow);
       const webSentCount = results.filter(r => r?.sent).length;
       let androidSentCount = 0;
       let androidTotal = 0;
+      let androidTally = null;
 
       const fcm = initFcm();
       if (fcm) {
@@ -160,22 +162,31 @@ function register(app, db) {
           if (androidTotal) {
             const ANDROID_CONCURRENCY = Math.max(1, parseInt(process.env.ANDROID_NOTIFY_CONCURRENCY, 10) || 20);
             async function sendForAndroidRow(row) {
-              if (!row?.fcm_token) return { sent: false, reason: "no_token" };
+              if (!row?.fcm_token) return { sent: false, reason: "no_token", result: "skipped" };
               const settings = parseAndMergePlatformSettings(row.settings_json);
-              if (settingKey && settings[settingKey] === false) return { sent: false, reason: "disabled" };
+              if (settingKey && settings[settingKey] === false) return { sent: false, reason: "disabled", result: "disabled" };
               const transformedData = { ...data };
               if (data.url) transformedData.url = transformUrl(data.url, settingKey || type, settings);
               const result = await sendFcmNotification(fcm, row.fcm_token, transformedData, type, settingKey);
-              if (!result.sent && result.error && isInvalidFcmError(result.error)) db.run("DELETE FROM android_devices WHERE fcm_token = ?", [row.fcm_token]);
-              return { sent: result.sent };
+              const invalid = !result.sent && result.error && isInvalidFcmError(result.error);
+              if (invalid) db.run("DELETE FROM android_devices WHERE fcm_token = ?", [row.fcm_token]);
+              // 失敗率の分類: トークンが無効（未登録・形式違い）だけを gone にする。invalid-argument は
+              // こちらのペイロードの不備でも起きるので failed として数える（削除の条件は従来どおり）
+              const tokenGone = invalid && /registration-token/.test(String(result.error?.code || ""));
+              return { sent: result.sent, result: result.sent ? "sent" : tokenGone ? "gone" : result.error ? "failed" : "skipped" };
             }
             const androidResults = await mapWithLimit(androidRows, ANDROID_CONCURRENCY, sendForAndroidRow);
             androidSentCount = androidResults.filter(r => r?.sent).length;
+            androidTally = notifyLatency.tallyResults(androidResults);
           }
         } catch (e) { console.error("[/api/notify] Android error:", e?.message); }
       } else { console.log("[/api/notify] FCM not configured; skipping Android"); }
 
       const sentCount = webSentCount + androidSentCount;
+      // 送信失敗率の集計（3.3）。記録の失敗で応答を止めない
+      try {
+        notifyLatency.recordDelivery(db, { platform: type, sentMs: Date.now(), web: notifyLatency.tallyResults(results), android: androidTally });
+      } catch (e) { console.error("[/api/notify] delivery record err:", e?.message); }
       // 宛先があるのに 1 件も届かなかった通知は「送信できた時刻」が無いので記録しない
       if (sentCount > 0 || total + androidTotal === 0) recordLatency(type);
       console.log(`[/api/notify] Done: ${sentCount}/${total + androidTotal} (web=${webSentCount}, android=${androidSentCount})`);

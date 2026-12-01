@@ -75,7 +75,12 @@ function initFcm() {
 // この2種は再登録しても治らない（＝その端末は受信不能）ため削除対象にする。
 const PERMANENT_SUBSCRIPTION_ERROR = /not valid for specified curve|must have 'auth' and 'p256dh' keys/;
 
-async function sendPushNotification(subscription, payload, isTest = false) {
+// outcome（任意）: 結果の分類を outcome.result に書く（送信失敗率の集計用。docs/EVALUATION-CRITERIA.md 3.3）。
+//   "sent" 送れた / "gone" 宛先が無効（404・410 等。行を削除）/ "failed" それ以外の送信エラー /
+//   "skipped" 送らなかった（宛先の形式・SSRF ガード）。戻り値（true / false）は従来どおり。
+async function sendPushNotification(subscription, payload, isTest = false, outcome = null) {
+  const mark = (r) => { if (outcome && typeof outcome === "object") outcome.result = r; };
+  mark("skipped");
   if (!subscription?.endpoint) { console.error("sendPushNotification: invalid subscription"); return false; }
   // デスクトップアプリ(WebView2/Electron)の偽エンドポイント等、http(s) 以外は
   // web-push が鍵検証エラー→恒久エラー判定で DB 行を消してしまうため、送信自体を避ける。
@@ -102,16 +107,21 @@ async function sendPushNotification(subscription, payload, isTest = false) {
     const verdict = await pushGuard.check(subscription.endpoint);
     if (!verdict.ok) {
       console.warn("[push-guard] 送信を拒否", JSON.stringify({ reason: verdict.reason, host: verdict.hostname, addresses: verdict.addresses }));
+      // DNS の失敗（dns-failure / dns-timeout / dns-empty）は「届かなかった」ので failed として数える。
+      // 内部 IP 等の方針による拒否だけを skipped にする（DNS 障害で失敗率が 0% に見えないように）
+      if (/^dns-/.test(String(verdict.reason || ""))) mark("failed");
       return false; // DB 行は残す（404/410 の削除とは別経路）
     }
   }
   try {
     await webpush.sendNotification(subscription, JSON.stringify(payload), isTest ? { TTL: 60 } : {});
+    mark("sent");
     return true;
   } catch (err) {
     const status = err?.statusCode;
     console.error("Push send error", { endpoint: subscription.endpoint, status, message: err?.message });
     const permanent = PERMANENT_SUBSCRIPTION_ERROR.test(String(err?.message || ""));
+    mark(status === 410 || status === 404 || permanent ? "gone" : "failed");
     if (status === 410 || status === 404 || permanent) {
       console.log("Removing expired subscription:", subscription.endpoint);
       if (ctx.db && typeof ctx.db.run === "function") {
@@ -366,7 +376,7 @@ async function mapWithLimit(items, limit, iterator) {
     while (true) {
       const i = idx++;
       if (i >= items.length) break;
-      try { results[i] = await iterator(items[i], i); } catch (e) { results[i] = { error: e?.message || String(e) }; }
+      try { results[i] = await iterator(items[i], i); } catch (e) { results[i] = { error: e?.message || String(e), result: "failed" }; }
     }
   });
   await Promise.all(workers);
