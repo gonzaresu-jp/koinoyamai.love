@@ -29,6 +29,19 @@ module.exports = {
     ok("ゲーム・コラボ", s.streams.games[0].name === "Minecraft" && s.streams.collaborators[0].name === "ゆい");
     ok("流行語は上位 20 語", yr.summarizeBuzzwords({ 2026: { buzzwords: Array.from({ length: 25 }, (_, i) => ({ word: `w${i}`, count: i })) } }, 2026).length === 20
       && yr.summarizeBuzzwords({}, 2026).length === 0);
+    const bw = yr.summarizeBuzzwords({ 2026: { buzzwords: [{ word: "タロット", count: 9, examples: [
+      { video_id: "a", title: "t-a", url: "https://www.youtube.com/watch?v=a" },
+      { video_id: "zz", title: "bad", url: "javascript:alert(1)" },
+      { video_id: "b", title: "t-b", url: "https://www.youtube.com/watch?v=b" },
+      { video_id: "c", title: "t-c", url: "https://www.youtube.com/watch?v=c" }] }] } }, 2026, videos);
+    ok("流行語から配信へ飛べる（3 本まで・https だけ・配信日つき）", bw[0].videos.length === 2
+      && bw[0].videos[0].url === "https://www.youtube.com/watch?v=a" && bw[0].videos[0].date === "2026-01-05"
+      && !bw[0].videos.some((x) => /javascript/.test(x.url)), JSON.stringify(bw[0].videos));
+
+    // コラボ: collaborators が空でもカテゴリ「コラボ」の配信は数える
+    const cs = yr.summarizeVideos([...videos, v("g", "2026-09-18", "21:00:00", 3600, { categories: ["コラボ", "晩酌"] })], 2026).streams.collabStreams;
+    ok("コラボ配信は名前の無いカテゴリ「コラボ」の配信も出す（日付順・名前は分かるときだけ）",
+      cs.map((x) => x.video_id).join() === "b,g" && cs[0].with.join() === "ゆい" && cs[1].with.length === 0, JSON.stringify(cs.map((x) => [x.video_id, x.with])));
 
     // 年末までは final: false、年が明けたら true
     const during = await yr.buildRecap(null, 2026, { videos, now: new Date("2026-12-02T03:00:00Z") });
@@ -95,7 +108,7 @@ module.exports = {
     const html = fs.readFileSync(path.join(projectDir, "webui", "recap.html"), "utf8");
     ok("棒グラフは style 属性を使わない（CSP の style-src を締めても崩れない）", !/style="/.test(fs.readFileSync(path.join(projectDir, "webui", "js", "recap.js"), "utf8")));
     ok("配信・動画の数字は YouTube だけだと明記している（ページと保存画像）",
-      html.includes("<strong>YouTube</strong> の数です") && html.includes("月ごとの配信（YouTube）")
+      html.includes("<strong>YouTube</strong> の数です") && html.includes("月ごとの配信（YouTube）") && html.includes("コラボ配信（YouTube）")
       && /YouTube のアーカイブから集計/.test(fs.readFileSync(path.join(projectDir, "webui", "js", "recap.js"), "utf8")));
     ok("ページは生成済みで /js/recap.js を読む・背景は白", /\/js\/recap\.js\?v=/.test(html) && /class="recap-page"/.test(html)
       && /body\.recap-page \{\s*background: #fff;/.test(fs.readFileSync(path.join(projectDir, "webui", "css", "recap.css"), "utf8")));

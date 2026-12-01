@@ -86,6 +86,12 @@ function summarizeVideos(videos, year) {
   const byViews = [...lives].sort((a, b) => (Number(b.view_count) || 0) - (Number(a.view_count) || 0));
   const longest = lives.reduce((a, v) => ((Number(v.duration_sec) || 0) > (Number(a && a.duration_sec) || 0) ? v : a), null);
   const dates = [...new Set(lives.map((v) => v.stream_date_jst))].sort();
+  // コラボ配信: 上流の collaborators は付いていない配信が多いので、カテゴリ「コラボ」の配信も数える（日付順）
+  const collabNames = (v) => (Array.isArray(v.collaborators) ? v.collaborators : []).map((c) => (typeof c === "string" ? c : c && c.name)).filter(Boolean);
+  const collabStreams = lives
+    .filter((v) => (Array.isArray(v.categories) && v.categories.includes("コラボ")) || collabNames(v).length)
+    .sort((a, b) => String(a.stream_at_jst || a.stream_date_jst).localeCompare(String(b.stream_at_jst || b.stream_date_jst)))
+    .map((v) => ({ ...brief(v), with: collabNames(v) }));
 
   return {
     streams: {
@@ -106,6 +112,7 @@ function summarizeVideos(videos, year) {
       categories,
       games,
       collaborators,
+      collabStreams,
     },
     uploads: {
       count: uploads.length,
@@ -114,11 +121,26 @@ function summarizeVideos(videos, year) {
   };
 }
 
-/** 流行語（スナップショットの年別データ）→ 上位 20 語 */
-function summarizeBuzzwords(buzzwords, year) {
+/**
+ * 流行語（スナップショットの年別データ）→ 上位 20 語。
+ * nassy が付ける examples（その言葉が出てきた配信）は 3 本まで、URL は https だけにして配信日を足す。
+ * @param {any} buzzwords @param {number} year @param {any[]} [videos] 配信日を引くための動画一覧
+ */
+function summarizeBuzzwords(buzzwords, year, videos) {
   const y = buzzwords && buzzwords[String(year)];
   const list = y && Array.isArray(y.buzzwords) ? y.buzzwords : [];
-  return list.slice(0, 20).map((b) => ({ word: String(b.word || ""), count: Number(b.count) || 0 })).filter((b) => b.word);
+  const byId = new Map((Array.isArray(videos) ? videos : []).filter((v) => v && v.video_id).map((v) => [v.video_id, v]));
+  return list.slice(0, 20).map((b) => ({
+    word: String(b.word || ""),
+    count: Number(b.count) || 0,
+    videos: (Array.isArray(b.examples) ? b.examples : []).slice(0, 3)
+      .map((e) => {
+        const known = byId.get(e && e.video_id);
+        const x = brief({ ...(known || {}), ...e });
+        return { video_id: x.video_id, title: x.title || (known && known.title) || "", date: known ? known.stream_date_jst || null : null, url: x.url };
+      })
+      .filter((x) => x.url),
+  })).filter((b) => b.word);
 }
 
 /** 通知の記録 → プラットフォームごとの数（その年・JST） */
@@ -160,7 +182,7 @@ async function buildRecap(db, year, src = {}) {
     generatedAt: now.toISOString(),
     ...v,
     posts,
-    buzzwords: summarizeBuzzwords(src.buzzwords, year),
+    buzzwords: summarizeBuzzwords(src.buzzwords, year, src.videos),
   };
 }
 

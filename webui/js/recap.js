@@ -150,13 +150,26 @@
       }).join('') : '<li class="recap-empty">なし</li>';
     };
     $('recap-games').innerHTML = tags(s.games);
-    $('recap-collab').innerHTML = tags(s.collaborators);
-    $('recap-gc').hidden = !s.games.length && !s.collaborators.length;
+    $('recap-games-wrap').hidden = !s.games.length;
+
+    // コラボは配信ごとに出す（相手の名前は分かるときだけ）
+    var collabs = s.collabStreams || [];
+    $('recap-collab-wrap').hidden = !collabs.length;
+    $('recap-collab').innerHTML = collabs.map(function (v) {
+      return '<li>' + videoCard(v, 0, jpDate(v.date) + (v.with && v.with.length ? '・' + v.with.join('、') + ' さんと' : '')) + '</li>';
+    }).join('');
 
     $('recap-buzz-wrap').hidden = !d.buzzwords.length;
     $('recap-buzz').innerHTML = d.buzzwords.map(function (b) {
       // 順位は「その年らしさ」の点数で決まり、出てきた回数の順ではないので回数は出さない
-      return '<li><span class="recap-buzz-word">' + esc(b.word) + '</span></li>';
+      var vids = b.videos || [];
+      if (!vids.length) return '<li><span class="recap-buzz-word">' + esc(b.word) + '</span></li>';
+      // 押すとその言葉が出てきた配信が開く
+      return '<li><details><summary><span class="recap-buzz-word">' + esc(b.word) + '</span></summary><ul class="recap-buzz-videos">' +
+        vids.map(function (v) {
+          return '<li><a href="' + esc(safeUrl(v.url)) + '" target="_blank" rel="noopener noreferrer">' + esc(v.title || 'YouTube で見る') + '</a>' +
+            (v.date ? '<span class="recap-buzz-date">' + esc(jpDate(v.date)) + '</span>' : '') + '</li>';
+        }).join('') + '</ul></details></li>';
     }).join('');
 
     var p = d.posts;
