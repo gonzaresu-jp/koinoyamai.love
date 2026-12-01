@@ -11,7 +11,7 @@
         const tabs = sec.querySelectorAll('.hist-tab');
         const syncTabAttrs = (isHeat) => {
           tabs.forEach(tab => {
-            const selected = (tab.getAttribute('for') === 'histtab-heat') ? isHeat : !isHeat;
+            const selected = (tab.dataset.for === 'histtab-heat') ? isHeat : !isHeat;
             tab.setAttribute('aria-selected', selected ? 'true' : 'false');
             tab.setAttribute('tabindex', selected ? '0' : '-1');
           });
@@ -35,10 +35,11 @@
           }
         };
         [rList, rHeat].forEach(r => { if (r) r.addEventListener('change', apply); });
-        // ラベルタップ・キーボード操作でも確実に切替（一部WebViewのlabel→radio不具合・ARIA tablist対策）
+        // タブ（span[role=tab]。label に role=tab は付けられないため span にした #178）の
+        // タップ・キーボード操作で対応する radio を切り替える
         tabs.forEach(label => {
           const activate = () => {
-            const r = document.getElementById(label.getAttribute('for'));
+            const r = document.getElementById(label.dataset.for);
             if (r) { r.checked = true; apply(); }
           };
           label.addEventListener('click', activate);

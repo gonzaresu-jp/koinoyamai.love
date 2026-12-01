@@ -417,15 +417,16 @@
             <!-- ✅ section + aria-labelledby（セマンティック改善） -->
             <section class="log-section" aria-labelledby="log-heading">
                 <!-- リスト/ヒートマップ タブ（ヒートマップ側に詳細統計を内包） -->
-                <input type="radio" name="histview" id="histtab-list" class="hist-radio" checked>
-                <input type="radio" name="histview" id="histtab-heat" class="hist-radio">
+                <!-- 表示状態を持つだけの radio（操作と読み上げは下の span[role=tab] が担う） -->
+                <input type="radio" name="histview" id="histtab-list" class="hist-radio" checked tabindex="-1" aria-hidden="true">
+                <input type="radio" name="histview" id="histtab-heat" class="hist-radio" tabindex="-1" aria-hidden="true">
 
                 <div class="log-section-header">
                     <div class="log-header-left">
                         <h2 class="history fade" id="log-heading">通知履歴</h2>
                         <div class="hist-tabs" role="tablist" aria-label="通知履歴の表示切替">
-                            <label class="hist-tab" for="histtab-list" role="tab" aria-selected="true" tabindex="0">リスト</label>
-                            <label class="hist-tab" for="histtab-heat" role="tab" aria-selected="false" tabindex="-1">統計</label>
+                            <span class="hist-tab" data-for="histtab-list" role="tab" aria-selected="true" tabindex="0">リスト</span>
+                            <span class="hist-tab" data-for="histtab-heat" role="tab" aria-selected="false" tabindex="-1">統計</span>
                         </div>
                     </div>
 

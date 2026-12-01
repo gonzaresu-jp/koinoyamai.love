@@ -1253,6 +1253,15 @@ footer p {
   font-weight: 600;
 }
 
+/* 白文字を背景画像の上に直接置くと、画像の明るい部分で読めなくなる（Lighthouse の
+   コントラスト不足 #178）。見出しと「Last updated」は暗いすりガラスの帯に載せる */
+footer > p {
+  display: inline-block;
+  padding: 2px 14px;
+  border-radius: 999px;
+  background: rgba(52, 28, 60, 0.66);
+}
+
 footer p a {
   color: white;
   text-decoration: none;
@@ -1292,7 +1301,8 @@ footer p a {
   margin: 16px auto 14px;
   padding: 18px 22px;
   text-align: left;
-  background: #b7a9ba6b;
+  /* 明るい半透明だと白文字のコントラストが 4.5:1 を下回るため暗めにする（#178） */
+  background: rgba(52, 28, 60, 0.66);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 16px;
   backdrop-filter: blur(10px);
@@ -1306,7 +1316,7 @@ footer p a {
   font-size: 0.74rem;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.76);
+  color: rgba(255, 255, 255, 0.92);
   display: flex;
   align-items: center;
   gap: 7px;

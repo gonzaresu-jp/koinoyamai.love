@@ -200,7 +200,7 @@
       + thumbHtml(video)
       + '<div class="ar-body">'
       + '<div class="ar-date"><i class="fa-regular fa-calendar"></i> ' + esc(formatDate(video)) + badge + '</div>'
-      + '<h3 class="ar-title">' + titleHtml + '</h3>'
+      + '<h2 class="ar-title">' + titleHtml + '</h2>'
       + catsHtml(video.categories)
       + '<div class="ar-badges"></div>'
       + metaHtml(video)
@@ -802,9 +802,11 @@
 
   // ---------------------------------------------------------------- pager
 
-  function pageBtn(page, label, cls, disabled) {
+  // name: 読み上げ用の名前。スマホでは文字（.ar-pg-txt）を隠してアイコンだけになるため必須（#178）
+  function pageBtn(page, label, cls, disabled, name, current) {
     return '<button type="button" class="ar-pg' + (cls ? ' ' + cls : '') + '"'
-      + ' data-page="' + page + '"' + (disabled ? ' disabled' : '') + '>' + label + '</button>';
+      + ' data-page="' + page + '" aria-label="' + name + '"' + (current ? ' aria-current="page"' : '')
+      + (disabled ? ' disabled' : '') + '>' + label + '</button>';
   }
 
   function renderPager(total) {
@@ -821,16 +823,16 @@
     var prev = -1;
     sorted.forEach(function (p) {
       if (prev >= 0 && p - prev > 1) nums.push('<span class="ar-gap">…</span>');
-      nums.push(pageBtn(p, String(p + 1), 'num' + (p === cur ? ' is-current' : '')));
+      nums.push(pageBtn(p, String(p + 1), 'num' + (p === cur ? ' is-current' : ''), false, (p + 1) + ' ページ目', p === cur));
       prev = p;
     });
 
     el.pager.innerHTML =
-      pageBtn(0, '<i class="fa-solid fa-angles-left"></i><span class="ar-pg-txt">最初</span>', 'edge', cur === 0)
-      + pageBtn(cur - 1, '<i class="fa-solid fa-angle-left"></i><span class="ar-pg-txt">前へ</span>', 'edge', cur === 0)
+      pageBtn(0, '<i class="fa-solid fa-angles-left"></i><span class="ar-pg-txt">最初</span>', 'edge', cur === 0, '最初のページ')
+      + pageBtn(cur - 1, '<i class="fa-solid fa-angle-left"></i><span class="ar-pg-txt">前へ</span>', 'edge', cur === 0, '前のページ')
       + '<span class="ar-pages">' + nums.join('') + '</span>'
-      + pageBtn(cur + 1, '<span class="ar-pg-txt">次へ</span><i class="fa-solid fa-angle-right"></i>', 'edge', cur >= pages - 1)
-      + pageBtn(pages - 1, '<span class="ar-pg-txt">最後</span><i class="fa-solid fa-angles-right"></i>', 'edge', cur >= pages - 1);
+      + pageBtn(cur + 1, '<span class="ar-pg-txt">次へ</span><i class="fa-solid fa-angle-right"></i>', 'edge', cur >= pages - 1, '次のページ')
+      + pageBtn(pages - 1, '<span class="ar-pg-txt">最後</span><i class="fa-solid fa-angles-right"></i>', 'edge', cur >= pages - 1, '最後のページ');
     el.pager.hidden = false;
   }
 

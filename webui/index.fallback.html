@@ -65,7 +65,7 @@
      CSS / 基本アセット
      ===================================================== -->
 <link rel="preconnect" href="https://img.icons8.com" />
-<link rel="stylesheet" href="/style.min.css?v=df4e4e6abf" />
+<link rel="stylesheet" href="/style.min.css?v=b2f02f3bad" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
   data-async-style="1" crossorigin="anonymous" />
 <noscript>
@@ -77,7 +77,7 @@
   crossorigin="anonymous" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/webfonts/fa-brands-400.woff2" as="font" type="font/woff2"
   crossorigin="anonymous" />
-<link rel="stylesheet" href="./top-card.min.css?v=81b5d88450" /><link rel="stylesheet" href="/css/index.css?v=c53eb57a1c" />
+<link rel="stylesheet" href="./top-card.min.css?v=a715f319be" /><link rel="stylesheet" href="/css/index.css?v=c53eb57a1c" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -804,15 +804,16 @@
             <!-- ✅ section + aria-labelledby（セマンティック改善） -->
             <section class="log-section" aria-labelledby="log-heading">
                 <!-- リスト/ヒートマップ タブ（ヒートマップ側に詳細統計を内包） -->
-                <input type="radio" name="histview" id="histtab-list" class="hist-radio" checked>
-                <input type="radio" name="histview" id="histtab-heat" class="hist-radio">
+                <!-- 表示状態を持つだけの radio（操作と読み上げは下の span[role=tab] が担う） -->
+                <input type="radio" name="histview" id="histtab-list" class="hist-radio" checked tabindex="-1" aria-hidden="true">
+                <input type="radio" name="histview" id="histtab-heat" class="hist-radio" tabindex="-1" aria-hidden="true">
 
                 <div class="log-section-header">
                     <div class="log-header-left">
                         <h2 class="history fade" id="log-heading">通知履歴</h2>
                         <div class="hist-tabs" role="tablist" aria-label="通知履歴の表示切替">
-                            <label class="hist-tab" for="histtab-list" role="tab" aria-selected="true" tabindex="0">リスト</label>
-                            <label class="hist-tab" for="histtab-heat" role="tab" aria-selected="false" tabindex="-1">統計</label>
+                            <span class="hist-tab" data-for="histtab-list" role="tab" aria-selected="true" tabindex="0">リスト</span>
+                            <span class="hist-tab" data-for="histtab-heat" role="tab" aria-selected="false" tabindex="-1">統計</span>
                         </div>
                     </div>
 
@@ -1183,7 +1184,7 @@
     <script src="./dist/stream-alarm.min.js?v=aaab20c766" defer></script>
 
     <!-- 通知履歴 リスト/ヒートマップ タブ切替（JSでクラス付替＝WebViewでも確実に動作） -->
-    <script src="/js/index-history-tabs.js?v=7f7bbef446"></script>
+    <script src="/js/index-history-tabs.js?v=6d58f9e0f7"></script>
 
     <!-- 次の予定（直近の未来予定をAPIから取得、無ければ枠を出さない） -->
     <script src="/js/index-activities.js?v=76bb4adc1c"></script>

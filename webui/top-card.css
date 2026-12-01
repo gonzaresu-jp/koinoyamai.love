@@ -984,8 +984,8 @@
 
 /* データなし・未実装タブの薄表示 */
 .sub-tab.no-data {
-  opacity: 0.7;
-  color: #666;
+  /* opacity で薄くすると文字のコントラストが 3:1 を切る（#178）。色だけで控えめにする */
+  color: #6b6b6b;
   background: #fdfdfd;
   cursor: default;
 }
@@ -2038,8 +2038,8 @@
 .log-section.hist-heat .controls { display: none !important; }
 .log-section:not(.hist-heat) #notification-heatmap,
 .log-section:not(.hist-heat) #notification-stats { display: none !important; }
-.log-section.hist-heat .hist-tab[for="histtab-heat"],
-.log-section:not(.hist-heat) .hist-tab[for="histtab-list"] {
+.log-section.hist-heat .hist-tab[data-for="histtab-heat"],
+.log-section:not(.hist-heat) .hist-tab[data-for="histtab-list"] {
   background: linear-gradient(135deg, #c22488, var(--color-primary, #B11E7C));
   color: #fff;
   box-shadow: 0 4px 12px -3px rgba(177, 30, 124, 0.42);
@@ -2312,7 +2312,7 @@
 #logs .sns-plat-pill.tone-twitcasting { background: rgba(29, 155, 240, 0.12); color: #0c7abf; }
 
 #logs .sns-plat-dot.tone-fanbox      { background: #e09f1f; }
-#logs .sns-plat-pill.tone-fanbox     { background: rgba(224, 159, 31, 0.14); color: #9c6500; }
+#logs .sns-plat-pill.tone-fanbox     { background: rgba(224, 159, 31, 0.14); color: #7f5200; }
 
 #logs .sns-plat-dot.tone-bilibili    { background: #00a1d6; }
 #logs .sns-plat-pill.tone-bilibili   { background: rgba(0, 161, 214, 0.12); color: #007ca6; }

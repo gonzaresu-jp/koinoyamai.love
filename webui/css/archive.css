@@ -145,6 +145,11 @@
 
         /* ---------- 状態表示 ---------- */
         .ar-status {
+            /* 背景画像の明るい部分でも読めるよう暗い帯に載せる（#178） */
+            display: inline-block;
+            padding: 2px 12px;
+            border-radius: 999px;
+            background: rgba(52, 28, 60, 0.66);
             color: #fff;
             font-size: 0.85rem;
             margin: 0 0 12px 2px;
@@ -321,7 +326,7 @@
         }
         .ar-badge-minutes {
             background: rgba(122,131,247,.12);
-            color: #5a5ee0;
+            color: #3f43c2; /* コントラスト 4.5:1 以上（#178） */
             cursor: pointer;
         }
         .ar-badge-minutes:hover {
@@ -329,16 +334,16 @@
         }
         .ar-badge-transcript {
             background: rgba(34,187,106,.12);
-            color: #17a05e;
+            color: #0b7340;
         }
         /* YouTube自動字幕（＝生成字幕ではないもの）は赤で区別する */
         .ar-badge-transcript-yt {
             background: rgba(220,38,38,.13);
-            color: #dc2626;
+            color: #b91c1c;
         }
         .ar-badge-chapters {
             background: rgba(240,166,33,.14);
-            color: #c77d0a;
+            color: #8f5600;
             cursor: pointer;
         }
         .ar-badge-chapters:hover {
