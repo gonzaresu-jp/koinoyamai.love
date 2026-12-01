@@ -238,6 +238,26 @@ function initHamburgerMenu() {
     toggleMenu(false);
   });
 
+  // キーボード操作（#185 アクション 6）: ボタンは div[role=button] なので Enter / Space で開閉できるようにし、
+  // 開いたらメニューの最初の項目へフォーカスを移す。Esc で閉じてボタンへ戻す。
+  // 閉じたメニューは CSS で visibility: hidden にしてあり、Tab で入れない（style.css #nav-menu）。
+  toggle.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    const willOpen = toggle.getAttribute("aria-expanded") !== "true";
+    toggleMenu(willOpen);
+    if (willOpen) {
+      const first = document.querySelector("#nav-menu a[href], #nav-menu button, #nav-menu input, #nav-menu [tabindex]:not([tabindex='-1'])");
+      // visibility の切り替え（transition）が反映されてからフォーカスする
+      if (first) requestAnimationFrame(() => requestAnimationFrame(() => first.focus()));
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !body.classList.contains("menu-open")) return;
+    toggleMenu(false);
+    toggle.focus();
+  });
+
   console.log('[initHamburgerMenu] イベントリスナー登録完了');
 
   // 右端スワイプ（既存実装の移植：挿入順依存を排除）

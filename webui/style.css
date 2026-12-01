@@ -467,7 +467,11 @@ header h1 {
     -12px 0 36px -6px rgba(177, 30, 124, 0.18),
     -4px 0 16px -2px rgba(138, 79, 255, 0.10);
   transform: translateX(100%);
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  /* 閉じている間は visibility: hidden にして、Tab キーのフォーカスと読み上げの対象から外す
+     （画面外に動かしただけでは、キーボード操作で見えないメニュー項目を順に通る必要があった。
+     定期評価 #185 の改善アクション 6）。閉じるアニメーションが終わってから隠れるよう遅らせる */
+  visibility: hidden;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.35s;
   padding-top: calc(var(--header-height, 60px) + env(safe-area-inset-top));
   z-index: 1000;
   overflow-y: auto;
@@ -483,6 +487,8 @@ header h1 {
 
 .menu-open #nav-menu {
   transform: translateX(0);
+  visibility: visible;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
 }
 
 .nav-list {
@@ -771,6 +777,13 @@ body.notifications-enabled .toggle-image.on {
 /* =========================
    トグルスイッチ（共通）
    ========================= */
+/* 見た目はスライダー（.slider）で、実体の checkbox は透明。キーボード操作のときは
+   フォーカスの枠をスライダーの方に出す（透明な input の枠は見えないため。#185 アクション 6） */
+input[type="checkbox"]:focus-visible + .slider {
+  outline: 2px solid var(--color-primary, #B11E7C);
+  outline-offset: 2px;
+}
+
 .toggle-notify {
   display: inline-flex;
   align-items: center;

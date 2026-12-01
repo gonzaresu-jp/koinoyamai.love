@@ -172,6 +172,22 @@
                 toggleMenu(!isExpanded);
             });
             overlay.addEventListener('click', () => toggleMenu(false));
+            // キーボード操作（#185 アクション 6。uiController.js と同じ）: Enter / Space で開閉、開いたら最初の項目へ、Esc で閉じる
+            toggle.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                const willOpen = toggle.getAttribute('aria-expanded') !== 'true';
+                toggleMenu(willOpen);
+                if (willOpen) {
+                    const first = document.querySelector("#nav-menu a[href], #nav-menu button, #nav-menu input, #nav-menu [tabindex]:not([tabindex='-1'])");
+                    if (first) requestAnimationFrame(() => requestAnimationFrame(() => first.focus()));
+                }
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key !== 'Escape' || !body.classList.contains('menu-open')) return;
+                toggleMenu(false);
+                toggle.focus();
+            });
 
             if (notifyToggle) {
                 function updateToggleImage() {
