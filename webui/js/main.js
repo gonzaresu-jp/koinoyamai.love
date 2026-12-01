@@ -304,6 +304,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         } else {
           // 失敗を無言にすると「押したのに何も起きない」になる（iPhone で実際に報告された挙動）
           console.error("[push] 通知登録に失敗:", e);
+          // 通知がブロックされていると、ブラウザはもう許可をたずねない。戻し方の案内へ誘導する（#178）
+          const blocked = typeof Notification !== "undefined" && Notification.permission === "denied" && !window.__WEBVIEW2_HOST__;
+          if (blocked) {
+            if (confirm("このブラウザでは、まいちゃん通知からの通知がブロックされています。\n\n" +
+              "ブラウザの設定で「許可」に戻すと受け取れるようになります。戻し方の説明を開きますか？")) {
+              location.href = "/guide/#notification-blocked";
+            }
+            return;
+          }
           alert("通知を登録できませんでした。\n" + (reason || "理由が不明です") +
             "\n\nもう一度お試しいただくか、ブラウザの通知許可設定を確認してください。");
         }
