@@ -222,6 +222,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `head.php` / `header.php` / `footer.php` | 共通テンプレート（`header.php` に JST 表示・認証 JS） |
 | `updatelogs.json` | 更新履歴のデータ（新しい順）。`pages/logs.html` → `logs.html`（コード成長グラフ付き）とフッターの「Last updated」の元。形式は `AGENTS.md §12` |
 | `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki / logs（更新履歴。データは `updatelogs.json`）/ download（アプリ配布。版・更新内容・サイズは `dl/android.json` / `dl/desktop.json`。リリース時に `sizeBytes` も更新して `npm run build`。`docs/agents/10-apps.md`）。**実行時ページ**（下記）: index（トップ）/ archive（配信アーカイブ）。**PHP のまま残っているもの**: 共通部品（`header.php` / `footer.php` は render-pages が部品として読む）。**編集は `pages/` 側**（生成物は直接編集しない） |
+| `pages/recap.html` → `recap.html` | **1 年のまとめ**（`/recap/` と `/recap/<年>/`。nginx は同じ `recap.html` を返し、年は `js/recap.js` が URL から読む）。データは `GET /api/recap/<年>`（`services/year-recap.js`。アーカイブのスナップショット＋通知の記録＋流行語＋通知を受け取っている端末数）。その年の間は 10 分キャッシュで毎回最新、年が明けたら `final: true` で確定。年ごとの作業は不要。「画像で保存」は Canvas で 1080×1350 の PNG を描く（外部ライブラリなし） |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |
 | `ios-helper.js` | iOS の PWA 判定と「ホーム画面に追加」案内。**`window.iosHelper` として公開**し、`js/main.js` が通知トグル時に参照（未参照だと iPhone で登録が無言失敗する） |
 | `admin.html` / `chat.html` / `compare.html` | 管理/チャット/比較の各画面 |

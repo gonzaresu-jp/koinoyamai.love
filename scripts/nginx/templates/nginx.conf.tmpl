@@ -1116,6 +1116,7 @@ add_header X-XSS-Protection "0" always;
     location = /wiki.php { rewrite ^ /wiki.html last; }
     # .php の直リンク（旧 URL・ブックマーク）は正規 URL へ 301。.php の stub を消しても 404 にしない
     location = /info.php { return 301 /info/$is_args$args; }
+    location = /recap.php { return 301 /recap/$is_args$args; }
     location = /test.php { return 301 /test/$is_args$args; }
     location = /status.php { return 301 /status/$is_args$args; }
     location = /future.php { return 301 /future/$is_args$args; }
@@ -1245,6 +1246,13 @@ add_header X-XSS-Protection "0" always;
 	# 静的化済み（脱 PHP）: webui/info.html（scripts/build/render-pages.mjs が生成）
 	index info.html;
         try_files $uri $uri/ /info.html;
+    }
+
+    location = /recap { return 301 /recap/; }
+    location /recap/ {
+        # 1 年のまとめ: webui/recap.html（scripts/build/render-pages.mjs が生成）。/recap/2026/ のような年付きの URL も同じページ（年は JS が URL から読む）
+        index recap.html;
+        try_files $uri $uri/ /recap.html;
     }
 
     location = /test { return 301 /test/; }
