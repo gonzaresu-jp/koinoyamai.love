@@ -84,15 +84,20 @@
       }
       v.cls = Math.round(clsMax * 1000);
     });
-    // INP: 操作（interactionId ごと）の処理時間のうち、ほぼ最悪の値（50 回ごとに 1 つ外す）
+    // INP: 操作（interactionId ごと）の処理時間のうち、ほぼ最悪の値（50 回ごとに 1 つ外す）。
+    // event は 40ms 以上の操作しか届かないので、first-input（最初の操作。速くても必ず届く）も入れる。
+    // 入れないと「速い操作だけのページ」が INP を送らず、75 パーセンタイルが悪い方へ偏る（独立レビューの指摘）
     var inter = {};
-    observe('event', function (entries) {
+    function addInteraction(entries) {
       for (var i = 0; i < entries.length; i++) {
         var e = entries[i];
-        if (!e.interactionId) continue;
-        if (!inter[e.interactionId] || e.duration > inter[e.interactionId]) inter[e.interactionId] = e.duration;
+        var id = e.interactionId || (e.entryType === 'first-input' ? 'first' : 0);
+        if (!id) continue;
+        if (inter[id] == null || e.duration > inter[id]) inter[id] = e.duration;
       }
-    }, { durationThreshold: 16 });
+    }
+    observe('first-input', addInteraction);
+    observe('event', addInteraction, { durationThreshold: 40 });
 
     var sentVitals = false;
     function flush() {

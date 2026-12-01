@@ -42,7 +42,7 @@ module.exports = {
     // 不正な値（負・上限超え・文字列）は捨て、正しい指標だけ残す
     await send(winChrome, "203.0.113.33", { p: "/info/", lcp: -5, inp: 999999, cls: "0", fcp: 700 });
     // ボット・未知のページ
-    await send("Mozilla/5.0 (compatible; Googlebot/2.1)", "203.0.113.34", { p: "/", lcp: 100 });
+    await send("Mozilla/5.0 (compatible; Googlebot/2.1)", "203.0.113.34", { p: "/wave/", lcp: 1234, cls: 0 });
     await send(winChrome, "203.0.113.35", { p: "/spam-page/", lcp: 1000 });
     await sleep(400);
 
@@ -55,11 +55,19 @@ module.exports = {
     ok("PC のアーカイブは PC として数える", sumOf((r) => r.path === "/archive/" && r.device === "PC") === 3);
     ok("不正な値は捨てて、正しい指標（fcp）だけ残す",
       sumOf((r) => r.path === "/info/") === 1 && rows.some((r) => r.path === "/info/" && r.metric === "fcp"));
-    ok("ボットは数えない", !rows.some((r) => r.bucket === 100 && r.metric === "lcp"));
+    ok("ボットは数えない（ボットだけが送ったページの行が無い）", !rows.some((r) => r.path === "/wave/"));
     ok("未知のページは「その他」", sumOf((r) => r.path === "その他") === 1 && !rows.some((r) => /spam/.test(r.path)));
     const cols = (await dbAll("PRAGMA table_info(vitals_daily)")).map((c) => c.name);
     ok("IP・User-Agent を保存しない（列は day / path / device / metric / bucket / n だけ）",
       cols.join(",") === "day,path,device,metric,bucket,n", cols.join(","));
+
+    // NaN / Infinity / 文字列の数字は捨てる（JSON では来ないが、直接呼んだときも守る）
+    wv._resetState();
+    const fakeDb = { run: (sql, p, cb) => cb(null), all: (s, p, cb) => cb(null, []) };
+    const rNaN = await wv.recordVitals(fakeDb, { ip: "198.51.100.1", ua: winChrome, path: "/", values: { lcp: NaN, inp: Infinity, cls: "5", fcp: -1, ttfb: 60001 } });
+    ok("NaN・Infinity・文字列・負・上限超えだけなら記録しない", rNaN === "empty", rNaN);
+    const routeSrc = fs.readFileSync(path.join(projectDir, "routes", "visitor-stats.js"), "utf8");
+    ok("1 日の件数の上限はレート制限と同じ単位（IPv6 は /56）で数える", routeSrc.includes("ip: ipKeyGenerator(vs.clientIp(req)),"));
 
     // 同じ IP からの件数の上限（直接呼ぶ。API はレート制限が先に効くため）
     wv._resetState();

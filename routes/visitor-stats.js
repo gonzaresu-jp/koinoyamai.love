@@ -66,7 +66,9 @@ function register(app, db) {
     if (disabled) return;
     const b = req.body && typeof req.body === "object" ? req.body : {};
     wv.recordVitals(db, {
-      ip: vs.clientIp(req),
+      // 1 日の件数の上限は、レート制限と同じ単位（IPv6 は /56）で数える。
+      // IPv6 の /64 の中でアドレスを変えて上限をすり抜けられないように（独立レビューの指摘）
+      ip: ipKeyGenerator(vs.clientIp(req)),
       ua: String(req.headers["user-agent"] || "").slice(0, 512),
       path: b.p,
       touch: b.t === 1 || b.t === true,
