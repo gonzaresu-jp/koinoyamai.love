@@ -94,6 +94,9 @@ module.exports = {
     // ページ
     const html = fs.readFileSync(path.join(projectDir, "webui", "recap.html"), "utf8");
     ok("棒グラフは style 属性を使わない（CSP の style-src を締めても崩れない）", !/style="/.test(fs.readFileSync(path.join(projectDir, "webui", "js", "recap.js"), "utf8")));
+    ok("配信・動画の数字は YouTube だけだと明記している（ページと保存画像）",
+      html.includes("<strong>YouTube</strong> の数です") && html.includes("月ごとの配信（YouTube）")
+      && /YouTube のアーカイブから集計/.test(fs.readFileSync(path.join(projectDir, "webui", "js", "recap.js"), "utf8")));
     ok("ページは生成済みで /js/recap.js を読む・背景は白", /\/js\/recap\.js\?v=/.test(html) && /class="recap-page"/.test(html)
       && /body\.recap-page \{\s*background: #fff;/.test(fs.readFileSync(path.join(projectDir, "webui", "css", "recap.css"), "utf8")));
   },

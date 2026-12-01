@@ -143,6 +143,7 @@ body.recap-page::after {
 @media (max-width: 640px) {
   .recap-two { grid-template-columns: 1fr; }
 }
+.recap-source { margin-top: 12px; }
 .recap-note {
   margin: 10px 0 0;
   color: var(--rc-muted);

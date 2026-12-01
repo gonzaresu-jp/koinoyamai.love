@@ -10,8 +10,8 @@
   var PLATFORM_LABEL = [
     ['x', 'X のポスト'],
     ['xSub', 'X（サブ）'],
-    ['twitcasting', 'ツイキャス'],
-    ['twitch', 'Twitch'],
+    ['twitcasting', 'ツイキャスの配信'],
+    ['twitch', 'Twitch の配信'],
     ['fanbox', 'FANBOX'],
     ['bilibili', 'bilibili']
   ];
@@ -107,12 +107,12 @@
 
     var views = short(s.totalViews), likes = short(s.totalLikes);
     $('recap-numbers').innerHTML = [
-      numTile('配信', fmt(s.count), '回', s.days ? s.days + '日 配信した' : ''),
-      numTile('配信時間', fmt(hours(s.totalSec)), '時間', s.count ? '1回 平均 ' + hm(s.avgSec) : ''),
-      numTile('アーカイブの再生', views.v, views.u + '回', ''),
-      numTile('高評価', likes.v, likes.u, ''),
+      numTile('YouTube の配信', fmt(s.count), '回', s.days ? s.days + '日 配信した' : ''),
+      numTile('YouTube の配信時間', fmt(hours(s.totalSec)), '時間', s.count ? '1回 平均 ' + hm(s.avgSec) : ''),
+      numTile('YouTube の再生', views.v, views.u + '回', 'アーカイブの再生数'),
+      numTile('YouTube の高評価', likes.v, likes.u, ''),
       numTile('X のポスト', d.posts ? fmt(d.posts.x) : '—', d.posts ? '件' : '', ''),
-      numTile('動画', fmt(d.uploads.count), '本', d.uploads.shorts ? 'うちショート ' + d.uploads.shorts + '本' : '')
+      numTile('YouTube の動画', fmt(d.uploads.count), '本', d.uploads.shorts ? 'うちショート ' + d.uploads.shorts + '本' : '')
     ].join('');
 
     bars($('recap-monthly'), s.monthly.map(function (m) {
@@ -220,12 +220,12 @@
     // 数字のタイル（3 × 2）
     var views = short(s.totalViews), likes = short(s.totalLikes);
     var tiles = [
-      ['配信', fmt(s.count), '回'],
-      ['配信時間', fmt(hours(s.totalSec)), '時間'],
-      ['アーカイブの再生', views.v, views.u + '回'],
-      ['高評価', likes.v, likes.u],
+      ['YouTube の配信', fmt(s.count), '回'],
+      ['YouTube の配信時間', fmt(hours(s.totalSec)), '時間'],
+      ['YouTube の再生', views.v, views.u + '回'],
+      ['YouTube の高評価', likes.v, likes.u],
       ['X のポスト', d.posts ? fmt(d.posts.x) : '—', d.posts ? '件' : ''],
-      ['配信した日', fmt(s.days), '日']
+      ['YouTube で配信した日', fmt(s.days), '日']
     ];
     var tx = 60, ty = 390, tw = 304, th = 150, gap = 24;
     tiles.forEach(function (t, i) {
@@ -260,7 +260,7 @@
     ctx.fillRect(60, cy - 26, 8, 30);
     ctx.fillStyle = TEXT;
     ctx.font = font(700, 30);
-    ctx.fillText('月ごとの配信', 80, cy);
+    ctx.fillText('月ごとの配信（YouTube）', 80, cy);
     var chartTop = cy + 40, chartH = 170, bw = 60, bgap = (W - 120 - bw * 12) / 11;
     var max = 0;
     s.monthly.forEach(function (m) { if (m.count > max) max = m.count; });
@@ -291,7 +291,7 @@
       ctx.font = font(700, 30);
       ctx.fillText(text, x + 20, ly);
     }
-    heading('配信のジャンル', 60);
+    heading('配信のジャンル（YouTube）', 60);
     s.categories.slice(0, 4).forEach(function (cat, i) {
       var y = ly + 52 + i * 44;
       ctx.textAlign = 'left';
@@ -323,7 +323,7 @@
     ctx.textAlign = 'center';
     ctx.fillStyle = MUTED;
     ctx.font = font(400, 22);
-    ctx.fillText('koinoyamai.love/recap/' + d.year + '/', W / 2, H - 36);
+    ctx.fillText('配信・再生・高評価は YouTube のアーカイブから集計　koinoyamai.love/recap/' + d.year + '/', W / 2, H - 36);
     return c;
   }
 
