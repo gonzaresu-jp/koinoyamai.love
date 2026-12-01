@@ -1,6 +1,6 @@
 /*****************************************************************
   bilibili Dynamic watcher (production grade)
-  - polymer API only
+  - polymer API only（WBI 署名付き・src/scrapers/bilibili-wbi.js）
   - zero-miss diff detection
   - type aware parsing
   - jitter + exponential backoff
@@ -10,6 +10,7 @@
 const axios = require('axios');
 const fs = require('fs');
 const { signNotifyPayload } = require('../core/notify-sign');
+const wbi = require('./bilibili-wbi');
 const path = require('path');
 // env vars は main.js 経由で既に読み込まれているが、
 // 単体起動時のために明示パスで dotenv も読む
@@ -44,6 +45,7 @@ let backoffMs = 0;
 let notifyConfig = { ...DEFAULT_NOTIFY_CONFIG };
 let uid = DEFAULT_UID;
 let cookie = null;
+let extraBuvid3 = null; // 設定 Cookie に buvid3 が無いとき finger/spi から補完（メモリ保持）
 let onError = null;
 let onRecovery = null;
 
@@ -52,8 +54,18 @@ if (fs.existsSync(STATE_FILE)) {
 }
 
 /* =========================================================
-   axios client
+    axios client
 ========================================================= */
+
+// 設定 Cookie に buvid3 が無ければ finger/spi で取得した値を足して送る。
+// 値そのものはログに出さない（AGENTS.md §11）。
+function buildCookieHeader() {
+  if (!cookie) return cookie;
+  if (extraBuvid3 && !/(^|;\s*)buvid3=/.test(cookie)) {
+    return `${cookie}; buvid3=${extraBuvid3}`;
+  }
+  return cookie;
+}
 
 function createClient() {
   return axios.create({
@@ -63,23 +75,47 @@ function createClient() {
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36',
       'Referer': `https://space.bilibili.com/${uid}/dynamic`,
       'Accept': 'application/json, text/plain, */*',
-      'Cookie': cookie
+      'Cookie': buildCookieHeader()
     }
   });
 }
 
 /* =========================================================
-   polymer API fetch
+    buvid3 補完（初回のみ取得・メモリ保持）
+========================================================= */
+
+async function ensureBuvid3() {
+  if (!cookie || extraBuvid3) return;
+  if (/(^|;\s*)buvid3=/.test(cookie)) return;
+
+  try {
+    const client = createClient();
+    const b3 = await wbi.fetchBuvid3(client);
+    if (b3) {
+      extraBuvid3 = b3;
+      console.log('[bilibili-dynamic] buvid3 を finger/spi から取得し Cookie に補完します');
+    } else {
+      console.warn('[bilibili-dynamic] finger/spi に b_3 が無いため buvid3 補完をスキップ');
+    }
+  } catch (e) {
+    // 補完はできなくてもポーリングは続ける（次回サイクルで再試行）
+    console.warn('[bilibili-dynamic] buvid3 取得失敗:', e?.message || e);
+  }
+}
+
+/* =========================================================
+    polymer API fetch（WBI 署名付き）
 ========================================================= */
 
 async function fetchDynamicList() {
+  await ensureBuvid3();
   const client = createClient();
-  const res = await client.get(
+
+  const res = await wbi.wbiSignedGet(
+    client,
     'https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space',
     {
-      params: {
-        host_mid: uid
-      }
+      host_mid: uid
     }
   );
 
