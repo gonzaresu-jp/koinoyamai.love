@@ -130,7 +130,7 @@
 
                     <div class="platform-name-controls">
                         <div class="subscriber-input-wrapper">
-                            <input id="subscriber-name-input" type="text" class="platform-name-input"
+                            <input id="subscriber-name-input" type="text" class="platform-name-input" aria-label="ユーザー名"
                                 placeholder="ユーザー名を入力">
 
                             <img id="subscriber-linked-icon" class="subscriber-linked"
