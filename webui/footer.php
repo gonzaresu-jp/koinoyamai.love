@@ -24,7 +24,7 @@ foreach ($updateLogs as $log) {
     </a>
 
     <!-- YouTube (sub) -->
-    <a class="icon-link" href="https://www.youtube.com/@koinoyamaich" target="_blank" rel="noopener noreferrer"
+    <a class="icon-link" href="https://www.youtube.com/@koinoyamaisub" target="_blank" rel="noopener noreferrer"
       aria-label="YouTube (sub)" data-tooltip="YouTube (sub)">
       <picture>
         <img src="/logo/yt-sub.webp" alt="YouTube">
