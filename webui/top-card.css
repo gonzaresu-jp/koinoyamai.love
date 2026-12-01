@@ -129,9 +129,16 @@
   margin-top: 85px;
   position: relative;
   overflow: visible;
-  animation: fadeInScale 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* LCP 要素（.count-bg-mai）を含むので、opacity:0 / blur から始まる fadeInScale は使わない。
+     見えない間は LCP が記録されず、演出が終わるまで LCP が遅れる（Lighthouse の LCP 5〜6 秒の主因。#178） */
+  animation: statsCardLift 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+@keyframes statsCardLift {
+  from { transform: translateY(10px) scale(0.975); }
+  to { transform: none; }
 }
 
 .count-page {
