@@ -90,7 +90,7 @@
 
 <script src="/js/deferred-styles.js?v=9bf4bbc06c" defer></script>
 <script src="/js/visit-beacon.js?v=70dc121e05" defer></script>
-<link rel="stylesheet" href="/css/logs.css?v=5c7c5277fe" />
+<link rel="stylesheet" href="/css/logs.css?v=36fb0d8f9a" />
 </head>
 
 <body id="app-body">
@@ -379,8 +379,8 @@
         <div class="logs-head">
             <h1 class="logs-title"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> アップデート履歴</h1>
             <p class="logs-sub">
-                2026-11-29 現在のリリース
-                    ・全 75 件の更新
+                2026-12-01 現在のリリース
+                    ・全 77 件の更新
             </p>
         </div>
             <section class="card logs-chart-card">
@@ -554,8 +554,103 @@
         <ol class="logs-timeline">
                 <li class="card log-card ">
                     <h3 class="log-date">
-                        <span class="log-date-text">2026-11-29</span>
+                        <span class="log-date-text">2026-12-01</span>
                             <span class="log-latest-tag">最新</span>
+                    </h3>
+                    <div class="log-body">
+                            <section class="log-category log-eval">
+                                <p class="log-cat-badge eval">
+                                    <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+                                    品質評価
+                                </p>
+                                <div class="log-eval-total">
+                                    <span class="log-eval-total-num"><strong>3.89</strong> / 5</span>
+                                    <span class="log-eval-target unmet">目標 4.0 未達</span>
+                                    <span class="log-eval-diff up">前回 3.39 から +0.50</span>
+                                </div>
+                                <p class="log-eval-summary">サイトの品質を、通知の信頼性・使いやすさ・表示速度・安全性など 6 項目で定期的に評価しています（第 2 回）。前回から 0.50 点上がり、3.0 点を下回る項目はなくなりましたが、目標の 4.0 点にはあと少し届きませんでした。</p>
+                                <div class="log-eval-table-wrap">
+                                    <table class="log-eval-table">
+                                        <thead><tr><th scope="col">項目（配点）</th><th scope="col">点数</th><th scope="col">主な根拠</th></tr></thead>
+                                        <tbody>
+                                        <tr>
+                                            <th scope="row">通知の信頼性・運用<span class="log-eval-weight">25%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:72.5%"></span></span><strong>3.9</strong></td>
+                                            <td class="log-eval-note">自動テスト・依存パッケージの脆弱性検査・リンク切れ検査を変更のたびに実施。通知の遅延は計測を始めたばかりのため暫定の点数です</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">使いやすさ<span class="log-eval-weight">20%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:65%"></span></span><strong>3.6</strong></td>
+                                            <td class="log-eval-note">通知をブロックしてしまった後の戻し方の案内を追加しました</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">内容の正確さ・鮮度<span class="log-eval-weight">15%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:65%"></span></span><strong>3.6</strong></td>
+                                            <td class="log-eval-note">リンク切れ 0、アーカイブ検索のタイムアウトを解消。アーカイブ一覧の初期表示で一部の画像が読み込めない不具合が見つかったため、修正予定です</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">表示速度<span class="log-eval-weight">15%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:72.5%"></span></span><strong>3.9</strong></td>
+                                            <td class="log-eval-note">Lighthouse（スマホ）の Performance は最低 74。実際の表示開始は約 1.5 秒に改善しました</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">セキュリティ・プライバシー<span class="log-eval-weight">15%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:70%"></span></span><strong>3.8</strong></td>
+                                            <td class="log-eval-note">HSTS を有効化。通知の登録・ログインで保存する情報の説明を追加する予定です</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">アクセシビリティ・サポート<span class="log-eval-weight">10%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:100%"></span></span><strong>5.0</strong></td>
+                                            <td class="log-eval-note">Lighthouse の Accessibility が 3 ページとも 100 になりました</td>
+                                        </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="log-eval-link"><a href="https://github.com/gonzaresu-jp/koinoyamai.love/issues/185" target="_blank" rel="noopener noreferrer">評価の詳細（GitHub） <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a></p>
+                            </section>
+                                <section class="log-category">
+                                    <p class="log-cat-badge fix">
+                                        <i class="fa-solid fa-wrench" aria-hidden="true"></i>
+                                        修正
+                                    </p>
+                                    <ul>
+                                            <li>アーカイブ検索で、重い検索が1件あるとアーカイブ全体がエラー（503）になってしまうことがあった問題を修正しました。</li>
+                                            <li>フッターの「YouTube (sub)」のリンク先を、サブチャンネル（@koinoyamaisub）に修正しました。</li>
+                                    </ul>
+                                </section>
+                                <section class="log-category">
+                                    <p class="log-cat-badge change">
+                                        <i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>
+                                        変更
+                                    </p>
+                                    <ul>
+                                            <li>配信アーカイブ検索を高速化しました。「おやすみ」「ありがとう」のようなよく使われる言葉でも、タイムアウトせず数秒で結果が返るようになりました。</li>
+                                            <li>通知がブロックされている場合の案内表示を見直し、トップページの表示速度とアクセシビリティを改善しました。</li>
+                                            <li>通信のセキュリティ設定（HSTS）を見直し、正しく有効化しました。</li>
+                                    </ul>
+                                </section>
+                    </div>
+                </li>
+                <li class="card log-card ">
+                    <h3 class="log-date">
+                        <span class="log-date-text">2026-11-30</span>
+                    </h3>
+                    <div class="log-body">
+                                <section class="log-category">
+                                    <p class="log-cat-badge change">
+                                        <i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>
+                                        変更
+                                    </p>
+                                    <ul>
+                                            <li>bot 対策を有効化し、古い暗号化方式（TLS 1.0 / 1.1）での接続を終了しました。</li>
+                                            <li>システム稼働状況ページのデザインを、トップページと統一しました。</li>
+                                    </ul>
+                                </section>
+                    </div>
+                </li>
+                <li class="card log-card ">
+                    <h3 class="log-date">
+                        <span class="log-date-text">2026-11-29</span>
                     </h3>
                     <div class="log-body">
                             <div class="log-lines-badge">
@@ -750,7 +845,7 @@
                                 </section>
                     </div>
                 </li>
-                <li class="card log-card ">
+                <li class="card log-card hidden-log">
                     <h3 class="log-date">
                         <span class="log-date-text">2026-11-07</span>
                     </h3>
@@ -771,7 +866,7 @@
                                 </section>
                     </div>
                 </li>
-                <li class="card log-card ">
+                <li class="card log-card hidden-log">
                     <h3 class="log-date">
                         <span class="log-date-text">2026-11-06</span>
                     </h3>
@@ -2748,7 +2843,7 @@
       </ul>
     </div>
   </nav>
-  <p><a href="/logs/">Last updated 2026-11-29</a></p>
+  <p><a href="/logs/">Last updated 2026-12-01</a></p>
 </footer>
     </div>
 
