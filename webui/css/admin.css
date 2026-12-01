@@ -1169,3 +1169,18 @@ select:focus {
 .nl-score-2 { background: #fde7d9; color: #a84300; }
 .nl-score-1 { background: #fdecea; color: #b71c1c; }
 .nl-score-na { background: transparent; color: #9a95a8; cursor: default; }
+
+/* ===== 訪問者統計: 表示速度（実測の Core Web Vitals） ===== */
+.vs-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 8px; }
+.vs-vitals { width: 100%; border-collapse: collapse; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+.vs-vitals th, .vs-vitals td { padding: 7px 9px; border-bottom: 1px solid rgba(177, 30, 124, 0.10); text-align: right; white-space: nowrap; color: var(--mai-text); }
+.vs-vitals thead th { font-size: 0.74rem; color: #7a7588; font-weight: 700; vertical-align: bottom; cursor: help; }
+.vs-vitals thead th small { font-weight: 500; }
+.vs-vitals th[scope="row"], .vs-vitals thead th:first-child, .vs-vitals td:nth-child(2) { text-align: left; }
+.vs-vitals th[scope="row"] { font-weight: 700; }
+.vs-vitals tr.vs-vital-total th, .vs-vitals tr.vs-vital-total td { background: rgba(177, 30, 124, 0.04); }
+.vs-vital { font-weight: 700; }
+.vs-vitals td.vs-vital-good { color: #1b7a3a; }
+.vs-vitals td.vs-vital-needs-improvement { color: #9a6200; }
+.vs-vitals td.vs-vital-poor { color: #c62828; }
+.vs-subhead { margin: 14px 0 6px; font-size: 0.85rem; color: #4a4658; }

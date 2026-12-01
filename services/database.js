@@ -1,6 +1,7 @@
 const ctx = require("./context");
 const visitorStats = require("./visitor-stats");
 const notifyLatency = require("./notify-latency");
+const webVitals = require("./web-vitals");
 
 function initDatabase() {
   const db = ctx.db;
@@ -77,6 +78,7 @@ function initDatabase() {
     // 訪問者統計・購読者数の推移（services/visitor-stats.js）
     visitorStats.createTables(db);
     notifyLatency.createTables(db);
+    webVitals.createTables(db);
 
     db.run(`CREATE TABLE IF NOT EXISTS weekly_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
