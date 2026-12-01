@@ -75,7 +75,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="/css/recap.css?v=e6a22c1945" />
+<link rel="stylesheet" href="/css/recap.css?v=23944b6b43" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -446,7 +446,7 @@
     </section>
 
     <p class="recap-footer-note" id="recap-generated"></p>
-    <p class="recap-error" id="recap-error" hidden></p>
+    <p class="recap-error" id="recap-error" role="alert" hidden></p>
   </main>
 
   <div id="footer-slot">
@@ -587,7 +587,7 @@
 
   <script src="/ios-helper.js" defer></script>
   <script type="module" src="/dist/main.bundle.min.js?v=9b11291c57" defer></script>
-  <script src="/js/recap.js?v=acb668c1d9" defer></script>
+  <script src="/js/recap.js?v=a89894ac1e" defer></script>
 
 </body>
 

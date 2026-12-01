@@ -12,7 +12,7 @@
  *     配信日は stream_date_jst（JST）。kind = live_archive が配信、upload が動画
  *   - X・ツイキャス・Fanbox など: 通知の記録（notifications。記念日・テスト等は除く = notification-stats と同じ）
  *   - 流行語: アーカイブのスナップショットの buzzwords（年別。nassy が字幕から作る）
- *   - 通知を受け取っている端末数: subscriber_daily（その年の最後の日の値）
+ *   ※ 通知を受け取っている端末数（subscriber_daily）は管理画面限定の数字なので、この公開 API には入れない
  *
  * 個人を特定する情報は含めない（集計した数と、公開されている動画のタイトル・URL だけ）。
  */
@@ -41,7 +41,8 @@ function brief(v) {
     sec: Number(v.duration_sec) || 0,
     views: Number(v.view_count) || 0,
     likes: Number(v.like_count) || 0,
-    url: v.url || (v.video_id ? `https://www.youtube.com/watch?v=${v.video_id}` : null),
+    // 上流の URL は https:// のものだけ使う（javascript: などは捨てて動画 ID から作り直す）
+    url: /^https:\/\//.test(String(v.url || "")) ? v.url : (/^[A-Za-z0-9_-]{11}$/.test(String(v.video_id || "")) ? `https://www.youtube.com/watch?v=${v.video_id}` : null),
   };
 }
 
@@ -139,19 +140,6 @@ async function countPosts(db, year) {
   };
 }
 
-/** その年の最後の日（または今日）時点の、通知を受け取っている端末数 */
-async function subscribersAt(db, year) {
-  try {
-    const rows = await all(db,
-      "SELECT day, web_push, android FROM subscriber_daily WHERE day <= ? ORDER BY day DESC LIMIT 1", [`${year}-12-31`]);
-    const r = rows[0];
-    if (!r || !String(r.day).startsWith(String(year))) return null;
-    return { day: r.day, count: (Number(r.web_push) || 0) + (Number(r.android) || 0) };
-  } catch (_) {
-    return null; // 表がまだ無い環境
-  }
-}
-
 /**
  * 1 年のまとめを組み立てる。
  * @param {any} db
@@ -163,10 +151,7 @@ async function buildRecap(db, year, src = {}) {
   const today = jstToday(now);
   const final = today > `${year}-12-31`;
   const v = summarizeVideos(src.videos, year);
-  const [posts, subscribers] = await Promise.all([
-    db ? countPosts(db, year) : null,
-    db ? subscribersAt(db, year) : null,
-  ]);
+  const posts = db ? await countPosts(db, year) : null;
   return {
     year,
     final,
@@ -176,7 +161,6 @@ async function buildRecap(db, year, src = {}) {
     ...v,
     posts,
     buzzwords: summarizeBuzzwords(src.buzzwords, year),
-    subscribers,
   };
 }
 
@@ -189,23 +173,34 @@ function availableYears(now = new Date()) {
 }
 
 const cache = new Map(); // year -> { at, key, data }
+const inflight = new Map(); // year -> Promise（キャッシュが切れた瞬間の同時アクセスを 1 回の集計にまとめる）
 
 /**
- * キャッシュ付きで返す（アーカイブのスナップショットが更新されたら作り直す）。
+ * キャッシュ付きで返す。10 分たつか、アーカイブのスナップショットが更新されたら作り直す。
+ * 年が明けた後も再生数・高評価・流行語はスナップショットの更新で少しずつ動くので、確定した年も同じ扱い。
  * @param {any} db @param {number} year @param {{getSnapshot?:() => any, now?:Date}} [opt]
  */
 async function getRecap(db, year, opt = {}) {
   const snap = (opt.getSnapshot || (() => require("./archive-snapshot").getArchiveSnapshot()))() || {};
   const key = String(snap.generatedAt || "");
-  const hit = cache.get(year);
   const nowMs = (opt.now || new Date()).getTime();
-  if (hit && hit.key === key && (hit.data.final || nowMs - hit.at < CACHE_TTL_MS)) return hit.data;
-  const data = await buildRecap(db, year, { videos: snap.videos, buzzwords: snap.buzzwords, now: opt.now });
-  data.availableYears = availableYears(opt.now);
-  cache.set(year, { at: nowMs, key, data });
-  return data;
+  const hit = cache.get(year);
+  let data;
+  if (hit && hit.key === key && nowMs - hit.at < CACHE_TTL_MS) {
+    data = hit.data;
+  } else {
+    if (!inflight.has(year)) {
+      const p = buildRecap(db, year, { videos: snap.videos, buzzwords: snap.buzzwords, now: opt.now })
+        .then((d) => { cache.set(year, { at: nowMs, key, data: d }); return d; })
+        .finally(() => inflight.delete(year));
+      inflight.set(year, p);
+    }
+    data = await inflight.get(year);
+  }
+  // 選べる年は毎回その時点で作る（年明け直後に前の年のページへ新しい年が出ない、を防ぐ）
+  return { ...data, availableYears: availableYears(opt.now) };
 }
 
-function _clearCache() { cache.clear(); }
+function _clearCache() { cache.clear(); inflight.clear(); }
 
 module.exports = { buildRecap, getRecap, summarizeVideos, summarizeBuzzwords, availableYears, jstToday, _clearCache, MIN_YEAR };

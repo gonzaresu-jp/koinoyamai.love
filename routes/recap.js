@@ -10,10 +10,8 @@ function register(app, db) {
       return res.status(404).json({ error: "その年のまとめはありません", availableYears: years });
     }
     try {
-      const data = await recap.getRecap(db, year);
-      // 年が明けたら数字は動かないので長めにキャッシュしてよい
-      res.set("Cache-Control", data.final ? "public, max-age=86400" : "public, max-age=300");
-      res.json(data);
+      // Cache-Control は付けない（nginx の /api/ が no-store を付ける。サーバー側の 10 分キャッシュで足りる）
+      res.json(await recap.getRecap(db, year));
     } catch (e) {
       console.error("[recap] error:", e && e.message ? e.message : e);
       res.status(500).json({ error: "集計に失敗しました" });

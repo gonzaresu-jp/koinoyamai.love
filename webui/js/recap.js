@@ -42,7 +42,8 @@
   }
   function hours(sec) { return Math.round((sec || 0) / 3600); }
   function hm(sec) {
-    var h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+    // 先に分へ丸めてから時間と分に分ける（「2時間60分」にならないように）
+    var total = Math.round((sec || 0) / 60), h = Math.floor(total / 60), m = total % 60;
     return h ? h + '時間' + (m ? m + '分' : '') : m + '分';
   }
   function jpDate(d) {
@@ -63,20 +64,29 @@
       var pct = max ? Math.round((it.value / max) * 100) : 0;
       return '<div class="recap-bar" title="' + esc(it.title || '') + '">' +
         (opts.showCount ? '<span class="recap-bar-count">' + (it.value || '') + '</span>' : '') +
-        '<div class="recap-bar-track"><div class="recap-bar-fill' + (it.value ? '' : ' is-zero') + '" style="height:' + Math.max(pct, it.value ? 4 : 2) + '%"></div></div>' +
+        '<div class="recap-bar-track"><div class="recap-bar-fill' + (it.value ? '' : ' is-zero') + '" data-h="' + Math.max(pct, it.value ? 4 : 2) + '"></div></div>' +
         '<span class="recap-bar-label">' + esc(it.label) + '</span>' +
         (it.sub != null ? '<span class="recap-bar-sub">' + esc(it.sub) + '</span>' : '') +
         '</div>';
     }).join('');
+    applySizes(el);
     el.setAttribute('role', 'img');
     el.setAttribute('aria-label', items.map(function (it) { return it.title || (it.label + ' ' + it.value); }).join('、'));
   }
+
+  /** data-h / data-w（%）を style に反映する */
+  function applySizes(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-h]'), function (n) { n.style.height = n.getAttribute('data-h') + '%'; });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-w]'), function (n) { n.style.width = n.getAttribute('data-w') + '%'; });
+  }
+  /** 外部リンクは https:// だけ（それ以外は # にする） */
+  function safeUrl(u) { return /^https:\/\//.test(String(u || '')) ? u : '#'; }
 
   function thumb(id) {
     return id ? 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/mqdefault.jpg' : '';
   }
   function videoCard(v, rank, meta) {
-    return '<a class="recap-video" href="' + esc(v.url) + '" target="_blank" rel="noopener noreferrer">' +
+    return '<a class="recap-video" href="' + esc(safeUrl(v.url)) + '" target="_blank" rel="noopener noreferrer">' +
       (rank ? '<span class="recap-video-rank">' + rank + '</span>' : '') +
       '<img src="' + esc(thumb(v.video_id)) + '" alt="" loading="lazy" width="160" height="90">' +
       '<span><span class="recap-video-title">' + esc(v.title) + '</span>' +
@@ -119,9 +129,10 @@
     var catMax = s.categories.length ? s.categories[0].count : 0;
     $('recap-categories').innerHTML = s.categories.length ? s.categories.map(function (c) {
       return '<li><span class="recap-rank-name">' + esc(c.name) + '</span>' +
-        '<span class="recap-rank-track"><span class="recap-rank-fill" style="width:' + Math.round((c.count / catMax) * 100) + '%;display:block"></span></span>' +
+        '<span class="recap-rank-track"><span class="recap-rank-fill" data-w="' + Math.round((c.count / catMax) * 100) + '"></span></span>' +
         '<span class="recap-rank-count">' + c.count + '回</span></li>';
     }).join('') : '<li class="recap-empty">この年の配信はまだありません</li>';
+    applySizes($('recap-categories'));
 
     $('recap-top').innerHTML = s.topViewed.length ? s.topViewed.map(function (v, i) {
       return '<li>' + videoCard(v, i + 1, jpDate(v.date) + '・' + fmt(v.views) + '回再生・高評価 ' + fmt(v.likes)) + '</li>';
@@ -136,7 +147,7 @@
     var tags = function (list) {
       return list.length ? list.map(function (g) {
         return '<li>' + esc(g.name) + (g.count > 1 ? '<span class="recap-tag-n">×' + g.count + '</span>' : '') + '</li>';
-      }).join('') : '<li class="recap-empty" style="background:none;padding:0">なし</li>';
+      }).join('') : '<li class="recap-empty">なし</li>';
     };
     $('recap-games').innerHTML = tags(s.games);
     $('recap-collab').innerHTML = tags(s.collaborators);
@@ -152,13 +163,10 @@
     var postTiles = p ? PLATFORM_LABEL.filter(function (pl) { return p[pl[0]] > 0; }).map(function (pl) {
       return numTile(pl[1], fmt(p[pl[0]]), '件', '');
     }) : [];
-    if (d.subscribers && d.subscribers.count) {
-      postTiles.push(numTile('通知を受け取っている端末', fmt(d.subscribers.count), '台', jpDate(d.subscribers.day) + '時点'));
-    }
     $('recap-posts-wrap').hidden = !postTiles.length;
     $('recap-posts').innerHTML = postTiles.join('');
 
-    $('recap-generated').textContent = (d.final ? 'この年の集計は確定しています。' : '毎日自動で更新しています。') +
+    $('recap-generated').textContent = (d.final ? 'この年は終わりました（再生数などは、その後の数字に合わせて少しずつ変わります）。' : '年末まで自動で更新しています。') +
       '（集計: ' + new Date(d.generatedAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) + '）';
     $('recap').setAttribute('aria-busy', 'false');
   }
@@ -319,34 +327,41 @@
     return c;
   }
 
-  function saveImage(d) {
-    var btn = $('recap-save');
-    btn.disabled = true;
-    var done = function () { btn.disabled = false; };
+  /** 画像を作っておく（フォントの読み込みを待ってから描く）。Promise<Blob|null> */
+  function prepareImage(d) {
     var ready = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
-    ready.then(function () {
-      var canvas = drawImage(d);
-      canvas.toBlob(function (blob) {
-        if (!blob) { done(); return; }
-        var name = 'mai-recap-' + d.year + '.png';
-        var file = typeof File === 'function' ? new File([blob], name, { type: 'image/png' }) : null;
-        // スマホは共有シート（「画像を保存」で写真に入る）、PC はダウンロード
-        var touch = (navigator.maxTouchPoints || 0) > 1;
-        if (touch && file && navigator.canShare && navigator.canShare({ files: [file] })) {
-          navigator.share({ files: [file], title: d.year + '年のまとめ' }).catch(function () {}).then(done);
-          return;
-        }
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-        done();
-      }, 'image/png');
-    }).catch(done);
+    return ready.then(function () {
+      return new Promise(function (resolve) {
+        try { drawImage(d).toBlob(function (b) { resolve(b || null); }, 'image/png'); } catch (e) { resolve(null); }
+      });
+    });
+  }
+
+  function download(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  }
+
+  /** 作っておいた画像を、タップの直後に共有（スマホ）かダウンロード（PC）する */
+  function saveImage(d, blob) {
+    var name = 'mai-recap-' + d.year + '.png';
+    var file = typeof File === 'function' ? new File([blob], name, { type: 'image/png' }) : null;
+    // 指で操作する端末だけ共有シート（「画像を保存」で写真に入る）。タッチ対応の PC はダウンロード
+    var phone = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (phone && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: d.year + '年のまとめ' }).catch(function (e) {
+        // 利用者が閉じただけなら何もしない。それ以外の失敗はダウンロードに切り替える
+        if (!e || e.name !== 'AbortError') download(blob, name);
+      });
+      return;
+    }
+    download(blob, name);
   }
 
   function showError(msg) {
@@ -368,8 +383,11 @@
     .then(function (d) {
       render(d);
       var btn = $('recap-save');
-      btn.disabled = false;
-      btn.addEventListener('click', function () { saveImage(d); });
+      return prepareImage(d).then(function (blob) {
+        if (!blob) return;
+        btn.disabled = false;
+        btn.addEventListener('click', function () { saveImage(d, blob); });
+      });
     })
     .catch(function (e) { showError(e.message || '読み込みに失敗しました。'); });
 })();

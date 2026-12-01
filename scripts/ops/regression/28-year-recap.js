@@ -45,16 +45,55 @@ module.exports = {
     ok("通知は JST の 1/1 0 時〜翌年 1/1 0 時で数える・記念日やテストは除く",
       postSql && postSql[1][0] === "2026-01-01 00:00:00" && /'-9 hours'/.test(postSql[0]) && /milestone/.test(postSql[0]));
 
+    // 通知数の JST 境界を実際の SQLite で確かめる（created_at は UTC で保存）
+    const { DatabaseSync } = require("node:sqlite");
+    const mem = new DatabaseSync(":memory:");
+    mem.exec("CREATE TABLE notifications (id INTEGER PRIMARY KEY, platform TEXT, created_at DATETIME)");
+    const ins = mem.prepare("INSERT INTO notifications (platform, created_at) VALUES (?, ?)");
+    [["twitterMain", "2025-12-31 14:59:59"], // JST 2025-12-31 23:59:59 → 前の年
+      ["twitterMain", "2025-12-31 15:00:00"], // JST 2026-01-01 00:00:00 → 今年
+      ["twitterMain", "2026-12-31 14:59:59"], // JST 2026-12-31 23:59:59 → 今年
+      ["twitterMain", "2026-12-31 15:00:00"], // JST 2027-01-01 → 次の年
+      ["test", "2026-06-01 00:00:00"], ["milestone", "2026-06-01 00:00:00"]].forEach((r) => ins.run(...r));
+    const memDb = { all: (sql, p, cb) => { try { cb(null, mem.prepare(sql).all(...p)); } catch (e) { cb(e); } } };
+    const real = await yr.buildRecap(memDb, 2026, { videos: [], now: new Date("2026-06-01T00:00:00Z") });
+    ok("実際の SQLite で JST の 1 年分だけ数える（境界の前後・テストや記念日は除く）", real.posts.x === 2 && real.posts.total === 2, JSON.stringify(real.posts));
+    mem.close();
+
+    // キャッシュ: 10 分以内・同じスナップショットなら作り直さない／スナップショットが変われば作り直す／同時アクセスは 1 回にまとめる
+    yr._clearCache();
+    let builds = 0;
+    const countingDb = { all: (sql, p, cb) => { builds++; cb(null, []); } };
+    let snapObj = { generatedAt: "g1", videos, buzzwords: {} };
+    const opt = (iso) => ({ getSnapshot: () => snapObj, now: new Date(iso) });
+    await Promise.all([yr.getRecap(countingDb, 2026, opt("2026-06-01T00:00:00Z")), yr.getRecap(countingDb, 2026, opt("2026-06-01T00:00:00Z"))]);
+    ok("同時の 2 件は 1 回の集計にまとめる", builds === 1, `builds=${builds}`);
+    await yr.getRecap(countingDb, 2026, opt("2026-06-01T00:05:00Z"));
+    ok("10 分以内は作り直さない", builds === 1);
+    await yr.getRecap(countingDb, 2026, opt("2026-06-01T00:11:00Z"));
+    ok("10 分たったら作り直す", builds === 2);
+    snapObj = { ...snapObj, generatedAt: "g2" };
+    await yr.getRecap(countingDb, 2026, opt("2026-06-01T00:12:00Z"));
+    ok("スナップショットが更新されたら作り直す", builds === 3);
+    const fin = await yr.getRecap(countingDb, 2025, opt("2027-01-02T00:00:00Z"));
+    ok("選べる年はその時点の今年まで（確定した年のページにも新しい年が出る）", fin.availableYears[0] === 2027 && fin.final === true);
+    yr._clearCache();
+
+    // 上流の URL は https だけ
+    const bad1 = yr.summarizeVideos([v("x1", "2026-02-02", "20:00:00", 60, { url: "javascript:alert(1)", view_count: 1, video_id: "abcdefghijk" })], 2026);
+    ok("javascript: の URL は使わず動画 ID から作り直す", bad1.streams.topViewed[0].url === "https://www.youtube.com/watch?v=abcdefghijk");
+
     // API
     const cur = Number(yr.jstToday().slice(0, 4));
     const r = await request("GET", `/api/recap/${cur}`);
     ok("GET /api/recap/<今年> → 200", r.status === 200 && r.json && r.json.year === cur && r.json.streams && Array.isArray(r.json.availableYears), `status=${r.status}`);
-    ok("年末までは短いキャッシュ", /max-age=300/.test(String(r.headers["cache-control"] || "")));
+    ok("管理画面限定の端末数は公開 API に出さない", r.json && !("subscribers" in r.json) && !JSON.stringify(r.json).includes("subscriber"));
     const bad = await Promise.all([`/api/recap/${cur + 1}`, "/api/recap/2019", "/api/recap/abcd", "/api/recap/02026"].map((u) => request("GET", u)));
     ok("未来の年・アーカイブより前の年・不正な年は 404", bad.every((x) => x.status === 404), bad.map((x) => x.status).join(","));
 
     // ページ
     const html = fs.readFileSync(path.join(projectDir, "webui", "recap.html"), "utf8");
+    ok("棒グラフは style 属性を使わない（CSP の style-src を締めても崩れない）", !/style="/.test(fs.readFileSync(path.join(projectDir, "webui", "js", "recap.js"), "utf8")));
     ok("ページは生成済みで /js/recap.js を読む・背景は白", /\/js\/recap\.js\?v=/.test(html) && /class="recap-page"/.test(html)
       && /body\.recap-page \{\s*background: #fff;/.test(fs.readFileSync(path.join(projectDir, "webui", "css", "recap.css"), "utf8")));
   },

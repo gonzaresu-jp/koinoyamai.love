@@ -133,6 +133,8 @@ body.recap-page::after {
   background: var(--rc-accent);
   vertical-align: -0.12em;
 }
+/* display を指定した要素でも hidden を効かせる */
+.recap [hidden] { display: none !important; }
 .recap-two {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -251,7 +253,7 @@ body.recap-page::after {
 }
 .recap-rank-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recap-rank-track { height: 14px; border-radius: 7px; background: var(--rc-line); overflow: hidden; }
-.recap-rank-fill { height: 100%; border-radius: 7px; background: var(--rc-accent-mid); }
+.recap-rank-fill { display: block; height: 100%; border-radius: 7px; background: var(--rc-accent-mid); }
 .recap-rank li:first-child .recap-rank-fill { background: var(--rc-accent); }
 .recap-rank-count { text-align: right; color: var(--rc-muted); font-variant-numeric: tabular-nums; }
 
@@ -271,7 +273,9 @@ body.recap-page::after {
   color: inherit;
   text-decoration: none;
 }
-.recap-video:hover .recap-video-title { text-decoration: underline; }
+.recap-video:hover .recap-video-title,
+.recap-video:focus-visible .recap-video-title { text-decoration: underline; }
+.recap-video:focus-visible { outline: 3px solid var(--rc-accent-mid); outline-offset: 4px; border-radius: 8px; }
 .recap-video-rank {
   font-size: 1.4rem;
   font-weight: 800;
@@ -320,6 +324,7 @@ body.recap-page::after {
 }
 .recap-tags .recap-tag-n { margin-left: 4px; color: var(--rc-muted); font-size: 0.8rem; }
 .recap-empty { color: var(--rc-muted); font-size: 0.9rem; }
+.recap-tags li.recap-empty { background: none; padding: 0; }
 
 /* 流行語 */
 .recap-buzz {
