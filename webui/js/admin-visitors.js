@@ -157,11 +157,72 @@
     return `<div class="vs-card"><h3>${esc(DIM_TITLE[dim] || dim)}</h3>${body}</div>`;
   }
 
+  // ---- 表示速度（実際の利用者の Core Web Vitals。75 パーセンタイル）----
+  const VITAL_COLS = [
+    { k: "lcp", label: "LCP", hint: "メインが表示されるまで" },
+    { k: "inp", label: "INP", hint: "操作への反応" },
+    { k: "cls", label: "CLS", hint: "表示のずれ" },
+    { k: "fcp", label: "FCP", hint: "最初に何か表示されるまで" },
+    { k: "ttfb", label: "TTFB", hint: "サーバーの応答" },
+  ];
+  const RATING_LABEL = { good: "良好", "needs-improvement": "要改善", poor: "不良" };
+  function vitalText(k, v) {
+    if (v == null) return "—";
+    if (k === "cls") return (v / 1000).toFixed(2);
+    return v >= 1000 ? `${(v / 1000).toFixed(1)} 秒` : `${v} ms`;
+  }
+  function vitalsCard(vt) {
+    if (!vt) return "";
+    const items = Array.isArray(vt.items) ? vt.items : [];
+    if (!items.length) {
+      return `<div class="vs-card"><h3>表示速度（実際の利用者）</h3><div class="vs-empty">まだデータがありません。デプロイ後に開かれたページから記録されます。</div></div>`;
+    }
+    const th = vt.thresholds || {};
+    const head = VITAL_COLS.map((c) => {
+      const t = th[c.k] || [];
+      const tip = c.k === "cls" ? `良好 ≤ ${(t[0] / 1000).toFixed(2)} / 不良 > ${(t[1] / 1000).toFixed(2)}` : `良好 ≤ ${vitalText(c.k, t[0])} / 不良 > ${vitalText(c.k, t[1])}`;
+      return `<th scope="col" title="${esc(c.hint + "（" + tip + "）")}">${c.label}<br><small>${esc(c.hint)}</small></th>`;
+    }).join("");
+    const rows = items.slice(0, 40).map((it) => {
+      const page = it.path == null ? "全ページ" : (PATH_LABEL[it.path] || it.path);
+      const cells = VITAL_COLS.map((c) => {
+        const x = it[c.k] || {};
+        const r = x.rating ? ` vs-vital-${x.rating}` : "";
+        const title = x.rating ? `${RATING_LABEL[x.rating]}（${Number(x.n || 0).toLocaleString("ja-JP")} 件）` : "データなし";
+        return `<td class="vs-vital${r}" title="${esc(title)}">${esc(vitalText(c.k, x.p75))}</td>`;
+      }).join("");
+      return `<tr class="${it.path == null ? "vs-vital-total" : ""}"><th scope="row">${esc(page)}</th><td>${esc(it.device)}</td><td>${fmt(it.n)}</td>${cells}</tr>`;
+    }).join("");
+
+    // LCP の推移（端末別）
+    const trend = vt.trend || {};
+    const devices = Object.keys(trend).filter((d) => trend[d].some((x) => x.lcp != null));
+    const DEV_COLOR = { "スマホ": COLOR.uniques, "PC": COLOR.android, "タブレット": COLOR.pageviews };
+    let chart = "";
+    if (devices.length) {
+      const labels = trend[devices[0]].map((x) => x.day);
+      const series = devices.map((d) => ({ key: "lcp-" + d, label: d, color: DEV_COLOR[d] || COLOR.total, values: trend[d].map((x) => x.lcp) }));
+      chart = `<h4 class="vs-subhead">LCP の推移（75 パーセンタイル・ミリ秒。2,500 以下が良好）</h4>${legend(series)}<div class="vs-chart-wrap" id="vs-vital-chart">${lineChart(labels, series, { aria: "端末別の LCP の推移" })}<div class="vs-tip" hidden></div></div>`;
+      vitalsChart = { labels, series };
+    }
+    return `<div class="vs-card">
+      <h3>表示速度（実際の利用者・75 パーセンタイル）</h3>
+      <div class="vs-table-wrap"><table class="vs-vitals">
+        <thead><tr><th scope="col">ページ</th><th scope="col">端末</th><th scope="col">件数</th>${head}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      ${chart}
+      <p class="vs-note">利用者のブラウザがページを離れるときに送った実測値（Lighthouse の計算値ではない）。75 パーセンタイル = 4 人中 3 人がこの値以内。色は Google の基準（緑: 良好 / 黄: 要改善 / 赤: 不良）。値は区間に丸めて集計しているため、1 秒未満は 50ms 単位の近似です。件数が少ないうちは参考値。</p>
+    </div>`;
+  }
+  let vitalsChart = null;
+
   function kpi(label, value, sub) {
     return `<div class="vs-kpi"><div class="vs-kpi-label">${esc(label)}</div><div class="vs-kpi-value">${value}</div>${sub ? `<div class="vs-kpi-sub">${sub}</div>` : ""}</div>`;
   }
 
   function render(data) {
+    vitalsChart = null;
     const labels = data.daily.map((d) => d.day);
     const cur = data.currentSubscribers || { webPush: 0, android: 0 };
     const curTotal = cur.webPush + cur.android;
@@ -204,6 +265,8 @@
         ${hasEst ? `<p class="vs-note">破線は、記録を始める前の日を「今ある購読の登録日」から推定した値です（解除された購読は含まれないため、実際より少なめ）。</p>` : ""}
       </div>
 
+      ${vitalsCard(data.vitals)}
+
       <div class="vs-grid">
         ${["country", "device", "os", "browser", "referrer", "path", "mode"].map((k) => dimCard(k, data.dims[k] || [])).join("")}
       </div>
@@ -215,6 +278,8 @@
 
     attachTooltip(root.querySelector("#vs-visit-chart"), labels, visitSeries);
     attachTooltip(root.querySelector("#vs-sub-chart"), labels, subSeries, (i) => (est[i] ? `<div class="vs-tip-note">推定値</div>` : ""));
+    const vc = root.querySelector("#vs-vital-chart");
+    if (vc && vitalsChart) attachTooltip(vc, vitalsChart.labels, vitalsChart.series);
   }
 
   async function load() {
