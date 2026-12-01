@@ -83,6 +83,31 @@ module.exports = {
     });
     ok("スクレイパー 4 種が sourceAt / sourceKind を送る", missing.length === 0, missing.join(","));
 
+    // --- 送信失敗率（3.3） ---
+    const t = nl.tallyResults([{ result: "sent" }, { result: "sent" }, { result: "failed" }, { result: "gone" }, { result: "disabled" }, { result: "skipped" }, null]);
+    ok("宛先ごとの結果を数える（disabled / skipped は数えない）", t.sent === 2 && t.failed === 1 && t.gone === 1, JSON.stringify(t));
+    ok("失敗率の段階表（0.5% / 1% / 3% / 10% 未満で 5〜2 点）",
+      nl.deliveryScore(0) === 5 && nl.deliveryScore(0.49) === 5 && nl.deliveryScore(0.5) === 4 && nl.deliveryScore(2.99) === 3
+      && nl.deliveryScore(9.99) === 2 && nl.deliveryScore(10) === 1 && nl.deliveryScore(null) === null);
+    const fake2 = { run() { throw new Error("呼ばれてはいけない"); } };
+    ok("宛先が 0 件の通知は記録しない", nl.recordDelivery(fake2, { platform: "twitter", sentMs: Date.now(), web: { sent: 0 }, android: null }) === false);
+    const dBefore = (await dbAll("SELECT COUNT(*) AS n FROM notify_delivery"))[0].n;
+    nl.recordDelivery(sdb, { platform: "twitter", sentMs: Date.now(), web: { sent: 97, failed: 1, gone: 5 }, android: { sent: 1, failed: 1, gone: 1 } });
+    await sleep(200);
+    const dAfter = (await dbAll("SELECT COUNT(*) AS n FROM notify_delivery"))[0].n;
+    const dv = await nl.getDeliveryStats(sdb, { days: 1 });
+    ok("送信結果を記録して集計できる（gone は失敗率に入れない: 2 / 100 = 2%）",
+      dAfter - dBefore === 1 && dv.total.sent >= 98 && dv.total.failed >= 2 && dv.total.gone >= 6
+      && (dBefore > 0 || (dv.total.ratePct === 2 && dv.total.score === 3)), JSON.stringify(dv.total));
+
+    // 送信関数の結果の分類（実送信はしない: http(s) 以外の宛先は送らずに "skipped"）
+    const notif = require(path.join(projectDir, "services", "notification.js"));
+    const outcome = {};
+    const sentFlag = await notif.sendPushNotification({ endpoint: "mai-desktop://regression" }, { title: "t" }, false, outcome);
+    ok("送信関数が結果の分類を返す（戻り値は従来どおり）", sentFlag === false && outcome.result === "skipped", JSON.stringify(outcome));
+    const notifySrc = fs.readFileSync(path.join(projectDir, "routes", "notify.js"), "utf8");
+    ok("/api/notify の実送信経路が送信結果を記録する", /recordDelivery\(db,/.test(notifySrc) && /sendPushNotification\(subscription, transformedData, false, outcome\)/.test(notifySrc));
+
     sdb.close();
   },
 };

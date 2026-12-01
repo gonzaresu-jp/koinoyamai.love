@@ -37,6 +37,19 @@ function createTables(db) {
   )`);
   db.run("CREATE INDEX IF NOT EXISTS idx_notify_latency_sent ON notify_latency (sent_ms)");
   db.run("CREATE INDEX IF NOT EXISTS idx_notify_latency_source ON notify_latency (platform, kind, source_ms)");
+  // 送信失敗率（3.3）: /api/notify 1 回ごとの宛先別の結果の件数
+  db.run(`CREATE TABLE IF NOT EXISTS notify_delivery (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sent_ms INTEGER NOT NULL,
+    platform TEXT NOT NULL,
+    web_sent INTEGER NOT NULL DEFAULT 0,
+    web_failed INTEGER NOT NULL DEFAULT 0,
+    web_gone INTEGER NOT NULL DEFAULT 0,
+    android_sent INTEGER NOT NULL DEFAULT 0,
+    android_failed INTEGER NOT NULL DEFAULT 0,
+    android_gone INTEGER NOT NULL DEFAULT 0
+  )`);
+  db.run("CREATE INDEX IF NOT EXISTS idx_notify_delivery_sent ON notify_delivery (sent_ms)");
 }
 
 /** sourceAt（ISO 文字列 / epoch ミリ秒 / epoch 秒）をミリ秒にする。読めなければ null */
@@ -89,11 +102,67 @@ function record(db, r) {
   return true;
 }
 
+// ---- 送信失敗率（docs/EVALUATION-CRITERIA.md 3.3）----
+// 失敗率 = failed ÷ (sent + failed)。gone（404・410 など宛先が無効で、自動で削除したもの）は失敗に含めない。
+// disabled（利用者がその通知を OFF）と skipped（宛先の形式・SSRF ガードで送らなかった）も分母に入れない。
+const DELIVERY_SCORE = [0.5, 1, 3, 10]; // % 未満で [5, 4, 3, 2] 点。それ以上は 1 点
+
+/** 宛先ごとの結果（{ result }）を数える */
+function tallyResults(results) {
+  const t = { sent: 0, failed: 0, gone: 0 };
+  for (const r of Array.isArray(results) ? results : []) {
+    const k = r && r.result;
+    if (k === "sent" || k === "failed" || k === "gone") t[k]++;
+  }
+  return t;
+}
+
+const PLATFORM_ANY = /^[a-z0-9_-]{1,50}$/i;
+function recordDelivery(db, { platform, sentMs, web, android }) {
+  const n = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : 0);
+  const w = web || {};
+  const a = android || {};
+  if (n(w.sent) + n(w.failed) + n(w.gone) + n(a.sent) + n(a.failed) + n(a.gone) === 0) return false;
+  const plat = PLATFORM_ANY.test(String(platform || "")) ? String(platform).toLowerCase() : "other";
+  db.run(
+    "INSERT INTO notify_delivery (sent_ms, platform, web_sent, web_failed, web_gone, android_sent, android_failed, android_gone) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    [Number(sentMs) || Date.now(), plat, n(w.sent), n(w.failed), n(w.gone), n(a.sent), n(a.failed), n(a.gone)],
+    (err) => { if (err) console.error("[notify-delivery] insert err:", err.message); }
+  );
+  maybePrune(db, Number(sentMs) || Date.now());
+  return true;
+}
+
+function deliveryScore(ratePct) {
+  if (ratePct == null) return null;
+  for (let i = 0; i < DELIVERY_SCORE.length; i++) if (ratePct < DELIVERY_SCORE[i]) return 5 - i;
+  return 1;
+}
+
+async function getDeliveryStats(db, { days = 30, now = Date.now() } = {}) {
+  const d = Math.min(365, Math.max(1, Math.floor(Number(days) || 30)));
+  const rows = await allAsync(db,
+    "SELECT COUNT(*) AS notifications, COALESCE(SUM(web_sent),0) AS ws, COALESCE(SUM(web_failed),0) AS wf, COALESCE(SUM(web_gone),0) AS wg, " +
+    "COALESCE(SUM(android_sent),0) AS asent, COALESCE(SUM(android_failed),0) AS af, COALESCE(SUM(android_gone),0) AS ag " +
+    "FROM notify_delivery WHERE sent_ms >= ?", [now - d * 86400000]);
+  const r = rows[0] || {};
+  const part = (sent, failed, gone) => {
+    const denom = sent + failed;
+    const rate = denom ? Math.round((failed / denom) * 10000) / 100 : null;
+    return { sent, failed, gone, ratePct: rate };
+  };
+  const web = part(r.ws || 0, r.wf || 0, r.wg || 0);
+  const android = part(r.asent || 0, r.af || 0, r.ag || 0);
+  const total = part(web.sent + android.sent, web.failed + android.failed, web.gone + android.gone);
+  return { days: d, notifications: r.notifications || 0, total: { ...total, score: deliveryScore(total.ratePct) }, web, android, thresholdsPct: DELIVERY_SCORE };
+}
+
 let lastPrune = 0;
 function maybePrune(db, now) {
   if (now - lastPrune < 24 * 60 * 60 * 1000) return;
   lastPrune = now;
   db.run("DELETE FROM notify_latency WHERE sent_ms < ?", [now - RETENTION_DAYS * 86400000], () => {});
+  db.run("DELETE FROM notify_delivery WHERE sent_ms < ?", [now - RETENTION_DAYS * 86400000], () => {});
 }
 
 function percentile(sorted, p) {
@@ -159,4 +228,4 @@ async function getStats(db, { days = 30, now = Date.now() } = {}) {
   return { days: d, since, generatedAt: now, items };
 }
 
-module.exports = { createTables, parseSourceAt, snowflakeMs, record, getStats, scoreOf, percentile, SCORE_TABLE, _resetPrune: () => { lastPrune = 0; } };
+module.exports = { tallyResults, recordDelivery, getDeliveryStats, deliveryScore, createTables, parseSourceAt, snowflakeMs, record, getStats, scoreOf, percentile, SCORE_TABLE, _resetPrune: () => { lastPrune = 0; } };

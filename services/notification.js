@@ -75,7 +75,12 @@ function initFcm() {
 // この2種は再登録しても治らない（＝その端末は受信不能）ため削除対象にする。
 const PERMANENT_SUBSCRIPTION_ERROR = /not valid for specified curve|must have 'auth' and 'p256dh' keys/;
 
-async function sendPushNotification(subscription, payload, isTest = false) {
+// outcome（任意）: 結果の分類を outcome.result に書く（送信失敗率の集計用。docs/EVALUATION-CRITERIA.md 3.3）。
+//   "sent" 送れた / "gone" 宛先が無効（404・410 等。行を削除）/ "failed" それ以外の送信エラー /
+//   "skipped" 送らなかった（宛先の形式・SSRF ガード）。戻り値（true / false）は従来どおり。
+async function sendPushNotification(subscription, payload, isTest = false, outcome = null) {
+  const mark = (r) => { if (outcome && typeof outcome === "object") outcome.result = r; };
+  mark("skipped");
   if (!subscription?.endpoint) { console.error("sendPushNotification: invalid subscription"); return false; }
   // デスクトップアプリ(WebView2/Electron)の偽エンドポイント等、http(s) 以外は
   // web-push が鍵検証エラー→恒久エラー判定で DB 行を消してしまうため、送信自体を避ける。
@@ -107,11 +112,13 @@ async function sendPushNotification(subscription, payload, isTest = false) {
   }
   try {
     await webpush.sendNotification(subscription, JSON.stringify(payload), isTest ? { TTL: 60 } : {});
+    mark("sent");
     return true;
   } catch (err) {
     const status = err?.statusCode;
     console.error("Push send error", { endpoint: subscription.endpoint, status, message: err?.message });
     const permanent = PERMANENT_SUBSCRIPTION_ERROR.test(String(err?.message || ""));
+    mark(status === 410 || status === 404 || permanent ? "gone" : "failed");
     if (status === 410 || status === 404 || permanent) {
       console.log("Removing expired subscription:", subscription.endpoint);
       if (ctx.db && typeof ctx.db.run === "function") {
