@@ -91,6 +91,16 @@
   - 検証: staging で実 `npm install` → `npm test` 245 passed → staging API 再起動して `/api/health` 200・`/api/notify` が **plain も gzip も 401（認証で停止＝body パースは正常）** → **マージ後**に本番で `scripts/deploy/npm-deploy.sh --apply`（pm2 停止→`npm install`→ロード検証→再起動）で反映する（`git pull` だけでは node_modules は旧版のまま残る）。
   - （2026-11-29 更新）`@simplewebauthn/server` は 10.0.1 → **14.1.0** へ移行済み（`lib/webauthn.js` を v11+ の `registrationInfo.credential` と `verifyAuthenticationResponse({ credential })` 形式へ更新し、`npm audit` は **0 vulnerabilities**）。
   - security-watch の cron は **04:30**（06:30 は check-drift）。**04:30 より後に公開された advisory は翌朝 04:30 まで通知されない**（実例: 2026-10-24 の本 2 件は JST 05:53 / 07:13 公開）。疑わしい時は `node scripts/security/security-watch.js --dry-run` で再判定する（通知・状態更新はしない）。
+- **2026-12-02 の依存更新（lockfile 直接更新・force なし）**:
+  | パッケージ | 変更 | 備考 |
+  |---|---|---|
+  | websocket-driver | 0.7.5 → 0.8.3 | **critical 解消**（GHSA-c4gv-fww2-jp3r / v36f-rjg3-3v46 / 9g4r-f5gq-qjrr / 7487-9gcw-9w8w / v674-7268-hvqh）。`faye-websocket`（`>=0.5.1`）経由 |
+  | websocket-extensions | 0.1.4 → 0.3.0 | `websocket-driver@0.8.3` の依存（`>=0.2.0`）に伴う更新 |
+  | ws | 8.22.0 → 8.23.1 | **high 解消**（GHSA-37g9-w4hg-h9qr・自動 pong 応答によるメモリ枯渇 DoS）。`@discordjs/ws`・`bilibili-live-ws`・`puppeteer-core` の範囲内（`^8.22.0` 等） |
+  | fast-xml-parser | 5.12.0 → 5.12.1 | **moderate 解消**（GHSA-7cfw-w2rf-f3jc・XMLValidator の ReDoS）。`@google-cloud/storage`（`^5.3.4`）経由 |
+  | fast-xml-builder | 1.3.1 → 1.3.2 | `fast-xml-parser@5.12.1` の依存（`^1.3.2`）に伴う更新 |
+  - 監査結果: **total 3 → 0**（critical 1 → 0 / high 1 → 0 / moderate 1 → 0）。Windows 環境上では `@img/sharp-linux-x64` の `EBADPLATFORM` により `npm audit fix --package-lock-only` が走らないため、公式 npm registry メタデータを用いて `package-lock.json` の該当 5 ノードのみを更新し、CI（Linux / `npm ci` + `npm audit --audit-level=high` + `npm test` + smoke）で整合を検証。
+  - **マージ後の反映**: `git pull` だけでは `node_modules` が旧版のまま残るため、サーバー側で `bash scripts/deploy/npm-deploy.sh` → `--apply` を実行して実体 `node_modules` を更新すること。
 - **`npm audit fix --force` は禁止**。npm の `fixAvailable` は信用せず、
   ダウングレード提案（例: `firebase` → 9.14.0）はセキュリティ後退なので却下する。
 - **Node.js は v24.22.1 に統一（2026-10-21 反映）**。全プロセスで同じ版を使う。
