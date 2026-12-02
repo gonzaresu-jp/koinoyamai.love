@@ -898,7 +898,7 @@ const r18Extra = r18
           body: query,
         });
         if (!sr.ok) throw new Error(`synthesis ${sr.status}`);
-        Buffer.from(await sr.arrayBuffer());
+        await sr.arrayBuffer();
         console.log(`[speak] aivis warmup ok ${Date.now() - t0}ms (attempt ${attempt})`);
       } catch (e) {
         if (attempt < 12) setTimeout(() => warmAivis(attempt + 1), 10000);
@@ -977,6 +977,11 @@ const r18Extra = r18
       if (Number.isInteger(numSteps)) numSteps = Math.min(4, Math.max(1, numSteps));
       else numSteps = null;
       const ttsKey = process.env.CHAT_TTS_API_KEY;
+      // タイムアウトは「応答（ヘッダー）が来るまで」と「WAV を受け取り終わるまで」だけに掛ける。
+      // AbortSignal.timeout を fetch に渡すと、SSE をクライアントへ流している最中にも 180 秒で中断され、
+      // ストリームの error が誰にも拾われずプロセスが落ちる（node-fetch の timeout は本文の中継には効かなかった）
+      const ttsAbort = new AbortController();
+      const ttsTimer = setTimeout(() => ttsAbort.abort(new Error("tts timeout")), 180000);
       const r = await fetch(ttsUrl, {
         method: "POST",
         headers: {
@@ -991,14 +996,16 @@ const r18Extra = r18
           ...(wantStream ? { stream_format: "sse" } : {}),
           ...(numSteps ? { num_steps: numSteps } : {}),
         }),
-        signal: AbortSignal.timeout(180000),
-      });
+        signal: ttsAbort.signal,
+      }).catch((e) => { clearTimeout(ttsTimer); throw e; });
       if (!r.ok) {
+        clearTimeout(ttsTimer);
         const detail = await r.text().catch(() => "");
         console.error(`[/api/admin/chat/speak] tts ${r.status}: ${detail.slice(0, 300)}`);
         return res.status(502).json({ error: "tts failed" });
       }
       if (wantStream && r.body) {
+        clearTimeout(ttsTimer); // 中継中は打ち切らない（クライアントが切れたら下の close で止める）
         res.status(200);
         res.set("Content-Type", r.headers.get("content-type") || "text/event-stream");
         res.set("Cache-Control", "no-cache");
@@ -1007,10 +1014,16 @@ const r18Extra = r18
           ? r.body
           : require("stream").Readable.fromWeb(r.body);
         res.on("close", () => { try { src.destroy(); } catch {} });
+        // 上流が途中で切れたときの error を拾う（拾わないと uncaughtException でプロセスごと落ちる）
+        src.on("error", (e) => {
+          console.warn("[/api/admin/chat/speak] tts stream error:", e?.message);
+          try { res.destroy(); } catch {}
+        });
         src.pipe(res);
         return;
       }
-      const buf = Buffer.from(await r.arrayBuffer());
+      let buf;
+      try { buf = Buffer.from(await r.arrayBuffer()); } finally { clearTimeout(ttsTimer); }
       res.set("Content-Type", "audio/wav");
       res.set("Content-Length", String(buf.length));
       res.set("Cache-Control", "no-store");

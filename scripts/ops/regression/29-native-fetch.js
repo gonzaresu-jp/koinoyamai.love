@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "vendor", "archive"]);
+const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "vendor"]);
 function listJs(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (SKIP_DIRS.has(e.name)) continue;
@@ -35,15 +35,22 @@ module.exports = {
     for (const f of files) {
       const src = fs.readFileSync(f, "utf8");
       if (/require\(\s*['"](node-fetch|body-parser)['"]\s*\)|import\(\s*['"]node-fetch['"]\s*\)/.test(src)) bad.push(`${rel(f)}: require`);
-      // fetch( … ) の呼び出しの中に timeout: / agent が残っていないか（ざっくり、呼び出しから 40 行以内の閉じ括弧まで）
+      // fetch( … ) の呼び出し全体（括弧の対応を数えて切り出す）に timeout: / agent が残っていないか
       const re = /\bfetch\(/g;
       let m;
       while ((m = re.exec(src))) {
-        const seg = src.slice(m.index, m.index + 2000);
-        const end = seg.indexOf("})");
-        const call = end >= 0 ? seg.slice(0, end) : seg;
-        if (/^\s*timeout\s*:/m.test(call) || /[{,]\s*timeout\s*:/.test(call)) bad.push(`${rel(f)}: fetch の timeout`);
-        if (/^\s*agent\s*[,:]/m.test(call)) bad.push(`${rel(f)}: fetch の agent`);
+        let depth = 0, i = m.index + "fetch".length;
+        for (; i < src.length; i++) {
+          const c = src[i];
+          if (c === "(" || c === "{" || c === "[") depth++;
+          else if (c === ")" || c === "}" || c === "]") { depth--; if (depth === 0) break; }
+        }
+        const call = src.slice(m.index, i + 1);
+        if (/[{,\s]timeout\s*:/.test(call)) bad.push(`${rel(f)}: fetch の timeout`);
+        if (/[{,\s]agent\s*[,:}]/.test(call)) bad.push(`${rel(f)}: fetch の agent`);
+        for (const k of ["compress", "follow", "size", "highWaterMark"]) {
+          if (new RegExp(`[{,\\s]${k}\\s*:`).test(call)) bad.push(`${rel(f)}: fetch の ${k}`);
+        }
       }
       if (/\.buffer\(\)/.test(src) && /\bfetch\(/.test(src)) bad.push(`${rel(f)}: body.buffer()`);
     }
@@ -71,7 +78,30 @@ module.exports = {
     ok("接続拒否のコード（ECONNREFUSED）は err.cause から取れる", /ECONNREFUSED/.test(causeInfo), refused && refused.message);
     for (const f of ["src/scrapers/twitcasting.js", "src/scrapers/twitter.js"]) {
       const src = fs.readFileSync(path.join(projectDir, f), "utf8");
-      ok(`${f} の再試行判定が err.cause を見る`, /\.test\(m \+ causeInfo\)/.test(src) && /err\.cause/.test(src));
+      const line = src.split("\n").find((l) => /const transient = \//.test(l)) || "";
+      const reSrc = (line.match(/= \/(.+)\/i\.test\(m \+ causeInfo\)/) || [])[1];
+      const transient = reSrc ? new RegExp(reSrc, "i") : null;
+      const cases = [`fetch failed${causeInfo}`, "fetch failed UND_ERR_SOCKET other side closed", "fetch failed UND_ERR_CONNECT_TIMEOUT Connect Timeout Error"];
+      ok(`${f} の再試行判定が err.cause を見て、接続拒否・切断・接続タイムアウトを再試行する`,
+        /err\.cause/.test(src) && transient && cases.every((c) => transient.test(c)) && !transient.test("The operation was aborted due to timeout"));
+    }
+    // 本文を中継するストリームは、タイムアウトや上流の切断で error になってもプロセスを落とさない
+    const rag = fs.readFileSync(path.join(projectDir, "routes/rag.js"), "utf8");
+    const speak = rag.slice(rag.indexOf("const ttsUrl"), rag.indexOf("src.pipe(res)") + 20);
+    ok("TTS の中継: 中継中はタイムアウトしない・ストリームの error を拾う",
+      !/signal:\s*AbortSignal\.timeout/.test(speak) && /clearTimeout\(ttsTimer\)/.test(speak) && /src\.on\("error"/.test(speak));
+    // 実地: Readable.fromWeb のストリームが中断されたとき、error を拾えばプロセスは落ちない
+    {
+      const { Readable } = require("stream");
+      const ac = new AbortController();
+      const web = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("data: x\n\n")); ac.signal.addEventListener("abort", () => c.error(new Error("aborted"))); } });
+      const src = Readable.fromWeb(web);
+      let caught = false;
+      src.on("error", () => { caught = true; });
+      src.resume();
+      ac.abort();
+      await new Promise((r) => setTimeout(r, 50));
+      ok("中継ストリームの error は error リスナーで拾える", caught);
     }
     const yt = fs.readFileSync(path.join(projectDir, "src/scrapers/youtube.js"), "utf8");
     ok("YouTube の WebSub は express.text で本文を受け取る", /express\.text\(\{ type: '\*\/\*' \}\)/.test(yt));

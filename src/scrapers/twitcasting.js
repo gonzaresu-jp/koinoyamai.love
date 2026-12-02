@@ -46,9 +46,10 @@ async function retryAsync(fn, retries=3, baseDelay=300) {
     for(let i=0;i<retries;i++){
         try{ return await fn(); } catch(err){
             const m = (err && (err.message || String(err))) || '';
-            // 標準 fetch は接続エラーを "fetch failed" とし、ECONNREFUSED 等は err.cause にある（node-fetch はメッセージに含めていた）
+            // 標準 fetch は接続エラーを "fetch failed" とし、ECONNREFUSED 等は err.cause にある（node-fetch はメッセージに含めていた）。
+            // keep-alive の接続が相手に閉じられていた場合は undici 独自の UND_ERR_SOCKET（other side closed）になる
             const causeInfo = err && err.cause ? ` ${err.cause.code || ''} ${err.cause.message || ''}` : '';
-            const transient = /ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENETUNREACH|ERR_NETWORK_CHANGED/i.test(m + causeInfo);
+            const transient = /ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENETUNREACH|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|other side closed|ERR_NETWORK_CHANGED/i.test(m + causeInfo);
             if(i === retries-1 || !transient) throw err;
             const delay = baseDelay * Math.pow(2,i);
             console.warn(`retryAsync transient error (${m}), retry ${i+1}/${retries} after ${delay}ms in ${fn.name || 'anonymous function'}`);
