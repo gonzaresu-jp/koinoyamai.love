@@ -74,15 +74,21 @@ fi
 rgit() { ${GIT_AS[@]+"${GIT_AS[@]}"} git -C "$REPO_ROOT" "$@"; }
 
 # 既に root の持ち物が混ざっていたら知らせる（auto-deploy が止まっている可能性が高い）
-if [ -n "$REPO_OWNER" ] && [ "$REPO_OWNER" != "root" ]    && [ -n "$(find "$REPO_ROOT/.git" ! -user "$REPO_OWNER" -print -quit 2>/dev/null)" ]; then
+if [ -n "$REPO_OWNER" ] && [ "$REPO_OWNER" != "root" ] && [ -n "$(find "$REPO_ROOT/.git" ! -user "$REPO_OWNER" -print -quit 2>/dev/null)" ]; then
   echo "[WARN] ${REPO_ROOT}/.git に ${REPO_OWNER} 以外の持ち物のファイルがあります。auto-deploy の git が失敗します" >&2
   echo "       直す: sudo chown -R ${REPO_OWNER}: ${REPO_ROOT}/.git" >&2
 fi
 
 TREE_ISSUE=""
-if ! rgit fetch origin main --quiet 2>/dev/null; then
+# NGINX_DEPLOY_PINNED=1: auto-apply.sh から呼ぶとき。root クローンは呼び出し側が fetch して対象コミットに固定済みなので、
+#   ここで fetch し直さない（判定から配置までの間に main が進むと、最新性チェックで一時的に失敗してしまうため）
+FETCH_OK=1
+if [ "${NGINX_DEPLOY_PINNED:-}" != "1" ] && ! rgit fetch origin main --quiet 2>/dev/null; then
+  FETCH_OK=0
+fi
+if [ "$FETCH_OK" -eq 0 ]; then
   echo "[WARN] origin/main を取得できません（オフライン?）。ツリーの最新性を確認できません" >&2
-elif ! TREE_HEAD="$(rgit rev-parse HEAD 2>/dev/null)" ||      ! TREE_REMOTE="$(rgit rev-parse origin/main 2>/dev/null)"; then
+elif ! TREE_HEAD="$(rgit rev-parse HEAD 2>/dev/null)" || ! TREE_REMOTE="$(rgit rev-parse origin/main 2>/dev/null)"; then
   TREE_ISSUE="git リポジトリの状態を確認できません"
 elif [ "$TREE_HEAD" != "$TREE_REMOTE" ]; then
   TREE_ISSUE="HEAD が origin/main と異なります（HEAD=$(rgit rev-parse --short HEAD) / origin/main=$(rgit rev-parse --short origin/main)）"

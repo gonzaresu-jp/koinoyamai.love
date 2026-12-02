@@ -22,14 +22,18 @@ git clone -q "$W/origin" "$W/clone"
 
 mkdir -p "$W/state" "$W/nginx"
 DEPLOY_STATE="$W/auto-deploy-state.json"
-printf 'TAILNET_ADMIN_SECRET=x\nAUTO_DEPLOY_STATE=%s\n' "$DEPLOY_STATE" > "$W/conf.env"
+printf 'TAILNET_ADMIN_SECRET=s3cr3t-value\nAUTO_DEPLOY_STATE=%s\n' "$DEPLOY_STATE" > "$W/conf.env"
 CALLS="$W/calls"
 
 # 代役 deploy.sh: 引数を記録。FAKE_DIFF=1 なら dry-run で「差分あり」、FAKE_FAIL=1 なら --apply が失敗
 cat > "$W/fake-deploy.sh" <<'EOF'
 #!/usr/bin/env bash
 echo "${1:-dry-run} $(cat "$PWD_CLONE/scripts/nginx/marker")" >> "$FAKE_CALLS"
-if [ "${1:-}" = "--apply" ]; then [ "${FAKE_FAIL:-0}" = 1 ] && exit 1; exit 0; fi
+if [ "${1:-}" = "--apply" ]; then
+  [ "${NGINX_DEPLOY_PINNED:-}" = 1 ] || { echo "PINNED が渡っていない"; exit 1; }
+  if [ "${FAKE_FAIL:-0}" = 1 ]; then echo "nginx: invalid value \"s3cr3t-value\""; exit 1; fi
+  exit 0
+fi
 if [ "${FAKE_DIFF:-0}" = 1 ]; then echo "  差分あり: nginx.conf"; else echo "  一致: nginx.conf"; fi
 EOF
 
@@ -44,6 +48,10 @@ deployed() { printf '{"lastDeployedCommit":"%s","failedCommit":"","status":"succ
 status() { grep -o '"result":"[a-z-]*"' "$W/state/status.json" 2>/dev/null | cut -d'"' -f4; }
 
 echo "[nginx auto-apply]"
+rm -f "$DEPLOY_STATE"
+rc=$(run env)
+ok "自動デプロイの状態ファイルが無ければ待つ（waiting-deploy を記録）" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && [ "$(status)" = waiting-deploy ] && echo 0 || echo 1)" "rc=$rc"
+
 deployed ""
 rc=$(run env)
 ok "自動デプロイがまだのコミットには触らない" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)" "rc=$rc calls=$(cat "$CALLS")"
@@ -54,43 +62,65 @@ ok "差分が無ければ配置しない（dry-run だけ）・済みとして�
 rc=$(run env FAKE_DIFF=1)
 ok "済みのコミットは 2 回目以降なにもしない" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)"
 
-echo v2 > "$W/origin/scripts/nginx/marker"; git -C "$W/origin" commit -qam c2
-C2="$(git -C "$W/origin" rev-parse HEAD)"
+commit() { echo "$1" > "$W/origin/scripts/nginx/marker"; git -C "$W/origin" commit -qam "$1"; git -C "$W/origin" rev-parse HEAD; }
+C2="$(commit v2)"
 rc=$(run env FAKE_DIFF=1)
 ok "origin/main が自動デプロイより先に進んでいる間は待つ" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)"
 
 deployed "$C2"
 rc=$(run env FAKE_DIFF=1)
-ok "差分があれば、自動デプロイ済みのコミットのテンプレートで配置する" "$([ "$rc" = 0 ] && [ "$(tr '\n' '|' < "$CALLS")" = "dry-run v2|--apply v2|" ] && [ "$(status)" = applied ] && echo 0 || echo 1)" "$(tr '\n' '|' < "$CALLS")"
+ok "差分があれば、自動デプロイ済みのコミットのテンプレートで配置する（deploy.sh に PINNED を渡す）" "$([ "$rc" = 0 ] && [ "$(tr '
+' '|' < "$CALLS")" = "dry-run v2|--apply v2|" ] && [ "$(status)" = applied ] && echo 0 || echo 1)" "$(tr '
+' '|' < "$CALLS")"
 
-echo v3 > "$W/origin/scripts/nginx/marker"; git -C "$W/origin" commit -qam c3
-C3="$(git -C "$W/origin" rev-parse HEAD)"
-deployed "$C3"
+C3="$(commit v3)"; deployed "$C3"
 rc=$(run env FAKE_DIFF=1 FAKE_FAIL=1)
-ok "配置に失敗したら失敗として記録" "$([ "$rc" != 0 ] && [ "$(status)" = failed ] && echo 0 || echo 1)" "rc=$rc"
+ok "配置に失敗したら retrying を記録" "$([ "$rc" != 0 ] && [ "$(status)" = retrying ] && echo 0 || echo 1)" "rc=$rc status=$(status)"
+ok "ログに秘密値を出さない（伏せ字）" "$(grep -q 's3cr3t-value' "$W/out" && echo 1 || echo 0)" "$(grep -m1 invalid "$W/out")"
 rc=$(run env FAKE_DIFF=1)
-ok "失敗したコミットは再試行しない" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)"
+ok "一時的な失敗は次の回に再試行して配置できる" "$([ "$rc" = 0 ] && grep -q -- '--apply v3' "$CALLS" && [ "$(status)" = applied ] && echo 0 || echo 1)" "rc=$rc"
 
-echo v4 > "$W/origin/scripts/nginx/marker"; git -C "$W/origin" commit -qam c4
-C4="$(git -C "$W/origin" rev-parse HEAD)"
-deployed "$C4"
+C4="$(commit v4)"; deployed "$C4"
+run env FAKE_DIFF=1 FAKE_FAIL=1 >/dev/null; run env FAKE_DIFF=1 FAKE_FAIL=1 >/dev/null; run env FAKE_DIFF=1 FAKE_FAIL=1 >/dev/null
+ok "3 回失敗したら failed を記録" "$([ "$(status)" = failed ] && echo 0 || echo 1)" "status=$(status)"
+rc=$(run env FAKE_DIFF=1)
+ok "3 回失敗したコミットは再試行しない" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)"
+
+C5="$(commit v5)"; deployed "$C5"
 mkdir -p "$W/nginx/snippets"; touch "$W/nginx/snippets/maintenance.conf"
 rc=$(run env FAKE_DIFF=1)
 ok "メンテナンス ON の間は配置しない（保留）" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && [ "$(status)" = waiting-maintenance ] && echo 0 || echo 1)"
 rm -f "$W/nginx/snippets/maintenance.conf"
 rc=$(run env FAKE_DIFF=1)
-ok "メンテナンス解除後に自動で配置する" "$([ "$rc" = 0 ] && grep -q -- '--apply v4' "$CALLS" && echo 0 || echo 1)"
+ok "メンテナンス解除後に自動で配置する" "$([ "$rc" = 0 ] && grep -q -- '--apply v5' "$CALLS" && echo 0 || echo 1)"
 
-# 自動デプロイの状態ファイルに origin/main ではないコミットが書かれていても使わない
-git -C "$W/clone" fetch -q origin
+# 自動デプロイの状態ファイルに origin/main ではないコミットが書かれていても使わない（未適用の新コミットがある状態で確かめる）
+C6="$(commit v6)"
 deployed "0123456789abcdef0123456789abcdef01234567"
 rc=$(run env FAKE_DIFF=1)
-ok "状態ファイルのコミットが origin/main と違えば何もしない（任意のコミットを選ばせない）" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)"
+ok "状態ファイルのコミットが origin/main と違えば何もしない（任意のコミットを選ばせない）" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && [ "$(status)" = waiting-deploy ] && echo 0 || echo 1)"
+
+# 状態ファイルが通常ファイルでなければ読まない（シンボリックリンク・FIFO で止められない）
+rm -f "$DEPLOY_STATE"; mkfifo "$DEPLOY_STATE"
+rc=$(timeout 20 bash -c "$(declare -f run); W='$W' CALLS='$CALLS' APPLY='$APPLY' run env FAKE_DIFF=1")
+ok "状態ファイルが FIFO でも止まらない" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)" "rc=$rc"
+rm -f "$DEPLOY_STATE"
+printf '{"lastDeployedCommit":"%s"}' "$C6" > "$W/real-state.json"; ln -s "$W/real-state.json" "$DEPLOY_STATE"
+rc=$(run env FAKE_DIFF=1)
+ok "状態ファイルがシンボリックリンクなら読まない" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)"
+rm -f "$DEPLOY_STATE"
+
+# テスト以外では差し替え用の環境変数を受け付けない（root でない実行は止まる）
+out="$(NGINX_AUTO_CONF="$W/conf.env" bash "$APPLY" 2>&1)"; rc=$?
+ok "NGINX_AUTO_TEST が無ければ差し替えを受け付けず、root 以外は止まる" "$([ "$(id -u)" = 0 ] || { [ "$rc" != 0 ] && echo "$out" | grep -q 'root で実行'; } && echo 0 || echo 1)" "$out"
 
 ok "状態は誰でも読める（0644）" "$([ "$(stat -c %a "$W/state/status.json")" = 644 ] && echo 0 || echo 1)"
 
 # deploy.sh: root で実行しても git は持ち主として動かす（2026-12-02 実事故の再発防止）
 ok "deploy.sh の git はすべて rgit（持ち主として実行）経由" "$(grep -nE '^[^#]*\bgit -C "\$REPO_ROOT"' "$ROOT/scripts/nginx/deploy.sh" | grep -v '^[0-9]*:rgit()' | grep -q . && echo 1 || echo 0)"
+ok "install は固定 URL から取得し、本番ツリーの origin を使わない" "$(grep -q '^SOURCE_URL="https://github.com/gonzaresu-jp/koinoyamai.love.git"' "$ROOT/scripts/nginx/install-auto-apply.sh" && ! grep -q 'remote get-url' "$ROOT/scripts/nginx/install-auto-apply.sh" && echo 0 || echo 1)"
+ok "install は root クローン以外から実行すると止まる" "$(grep -q 'root 専用クローンから実行してください' "$ROOT/scripts/nginx/install-auto-apply.sh" && echo 0 || echo 1)"
+ok "service に TimeoutStartSec がある（止まっても次の回が動く）" "$(grep -q '^TimeoutStartSec=' "$ROOT/scripts/nginx/install-auto-apply.sh" && echo 0 || echo 1)"
 for f in auto-apply.sh install-auto-apply.sh deploy.sh; do
   bash -n "$ROOT/scripts/nginx/$f"; ok "構文: $f" "$?"
 done
