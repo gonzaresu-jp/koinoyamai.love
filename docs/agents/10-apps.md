@@ -141,6 +141,13 @@
     （`C:/Users/<user>/AppData/Local/Android/Sdk` / `C:/Users/<user>/mai-keys/mai-notification-release.jks`）。
   - **署名鍵の SHA-256 が変わると上書きインストールできない**（`apksigner verify --print-certs` で
     既存 APK と一致することを確認してから配布する）。
+  - **R8（`isMinifyEnabled = true`）と `isShrinkResources = true` を有効化済み（v1.7.5〜）**:
+    - WebView の `@JavascriptInterface`（`MaiWebBridge`）は `proguard-rules.pro` で保持、
+      `ScheduleWidgetProvider` が `resources.getIdentifier()` で動的に参照する ID 群（`ww_*` / `mw_*`）は
+      `app/src/main/res/raw/keep.xml` で保護している。動的にリソースやリフレクションを足すときは両ファイルも確認する。
+    - 起動高速化のため `MaiApplication` + `HomeHtmlCache` がトップページ HTML を Stale-While-Revalidate で先読みする。
+      キャッシュ応答にはサーバーのセキュリティヘッダ（CSP 等）を必ず復元し、リダイレクト追従は無効＋自サイト canonical 検証で
+      キャッシュ汚染を防ぐ（CSP 未保存キャッシュは通常通信へフォールバック）。
 - **配布の順序**: `webui/mai-notification.apk` と `webui/dl/MaiPush-<ver>-Setup.exe` を
   **先に配置してから** `webui/dl/android.json` / `desktop.json` を更新する
   （逆にすると更新フィードが 404 を指す）。

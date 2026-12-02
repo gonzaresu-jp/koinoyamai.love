@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.util.Log
 import android.view.MotionEvent
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
@@ -62,6 +63,23 @@ class MainActivity : AppCompatActivity() {
     // 別ウィンドウ要求（target="_blank" / window.open）の受け皿となる一時WebView
     private var windowHolder: WebView? = null
 
+    // 初回描画完了後に流す遅延タスク（onPause/onDestroy で外せるよう参照を保持）
+    private val updateCheckTask = Runnable {
+        if (!isFinishing && !isDestroyed) {
+            com.yuzuki.mai_notification.UpdateChecker.checkOnLaunch(this)
+        }
+    }
+    private val alarmRescheduleTask = Runnable {
+        try {
+            com.yuzuki.mai_notification.AlarmScheduler.rescheduleFromServer(applicationContext)
+        } catch (e: Exception) {
+            Log.w("MainActivity", "アラームの再登録に失敗: ${e.message}")
+        }
+    }
+    private val fcmRegisterTask = Runnable {
+        registerFcmToken()
+    }
+
     // Android13 通知許可
     private val requestPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
@@ -88,21 +106,16 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = false
         }
 
-        // 通知チャンネルをアプリ起動時に確実に作成
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                "mai_default",
-                "一般通知",
-                NotificationManager.IMPORTANCE_HIGH
-            )
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(channel)
-        }
-        try {
-            val wv = WebView.getCurrentWebViewPackage()
-            Log.d("MaiApp", "webview=${wv?.packageName} ${wv?.versionName}")
-        } catch (e: Exception) {
-            Log.w("MaiApp", "webview package read failed", e)
+        // 通知チャンネル作成は既存ならスキップし、バックグラウンドスレッドで実行して
+        // 初回 WebView 生成・ロードをブロックしないようにする
+        ensureNotificationChannelsAsync()
+        if (isDebuggable) {
+            try {
+                val wv = WebView.getCurrentWebViewPackage()
+                Log.d("MaiApp", "webview=${wv?.packageName} ${wv?.versionName}")
+            } catch (e: Exception) {
+                Log.w("MaiApp", "webview package read failed", e)
+            }
         }
 
         // v1.2: WebView.enableSlowWholeDocumentDraw() を削除。
@@ -116,6 +129,9 @@ class MainActivity : AppCompatActivity() {
         // SwipeRefreshLayout が奪って ACTION_CANCEL → スワイプ無反応になっていた。
         swipe = DirectionAwareSwipeRefreshLayout(this)
         web = WebView(this)
+        // 初回描画前の白画面フラッシュを抑えるためスプラッシュ色に合わせておき、
+        // ページ描画開始（onPageCommitVisible）で通常ページ背景へ戻す
+        web.setBackgroundColor(android.graphics.Color.parseColor("#B11E7C"))
         web.addJavascriptInterface(
             MaiWebBridge(this) { open -> menuOpen = open },
             "MaiApp"
@@ -127,21 +143,6 @@ class MainActivity : AppCompatActivity() {
         // Chrome と同様の挙動）
         applyRendererPriority()
 
-        // アップデート確認（6時間に1回まで・失敗しても無視）。初回表示の邪魔をしないよう少し遅らせる
-        web.postDelayed({ com.yuzuki.mai_notification.UpdateChecker.checkOnLaunch(this) }, 3000)
-        // v1.1: 起動のたびに clearCache(true) していたのをやめる（毎回すべてを再ダウンロードしていた）。
-        // JS/CSS は ?v=更新日時 付きで配信され、HTML はサーバーが no-store を返すので、キャッシュを使っても古くならない。
-        // v1.6: 通知タップ等で targetUrl 指定がない場合は前回のページを restoreState で即復元（2回目以降の起動を高速化）。
-        // targetUrl 指定時・初回起動時は clearHistory してから読み込む。
-        // アラーム用通知チャネルを先に作っておく。
-        // 未作成のチャネルに配信すると**通知が破棄される**ため
-        // （バックグラウンドの FCM でアラーム開始が来た場合に破棄される）。
-        try {
-            com.yuzuki.mai_notification.AlarmScheduler.ensureChannel(this)
-        } catch (e: Exception) {
-            Log.w("MainActivity", "アラームチャネルの作成に失敗: ${e.message}")
-        }
-
         // アラームの full-screen intent で起動したか（その場合はアラームを止めない）
         launchedFromAlarm = intent?.getBooleanExtra(
             com.yuzuki.mai_notification.AlarmSoundService.EXTRA_FROM_ALARM, false
@@ -149,9 +150,6 @@ class MainActivity : AppCompatActivity() {
 
         val targetUrlIntent = intent?.getStringExtra("targetUrl")
         val canRestore = savedInstanceState != null && targetUrlIntent == null
-        if (!canRestore) {
-            web.clearHistory()
-        }
 
         // ルート背景を紫に。透明化したステータスバー/ナビバーの下からこの色が透けて見える
         swipe.setBackgroundColor(android.graphics.Color.parseColor("#B11E7C"))
@@ -193,7 +191,6 @@ class MainActivity : AppCompatActivity() {
                 android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
             }
 
-            databaseEnabled = true
             allowFileAccess = true
             mediaPlaybackRequiresUserGesture = false
 
@@ -204,10 +201,19 @@ class MainActivity : AppCompatActivity() {
             // モバイル表示にするためUserAgentをスマホ向けに設定
             userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7) " +
                     "AppleWebKit/537.36 (KHTML, like Gecko) " +
-                    "Chrome/124.0.0.0 Mobile Safari/537.36 MaiApp/" + com.yuzuki.mai_notification.UpdateChecker.currentVersionName(this@MainActivity)
+                    "Chrome/124.0.0.0 Mobile Safari/537.36 MaiApp/" + BuildConfig.VERSION_NAME
         }
 
         web.webViewClient = object : WebViewClient() {
+
+            // 起動時の最初のトップページ要求のみ、先読み済み HTML キャッシュ／並列プリフェッチ結果を即返す
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                return HomeHtmlCache.interceptStartupHome(request)
+                    ?: super.shouldInterceptRequest(view, request)
+            }
 
             // 自サイト内はWebViewのまま遷移し、外部リンクはブラウザ／専用アプリで開く
             override fun shouldOverrideUrlLoading(
@@ -248,9 +254,19 @@ class MainActivity : AppCompatActivity() {
                 )
             }
 
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                // ページの最初の描画が始まったら背景を通常ページ色へ戻す
+                view?.setBackgroundColor(android.graphics.Color.parseColor("#F0F0F4"))
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 Log.d("MaiWebBridge", "onPageFinished url=$url")
                 swipe.isRefreshing = false
+                view?.setBackgroundColor(android.graphics.Color.parseColor("#F0F0F4"))
+
+                // 次回起動用のトップ HTML キャッシュをバックグラウンドで最新化（初回表示完了後に実行）
+                HomeHtmlCache.refreshInBackground(applicationContext)
 
                 // header高さの測定＋menu-open監視を1回の JS 実行にまとめた（v1.6）
                 // （以前は evaluateJavascript を2回に分けていたため往復が余分に発生していた）
@@ -343,6 +359,8 @@ class MainActivity : AppCompatActivity() {
             // targetUrl 指定なしでプロセス復元された場合は前回のページを即表示（2回目以降の起動を高速化）
             if (web.restoreState(savedInstanceState) == null) {
                 loadInitialUrl()
+            } else {
+                HomeHtmlCache.discardStartupBuffer()
             }
         } else {
             loadInitialUrl()
@@ -368,8 +386,33 @@ class MainActivity : AppCompatActivity() {
         // 通知許可確認
         askNotificationPermission()
 
-        // FCMトークン取得（初回表示を優先して少し遅らせる）
-        web.postDelayed({ registerFcmToken() }, 1500)
+        // FCMトークン取得（初回表示完了を優先して遅らせる）
+        web.postDelayed(fcmRegisterTask, 3000)
+    }
+
+    private fun ensureNotificationChannelsAsync() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val appCtx = applicationContext
+        Thread({
+            try {
+                val nm = appCtx.getSystemService(NotificationManager::class.java)
+                if (nm != null && nm.getNotificationChannel("mai_default") == null) {
+                    val channel = NotificationChannel(
+                        "mai_default",
+                        "一般通知",
+                        NotificationManager.IMPORTANCE_HIGH
+                    )
+                    nm.createNotificationChannel(channel)
+                }
+            } catch (e: Exception) {
+                Log.w("MainActivity", "一般通知チャネルの作成に失敗: ${e.message}")
+            }
+            try {
+                com.yuzuki.mai_notification.AlarmScheduler.ensureChannel(appCtx)
+            } catch (e: Exception) {
+                Log.w("MainActivity", "アラームチャネルの作成に失敗: ${e.message}")
+            }
+        }, "InitChannels").start()
     }
 
     private val isDebuggable: Boolean by lazy {
@@ -383,29 +426,39 @@ class MainActivity : AppCompatActivity() {
         // ★ ただし **アラームの full-screen intent で起動したときは止めない**。
         //   止めると、アラームが鳴って数秒後に自分で止まってしまう（起きれない）。
         //   その場合は通知の「停止」ボタンか、アプリ内の停止ボタンで止める。
-        if (!launchedFromAlarm) {
+        //   通常起動でアラームが鳴っていない場合は stopService IPC をスキップする。
+        if (!launchedFromAlarm && com.yuzuki.mai_notification.AlarmSoundService.isRunning) {
             try {
                 com.yuzuki.mai_notification.AlarmSoundService.stop(this)
             } catch (e: Exception) {
                 Log.w("MainActivity", "アラームの停止に失敗: ${e.message}")
             }
         }
-        // インストール許可の設定画面から戻った時にアップデート案内を再表示する。
-        // 通常時は6時間クールダウンで弾かれるため、起動直後の二重表示にはならない
-        web.postDelayed({ com.yuzuki.mai_notification.UpdateChecker.checkOnLaunch(this) }, 1500)
-        // 配信開始アラームをスケジュールを取り直して登録し直す
-        // （アラーム設定が有効な場合のみ・Exact Alarm 権限が無ければ何もしない）
-        try {
-            com.yuzuki.mai_notification.AlarmScheduler.rescheduleFromServer(this)
-        } catch (e: Exception) {
-            Log.w("MainActivity", "アラームの再登録に失敗: ${e.message}")
-        }
+        // アップデート確認（6時間クールダウン。インストール許可画面から戻った時にも再表示される）
+        web.removeCallbacks(updateCheckTask)
+        web.postDelayed(updateCheckTask, 3000)
+        // 配信開始アラームの再同期は初回表示と帯域・CPU を奪い合わないよう後ろへ逃がす
+        // （AlarmScheduler 側でも 10 分クールダウン＋重複実行ガードあり。
+        //   4 秒未満で画面を閉じた場合は次回 4 秒以上滞在時や FCM の start_time 登録で補完される）
+        web.removeCallbacks(alarmRescheduleTask)
+        web.postDelayed(alarmRescheduleTask, 4000)
     }
 
     override fun onPause() {
+        web.removeCallbacks(updateCheckTask)
+        web.removeCallbacks(alarmRescheduleTask)
         // アニメーション等を止めて電池と CPU を節約（JS のタイマーは止めない＝SSE は維持）
         web.onPause()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        web.removeCallbacks(fcmRegisterTask)
+        web.removeCallbacks(updateCheckTask)
+        web.removeCallbacks(alarmRescheduleTask)
+        windowHolder?.let { runCatching { it.destroy() } }
+        windowHolder = null
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -446,6 +499,10 @@ class MainActivity : AppCompatActivity() {
 
         if (uri != null && (scheme == "http" || scheme == "https")) {
             if (isOwnSite(uri)) {
+                val path = uri.path
+                if (!(uri.scheme?.lowercase() == "https" && uri.host?.lowercase() == "koinoyamai.love" && (path.isNullOrEmpty() || path == "/") && uri.query == null)) {
+                    HomeHtmlCache.discardStartupBuffer()
+                }
                 web.loadUrl(uri.toString())
                 return
             }

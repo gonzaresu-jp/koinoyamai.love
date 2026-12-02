@@ -23,7 +23,7 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         Log.i(TAG, "再起動/更新を検知: アラームを再登録します")
         try {
-            AlarmScheduler.rescheduleFromServer(context)
+            AlarmScheduler.rescheduleFromServer(context, force = true)
         } catch (e: Exception) {
             Log.w(TAG, "アラーム再登録に失敗: ${e.message}")
         }

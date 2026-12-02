@@ -50,10 +50,18 @@ module.exports = {
     const notifSvc = fs.readFileSync(path.join(projectDir, "services", "notification.js"), "utf8");
     ok("サーバー: アラーム用チャネルの FCM は data-only（notification ブロックなし）",
       /isAlarmChannel/.test(notifSvc) && /isAlarmChannel\s*\?\s*\{\s*\}/.test(notifSvc));
-    // 12-6. バージョンの整合（APK 配布は Windows 側・json は APK 配置後）
+    // 12-6. バージョンの整合（ループアラーム導入の 1.7.4 / versionCode 12 以降であること＋android.json との整合）
     const gradleKt = fs.readFileSync(path.join(projectDir, "mai_notification", "app", "build.gradle.kts"), "utf8");
-    ok("Android: バージョンが 1.7.4 / versionCode 12",
-      /versionName\s*=\s*"1\.7\.4"/.test(gradleKt) && /versionCode\s*=\s*12/.test(gradleKt));
+    const verNameMatch = gradleKt.match(/versionName\s*=\s*"(\d+\.\d+\.\d+)"/);
+    const verCodeMatch = gradleKt.match(/versionCode\s*=\s*(\d+)/);
+    const gradleCode = verCodeMatch ? Number(verCodeMatch[1]) : 0;
+    const androidJson = JSON.parse(fs.readFileSync(path.join(projectDir, "webui", "dl", "android.json"), "utf8"));
+    ok("Android: バージョンが 1.7.4 (versionCode 12) 以上かつ android.json と整合",
+      Boolean(verNameMatch) && gradleCode >= 12
+      && Number(androidJson.versionCode) >= 12
+      && Number(androidJson.versionCode) <= gradleCode
+      && typeof androidJson.url === "string"
+      && androidJson.url.endsWith(`?v=${androidJson.versionCode}`));
 
     // 12-7. 配信開始通知のチャネル選択（2026-10-24 追加・アラームの二度鳴り防止）
     // 事前告知（30分前/3分前）を送り済みの配信では、開始通知でアラームを鳴らさない

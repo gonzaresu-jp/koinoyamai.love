@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 配信開始のアラームを端末内に予約する。
@@ -56,6 +57,13 @@ object AlarmScheduler {
     val OFFSET_CHOICES = intArrayOf(0, 5, 10, 15, 30)
 
     private const val REQ_CODE = 8101
+    private const val RESCHEDULE_COOLDOWN_MS = 10 * 60 * 1000L
+
+    private val rescheduleInFlight = AtomicBoolean(false)
+    private val pendingForceReschedule = AtomicBoolean(false)
+
+    @Volatile
+    private var lastRescheduleAtMs: Long = 0L
 
     // ---------------------------------------------------------------- 設定
 
@@ -69,7 +77,7 @@ object AlarmScheduler {
         } else {
             // 先にチャネルを作っておく（ユーザーが音/バイブを事前確認できるようにする）
             ensureChannel(context)
-            rescheduleFromServer(context)
+            rescheduleFromServer(context, force = true)
         }
     }
 
@@ -80,6 +88,8 @@ object AlarmScheduler {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        // 既に作成済みなら RingtoneManager / Settings DB の同期 IPC を避ける
+        if (mgr.getNotificationChannel(CHANNEL_ID) != null) return
         val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val attrs = AudioAttributes.Builder()
@@ -106,7 +116,7 @@ object AlarmScheduler {
 
     fun setOffsetMin(context: Context, minutes: Int) {
         prefs(context).edit().putInt(KEY_OFFSET_MIN, minutes.coerceIn(0, 180)).apply()
-        if (isEnabled(context)) rescheduleFromServer(context)
+        if (isEnabled(context)) rescheduleFromServer(context, force = true)
     }
 
     private fun prefs(context: Context) =
@@ -223,37 +233,56 @@ object AlarmScheduler {
     /**
      * サーバーの予定を取得してアラームを予約し直す。
      * ネットワークが無い場合は保存済みの予定で再登録する（前回の予約は保持）。
+     *
+     * @param force false の場合は直近 10 分以内の重複取得をスキップする（onResume の連打・起動競合防止）。
+     *              通信中に force = true が来た場合は取りこぼさず完了直後に 1 回だけ追実行する。
      */
-    fun rescheduleFromServer(context: Context) {
+    fun rescheduleFromServer(context: Context, force: Boolean = false) {
         if (!isEnabled(context)) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastRescheduleAtMs < RESCHEDULE_COOLDOWN_MS) return
+        if (!rescheduleInFlight.compareAndSet(false, true)) {
+            if (force) pendingForceReschedule.set(true)
+            return
+        }
+
+        val appCtx = context.applicationContext
         Thread {
-            val events = try {
-                fetchUpcomingEvents(context)
-            } catch (e: Exception) {
-                Log.w(TAG, "予定の取得に失敗しました（保存済みで再登録します）: ${e.message}")
-                null
-            }
-            if (events != null) {
-                // 空でも保存し直す（古い予定が残らないようにする）
-                prefs(context).edit().putString(KEY_EVENTS, JSONArray(events).toString()).apply()
-            }
-            val list = events ?: readSavedEvents(context)
-            // まず登録済みの全アラームを解除してから登録する（重複を残さないため）
-            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-            if (am != null) {
-                for (id in savedEventIds(context)) {
-                    am.cancel(pendingIntentFor(context, id))
+            try {
+                val events = try {
+                    fetchUpcomingEvents(appCtx)
+                } catch (e: Exception) {
+                    Log.w(TAG, "予定の取得に失敗しました（保存済みで再登録します）: ${e.message}")
+                    null
+                }
+                if (events != null) {
+                    // 空でも保存し直す（古い予定が残らないようにする）
+                    prefs(appCtx).edit().putString(KEY_EVENTS, JSONArray(events).toString()).apply()
+                    lastRescheduleAtMs = System.currentTimeMillis()
+                }
+                val list = events ?: readSavedEvents(appCtx)
+                // まず登録済みの全アラームを解除してから登録する（重複を残さないため）
+                val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                if (am != null) {
+                    for (id in savedEventIds(appCtx)) {
+                        am.cancel(pendingIntentFor(appCtx, id))
+                    }
+                }
+                var count = 0
+                for (e in list) {
+                    val ms = e.optLong("startTimeMs", 0L)
+                    if (ms > System.currentTimeMillis()) {
+                        registerEvent(appCtx, e.optLong("id", 0L), e.optString("title", "配信"), e.optString("url", ""), ms)
+                        count++
+                    }
+                }
+                Log.i(TAG, "アラーム再登録: $count 件")
+            } finally {
+                rescheduleInFlight.set(false)
+                if (pendingForceReschedule.compareAndSet(true, false)) {
+                    rescheduleFromServer(appCtx, force = true)
                 }
             }
-            var count = 0
-            for (e in list) {
-                val ms = e.optLong("startTimeMs", 0L)
-                if (ms > System.currentTimeMillis()) {
-                    registerEvent(context, e.optLong("id", 0L), e.optString("title", "配信"), e.optString("url", ""), ms)
-                    count++
-                }
-            }
-            Log.i(TAG, "アラーム再登録: $count 件")
         }.start()
     }
 

@@ -42,14 +42,9 @@ object UpdateChecker {
     @Volatile
     private var downloading = false
 
-    fun currentVersionCode(context: Context): Long {
-        val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
-        else @Suppress("DEPRECATION") info.versionCode.toLong()
-    }
+    fun currentVersionCode(context: Context): Long = BuildConfig.VERSION_CODE.toLong()
 
-    fun currentVersionName(context: Context): String =
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+    fun currentVersionName(context: Context): String = BuildConfig.VERSION_NAME
 
     fun checkOnLaunch(activity: Activity) {
         val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

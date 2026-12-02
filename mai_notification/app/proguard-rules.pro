@@ -20,6 +20,10 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 # Keep JS bridge methods for WebView
+-keepattributes *Annotation*
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 -keepclassmembers class com.yuzuki.mai_notification.MaiWebBridge {
     public *;
 }
