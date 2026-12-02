@@ -46,6 +46,8 @@ internal static class DesktopLogin
     private const int TimeoutMs = 180_000;          // ブラウザ側でユーザーが操作する時間
     private const int ReceiveTimeoutMs = 10_000;
 
+    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(20) };
+
     // サーバー側は crypto.randomBytes(32).toString('base64url') を返す（43文字）
     private static readonly Regex CodeRe =
         new("^[A-Za-z0-9_-]{20,200}$", RegexOptions.Compiled);
@@ -64,19 +66,22 @@ internal static class DesktopLogin
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
             try
             {
-                var deadline = Environment.TickCount64 + TimeoutMs;
-                while (Environment.TickCount64 < deadline)
+                using var cts = new CancellationTokenSource(TimeoutMs);
+                while (!cts.IsCancellationRequested)
                 {
-                    if (!listener.Pending()) { Thread.Sleep(200); continue; }
-                    using var client = listener.AcceptTcpClient();
+                    using var client = await listener.AcceptTcpClientAsync(cts.Token).ConfigureAwait(false);
                     var code = HandleRequest(client);
                     if (code != null) { tcs.TrySetResult(code); return; }
                 }
                 tcs.TrySetResult(null);   // タイムアウト
+            }
+            catch (OperationCanceledException)
+            {
+                tcs.TrySetResult(null);
             }
             catch
             {
@@ -98,10 +103,9 @@ internal static class DesktopLogin
     {
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
             var content = new StringContent(
                 JsonSerializer.Serialize(new { code }), Encoding.UTF8, "application/json");
-            using var resp = await http.PostAsync($"{SiteOrigin}/auth/token-exchange", content, ct);
+            using var resp = await SharedHttp.PostAsync($"{SiteOrigin}/auth/token-exchange", content, ct);
             if (!resp.IsSuccessStatusCode) return null;
             var json = await resp.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(json);

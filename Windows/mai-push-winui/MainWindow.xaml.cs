@@ -26,15 +26,13 @@ public sealed partial class MainWindow : Window
 
     private readonly AppWindow _appWindow;
     private TaskbarIcon? _trayIcon;
+    private readonly SseNotificationService _sseService;
 
     private readonly Dictionary<TabViewItem, WebView2> _tabWebViews = new();
     private readonly Dictionary<TabViewItem, long> _tabCallbackTokens = new();
 
-    // SSE 通知の重複排除（複数タブで同一イベントが届くため最後に処理したIDを保持）
-    private int _lastNotifId = 0;
-
-    // タブストリップ寸法（ドラッグゾーン 40px + タブ 40px = 合計 80px）
-    // hidden: Y=-80、shown: Y=0
+    // タブストリップ寸法（ドラッグゾーン 30px + タブ 40px = 合計 70px）
+    // hidden: Y=-70、shown: Y=0
     private const int TabStripTotal    = 70;
     private const int TabStripDragZone = 30;
 
@@ -85,9 +83,27 @@ public sealed partial class MainWindow : Window
         StyleCaptionButtons();
         // AppWindow.Changed は UI スレッドのコールバック。例外境界で包む（§10 / Issue #10 と同じ方針）
         // 最小化/復帰や監視構成変更で連発しうるのでログは 5 秒に 1 回へ制限する（Issue #17）
-        _appWindow.Changed += (_, _) =>
+        _appWindow.Changed += (_, args) =>
         {
-            try { UpdateCaptionPadding(); }
+            try
+            {
+                if (args.DidPresenterChange)
+                {
+                    if (_appWindow.Presenter is OverlappedPresenter p &&
+                        p.State == OverlappedPresenterState.Minimized)
+                    {
+                        ResetTabStripHidden();
+                        PauseHoverPoller();
+                    }
+                    else if (IsWindowVisible(_hwnd) && !IsIconic(_hwnd))
+                    {
+                        ResumeHoverPoller();
+                        ResumeActiveWebView();
+                    }
+                }
+                if (args.DidSizeChange || args.DidPresenterChange)
+                    UpdateCaptionPadding();
+            }
             catch (Exception ex) { _appWindowFaultLog.Report("AppWindow.Changed", ex); }
         };
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, UpdateDragRects);
@@ -110,10 +126,15 @@ public sealed partial class MainWindow : Window
             }
             if (_tabStripPointerPressed && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0)
                 ClearDragState();
+            ResumeHoverPoller();
+            ResumeActiveWebView();
         };
         TabStripContainer.RenderTransform = _tabStripTransform;
         DragGhost.RenderTransform = _dragGhostTransform;
         StartHoverPoller();
+        _sseService = new SseNotificationService((title, body, image, url) =>
+            EnqueueUi("SseNotify", () => NotificationHelper.ShowToast(title, body, image, url)));
+        _sseService.Start();
         _ = Task.Delay(3000).ContinueWith(_ => UpdateChecker.CheckAsync());
     }
 
@@ -132,6 +153,9 @@ public sealed partial class MainWindow : Window
         tb.ButtonPressedForegroundColor = Colors.White;
     }
 
+    private int _lastCaptionInset = -1;
+    private int _lastClientWidth = -1;
+
     private void UpdateCaptionPadding()
     {
         var inset = _appWindow.TitleBar?.RightInset ?? 138;
@@ -141,22 +165,25 @@ public sealed partial class MainWindow : Window
         // 例外が投げて処理が中断される（Issue #14）。
         if (double.IsNaN(inset) || double.IsInfinity(inset) || inset < 0 || inset > 10000)
             inset = 138;
+        int insetInt = (int)inset;
+        int clientWidth = _appWindow.ClientSize.Width;
+        if (insetInt == _lastCaptionInset && clientWidth == _lastClientWidth) return;
+        _lastCaptionInset = insetInt;
+        _lastClientWidth = clientWidth;
         EnqueueUi("CaptionPadding", () =>
         {
-            CaptionPadding.Width = inset;
+            CaptionPadding.Width = insetInt;
             UpdateDragRects();
         });
     }
 
-    // SetDragRectangles で Y=0-40px をドラッグ領域として明示登録
+    // SetDragRectangles で Y=0-30px をドラッグ領域として明示登録
     // WM_NCHITTEST に加えて InputNonClientPointerSource レベルでも確定させる
     private void UpdateDragRects()
     {
         if (_appWindow.TitleBar is not { } tb) return;
-        uint rawDpi = GetDpiForWindow(_hwnd);
-        double dpi = rawDpi > 0 ? rawDpi / 96.0 : 1.0;
         var size = _appWindow.ClientSize;
-        int dragH = (int)(TabStripDragZone * dpi);
+        int dragH = (int)(TabStripDragZone * _dpi);
         int dragW = size.Width - tb.RightInset;
         if (dragW > 0 && dragH > 0)
             tb.SetDragRectangles([new RectInt32(0, 0, dragW, dragH)]);
@@ -168,11 +195,8 @@ public sealed partial class MainWindow : Window
 
     private const int WM_NCHITTEST   = 0x0084;
     private const int WM_SETCURSOR   = 0x0020;
-    private const int WM_SYSCOMMAND  = 0x0112;
     private const int WM_NCMOUSEMOVE = 0x00A0;
-    private const int WM_MOUSEWHEEL  = 0x020A;
-    private const int WM_MOUSEHWHEEL = 0x020E;
-    private const int SC_MINIMIZE    = 0xF020;
+    private const int WM_DPICHANGED  = 0x02E0;
     private const int HTCLIENT       = 1;
     private const int HTCAPTION      = 2;
     private const int HTMINBUTTON    = 8;
@@ -187,6 +211,8 @@ public sealed partial class MainWindow : Window
     private WndProcDelegate? _wndProcKeepAlive;
     private IntPtr _prevWndProc;
     private IntPtr _hwnd;
+    private double _dpi = 1.0;
+    private IntPtr _handCursor;
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
     private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
@@ -233,9 +259,18 @@ public sealed partial class MainWindow : Window
     private void InstallWndProcSubclass()
     {
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        UpdateCachedDpi();
+        _handCursor = LoadCursor(IntPtr.Zero, IDC_HAND);
         _wndProcKeepAlive = WndProc;
         _prevWndProc = SetWindowLongPtr(_hwnd, -4,
             Marshal.GetFunctionPointerForDelegate(_wndProcKeepAlive));
+    }
+
+    private void UpdateCachedDpi()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        uint rawDpi = GetDpiForWindow(_hwnd);
+        _dpi = rawDpi > 0 ? rawDpi / 96.0 : 1.0;
     }
 
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -303,20 +338,17 @@ public sealed partial class MainWindow : Window
         {
             ClearDragState();
         }
-        // ホイール/タッチパッドのメッセージが来た時点で、ボタンが離れているのに
-        // 捕捉が残っていたら即時解除する（ホバーポーリング周期 80ms を待たずに復旧）。
-        // 捕捉が残っているとホイールが WebView2 に届かずスクロール不能になるため。
-        if ((msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL)
-            && _tabStripPointerPressed
-            && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0)
+        if (msg == WM_DPICHANGED)
         {
-            ClearDragState();
-        }
-        if (msg == WM_SYSCOMMAND && (wParam.ToInt32() & 0xFFF0) == SC_MINIMIZE)
-        {
-            // 最小化ボタン → タスクバーに残さずトレイへ格納
-            EnqueueUi("WndProc.Minimize", HideToTray);
-            return IntPtr.Zero;
+            var res = CallWindowProc(_prevWndProc, hWnd, msg, wParam, lParam);
+            UpdateCachedDpi();
+            EnqueueUi("DpiChanged", () =>
+            {
+                UpdateCachedDpi();
+                UpdateDragRects();
+                UpdateTabAreaRight();
+            });
+            return res;
         }
         if (msg == WM_NCMOUSEMOVE)
         {
@@ -332,8 +364,7 @@ public sealed partial class MainWindow : Window
             short ncy = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
             var ncp = new POINT { X = ncx, Y = ncy };
             if (!ScreenToClient(hWnd, ref ncp)) goto fallback;
-            uint rawDpiNc = GetDpiForWindow(_hwnd);
-            double dpiNc = rawDpiNc > 0 ? rawDpiNc / 96.0 : 1.0;
+            double dpiNc = _dpi;
             bool inStrip = ncp.Y >= -(int)(10 * dpiNc) && ncp.Y < (int)(TabStripTotal * dpiNc);
             if (inStrip && !_tabStripVisible)
                 EnqueueUi("WndProc.NcMouseMove.Show", ShowTabStrip);
@@ -355,8 +386,7 @@ public sealed partial class MainWindow : Window
             var cp = new POINT { X = sx, Y = sy };
             // 変換に失敗したら座標は信用できない（screen 座標のまま判定すると HTCAPTION を誤返却する）
             if (!ScreenToClient(hWnd, ref cp)) return (IntPtr)result;
-            uint rawDpi = GetDpiForWindow(_hwnd);
-            double dpi = rawDpi > 0 ? rawDpi / 96.0 : 1.0;
+            double dpi = _dpi;
 
             // ドラッグゾーン（上 30px）: ストリップ表示時のみ HTCAPTION。
             // 非表示時（Y=-70）は上端の見えている部分は実際には WebView2 コンテンツで
@@ -384,11 +414,11 @@ public sealed partial class MainWindow : Window
         {
             if (!GetCursorPos(out var cur)) goto fallback;
             if (!ScreenToClient(_hwnd, ref cur)) goto fallback;
-            uint rawDpi2 = GetDpiForWindow(_hwnd);
-            double dpi2 = rawDpi2 > 0 ? rawDpi2 / 96.0 : 1.0;
+            double dpi2 = _dpi;
             if (cur.Y >= (int)(TabStripDragZone * dpi2) && cur.Y < (int)(TabStripTotal * dpi2) && cur.X <= _tabAreaRight)
             {
-                SetCursor(LoadCursor(IntPtr.Zero, IDC_HAND));
+                if (_handCursor == IntPtr.Zero) _handCursor = LoadCursor(IntPtr.Zero, IDC_HAND);
+                SetCursor(_handCursor);
                 return (IntPtr)1;
             }
         }
@@ -434,6 +464,7 @@ public sealed partial class MainWindow : Window
             try
             {
                 if (_hoverPollerStopped || !IsWindowAlive()) return;
+                if (!IsWindowVisible(_hwnd) || IsIconic(_hwnd)) return;
                 timer.Start();
             }
             catch (Exception ex)
@@ -443,7 +474,24 @@ public sealed partial class MainWindow : Window
         }));
     }
 
-    /// <summary>ホバーポーリング 1 フレーム分。ウィンドウが無効/非表示ならストリップを閉じたままにする。</summary>
+    private void PauseHoverPoller()
+    {
+        try { _hoverTimer?.Stop(); }
+        catch { }
+    }
+
+    private void ResumeHoverPoller()
+    {
+        try
+        {
+            if (_hoverPollerStopped || _hoverTimer is null || !IsWindowAlive()) return;
+            if (!IsWindowVisible(_hwnd) || IsIconic(_hwnd)) return;
+            if (!_hoverTimer.IsRunning) _hoverTimer.Start();
+        }
+        catch { }
+    }
+
+    /// <summary>ホバーポーリング 1 フレーム分。ウィンドウが無効/非表示ならストリップを閉じたままにし、待機中はタイマーを止める。</summary>
     private void OnHoverTick()
     {
         if (!IsWindowAlive())
@@ -463,16 +511,16 @@ public sealed partial class MainWindow : Window
         }
         if (!IsWindowVisible(_hwnd) || IsIconic(_hwnd))
         {
-            // トレイ格納中・最小化中はストリップを出さない／残さない
+            // トレイ格納中・最小化中はストリップを出さない／残さない。ポーリング自体も止めてウェイクアップを無くす
             // （最小化でも IsWindowVisible は true になるため IsIconic も見る）
             ResetTabStripHidden();
+            PauseHoverPoller();
             return;
         }
 
         if (!GetCursorPos(out var pt)) return;
         if (!ScreenToClient(_hwnd, ref pt)) return;
-        uint rawDpiP = GetDpiForWindow(_hwnd);
-        double dpi = rawDpiP > 0 ? rawDpiP / 96.0 : 1.0;
+        double dpi = _dpi;
         int triggerTop    = -(int)(10 * dpi); // 上端より 10px 上まで検知
         int triggerBottom =  (int)( 5 * dpi); // 上端から 5px 以内のみ表示トリガー（ドラッグゾーンでは出ない）
         int stayBottom    =  (int)(TabStripTotal * dpi); // 表示中はストリップ全体で維持
@@ -637,18 +685,20 @@ public sealed partial class MainWindow : Window
         try
         {
             _collapsePending = true;
-            _collapseTimer?.Stop();
-            _collapseTimer = DispatcherQueue.CreateTimer();
-            _collapseTimer.Interval = TimeSpan.FromMilliseconds(400);
-            _collapseTimer.IsRepeating = false;
-            _collapseTimer.Tick += (_, _) =>
+            if (_collapseTimer is null)
             {
-                _collapsePending = false;
-                // ドラッグ中は畳まない（.EndTabDrag が終了後に再予約する）
-                if (_tabStripPointerPressed) return;
-                try { CollapseTabStrip(); }
-                catch (Exception ex) { _tabStripCollapseFaultLog.Report("TabStripCollapse", ex); }
-            };
+                _collapseTimer = DispatcherQueue.CreateTimer();
+                _collapseTimer.Interval = TimeSpan.FromMilliseconds(400);
+                _collapseTimer.IsRepeating = false;
+                _collapseTimer.Tick += (_, _) =>
+                {
+                    _collapsePending = false;
+                    // ドラッグ中は畳まない（.EndTabDrag が終了後に再予約する）
+                    if (_tabStripPointerPressed) return;
+                    try { CollapseTabStrip(); }
+                    catch (Exception ex) { _tabStripCollapseFaultLog.Report("TabStripCollapse", ex); }
+                };
+            }
             _collapseTimer.Start();
         }
         catch (Exception ex)
@@ -682,8 +732,7 @@ public sealed partial class MainWindow : Window
                     cur = VisualTreeHelper.GetParent(cur);
                 }
                 x += addBtn.ActualWidth;
-                double dpi = GetDpiForWindow(_hwnd) / 96.0;
-                _tabAreaRight = (int)(x * dpi);
+                _tabAreaRight = (int)(x * _dpi);
             }
             catch { }
         });
@@ -713,8 +762,7 @@ public sealed partial class MainWindow : Window
             if (GetCursorPos(out var pt))
             {
                 ScreenToClient(_hwnd, ref pt);
-                double dpi = GetDpiForWindow(_hwnd) / 96.0;
-                if (pt.Y < (int)(TabStripTotal * dpi)) return; // まだストリップ内
+                if (pt.Y < (int)(TabStripTotal * _dpi)) return; // まだストリップ内
             }
             StartCollapseTimer();
         };
@@ -767,9 +815,7 @@ public sealed partial class MainWindow : Window
         if (GetCursorPos(out var cur))
         {
             ScreenToClient(_hwnd, ref cur);
-            uint rawDpi = GetDpiForWindow(_hwnd);
-            double dpi = rawDpi > 0 ? rawDpi / 96.0 : 1.0;
-            _dragGhostTransform.X = cur.X / dpi - _dragGrabOffsetX;
+            _dragGhostTransform.X = cur.X / _dpi - _dragGrabOffsetX;
         }
 
         // カーソル位置が最も近いタブ位置と異なれば並び替え
@@ -792,8 +838,7 @@ public sealed partial class MainWindow : Window
         if (GetCursorPos(out var pt))
         {
             ScreenToClient(_hwnd, ref pt);
-            double dpi = GetDpiForWindow(_hwnd) / 96.0;
-            if (pt.Y >= (int)(TabStripTotal * dpi)) StartCollapseTimer();
+            if (pt.Y >= (int)(TabStripTotal * _dpi)) StartCollapseTimer();
         }
     }
 
@@ -978,7 +1023,7 @@ public sealed partial class MainWindow : Window
             cookie.IsHttpOnly = true;
             core.CookieManager.AddOrUpdateCookie(cookie);
             Diagnostics.Log("DesktopLogin", "セッションを注入しました（再読込します）");
-            DispatcherQueue.TryEnqueue(() => { try { core.Reload(); } catch { } });
+            DispatcherQueue.TryEnqueue(() => { try { core.Resume(); core.Reload(); } catch { } });
         }
         catch (Exception ex)
         {
@@ -1038,28 +1083,7 @@ public sealed partial class MainWindow : Window
         };
         core.SourceChanged += (_, _) => AllowNotifications();
 
-        await core.AddScriptToExecuteOnDocumentCreatedAsync("""
-            document.addEventListener('DOMContentLoaded', () => {
-                const s = document.createElement('style');
-                // display:none は Chromium の touchpad precision-scroll gesture の
-                // 認識を壊すことがある（スクロールバー要素がレンダーツリーから
-                // 除去されるとジェスチャー検出が変わることがある）。
-                // width:0 + 標準プロパティで「見えないが存在する」状態にする。
-                s.textContent = 'html { scrollbar-width: none; } ::-webkit-scrollbar { width: 0; height: 0; }';
-                document.head.appendChild(s);
-            });
-            """);
-
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(PushOverrideScript);
-
-        // テスト通知はサーバー送信に頼らずローカルで Notification を出す
-        // （旧 Electron 版 preload.js と同等。webview2:// 偽 endpoint はサーバーから到達不能のため）
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(SendTestInterceptScript);
-
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(
-            "Object.defineProperty(window,'__WEBVIEW2_HOST__',{value:true,writable:false});");
-
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(SseNotifyBridgeScript);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(CombinedInitScript);
 
         core.NotificationReceived += (_, e2) =>
         {
@@ -1069,7 +1093,7 @@ public sealed partial class MainWindow : Window
             // ここに URL は無い（CoreWebView2Notification には data/AdditionalInfo が無い。
             //  moreover WinUI アプリには実 web push が届かない＝pushManager を webview2:// で
             // 偽装しており、サーバーは非 http エンドポイントを弾く（services/notification.js）。
-            // 実際にURLを運ぶのは下の SSE 経路（HandleWebMessage）。
+            // 実際にURLを運ぶのは C# 側 SseNotificationService。
             DispatcherQueue.TryEnqueue(() => NotificationHelper.ShowToast(n.Title, n.Body, img));
         };
 
@@ -1115,14 +1139,6 @@ public sealed partial class MainWindow : Window
             OpenExternal(e2.Uri);
         };
 
-        await core.AddScriptToExecuteOnDocumentCreatedAsync("""
-            document.addEventListener('keydown', e => {
-                if (!e.ctrlKey) return;
-                if (e.key === 't') { e.preventDefault(); window.chrome.webview.postMessage('shortcut:new-tab'); }
-                if (e.key === 'w') { e.preventDefault(); window.chrome.webview.postMessage('shortcut:close-tab'); }
-            }, true);
-            """);
-
         core.WebMessageReceived += (_, e2) =>
         {
             var msg = e2.TryGetWebMessageAsString();
@@ -1136,9 +1152,6 @@ public sealed partial class MainWindow : Window
                     {
                         if (Tabs.SelectedItem is TabViewItem t) CloseTab(t);
                     });
-                    break;
-                default:
-                    if (msg?.StartsWith("{") == true) HandleWebMessage(msg);
                     break;
             }
         };
@@ -1193,7 +1206,13 @@ public sealed partial class MainWindow : Window
         };
 
         var wv = new WebView2();
-        wv.Loaded += async (s, e) => await InitWebViewAsync(tab, wv, url);
+        bool wvInitialized = false;
+        wv.Loaded += async (s, e) =>
+        {
+            if (wvInitialized) return;
+            wvInitialized = true;
+            await InitWebViewAsync(tab, wv, url);
+        };
         _tabWebViews[tab] = wv;
         ContentGrid.Children.Add(wv);
 
@@ -1246,6 +1265,7 @@ public sealed partial class MainWindow : Window
         {
             ContentGrid.Children.Remove(wv);
             _tabWebViews.Remove(tab);
+            try { wv.Close(); } catch { }
         }
         Tabs.TabItems.Remove(tab);
         if (Tabs.TabItems.Count == 0)
@@ -1256,7 +1276,45 @@ public sealed partial class MainWindow : Window
     private void ReloadActive()
     {
         if (Tabs.SelectedItem is TabViewItem t && _tabWebViews.TryGetValue(t, out var wv))
-            try { wv.CoreWebView2?.Reload(); } catch { }
+        {
+            try
+            {
+                wv.CoreWebView2?.Resume();
+                wv.CoreWebView2?.Reload();
+            }
+            catch { }
+        }
+    }
+
+    private async void SuspendWebViewAsync(WebView2 wv)
+    {
+        try
+        {
+            if (wv.CoreWebView2 is { } core && !core.IsSuspended)
+            {
+                await core.TrySuspendAsync();
+                if (wv.Visibility == Visibility.Visible && IsWindowAlive() &&
+                    IsWindowVisible(_hwnd) && !IsIconic(_hwnd) && core.IsSuspended)
+                {
+                    core.Resume();
+                }
+            }
+        }
+        catch { }
+    }
+
+    private void SuspendAllWebViews()
+    {
+        foreach (var wv in _tabWebViews.Values)
+            SuspendWebViewAsync(wv);
+    }
+
+    private void ResumeActiveWebView()
+    {
+        if (Tabs.SelectedItem is TabViewItem t && _tabWebViews.TryGetValue(t, out var wv))
+        {
+            try { wv.CoreWebView2?.Resume(); } catch { }
+        }
     }
 
     // ---- TabView イベント ----
@@ -1276,11 +1334,20 @@ public sealed partial class MainWindow : Window
 
     private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        foreach (var (_, webView) in _tabWebViews)
-            webView.Visibility = Visibility.Collapsed;
-
-        if (Tabs.SelectedItem is TabViewItem tab && _tabWebViews.TryGetValue(tab, out var active))
-            active.Visibility = Visibility.Visible;
+        var selected = Tabs.SelectedItem as TabViewItem;
+        foreach (var (item, webView) in _tabWebViews)
+        {
+            if (ReferenceEquals(item, selected))
+            {
+                webView.Visibility = Visibility.Visible;
+                try { webView.CoreWebView2?.Resume(); } catch { }
+            }
+            else
+            {
+                webView.Visibility = Visibility.Collapsed;
+                SuspendWebViewAsync(webView);
+            }
+        }
 
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, UpdateTabColors);
         UpdateTabAreaRight();
@@ -1313,10 +1380,27 @@ public sealed partial class MainWindow : Window
 
     private void ReloadButton_Click(object sender, RoutedEventArgs e) => ReloadActive();
 
-    // ---- PushManager 偽装 ----
+    // ---- 初期化スクリプト統合（WebView2 初期化時の IPC 往復削減）----
 
-    private const string PushOverrideScript = """
+    private const string CombinedInitScript = """
         (function () {
+            // スクロールバー非表示（display:none はタッチパッドジェスチャーを壊すため width:0 指定）
+            document.addEventListener('DOMContentLoaded', () => {
+                const s = document.createElement('style');
+                s.textContent = 'html { scrollbar-width: none; } ::-webkit-scrollbar { width: 0; height: 0; }';
+                document.head.appendChild(s);
+            });
+
+            // WebView2 ホスト識別フラグ
+            Object.defineProperty(window, '__WEBVIEW2_HOST__', { value: true, writable: false });
+
+            // タブショートカット（Ctrl+T / Ctrl+W）
+            document.addEventListener('keydown', e => {
+                if (!e.ctrlKey) return;
+                if (e.key === 't') { e.preventDefault(); window.chrome.webview.postMessage('shortcut:new-tab'); }
+                if (e.key === 'w') { e.preventDefault(); window.chrome.webview.postMessage('shortcut:close-tab'); }
+            }, true);
+
             // WebView2 は Push API 非対応で window.PushManager が無い。ガード通過用のダミー。
             if (!('PushManager' in window)) {
                 try {
@@ -1325,13 +1409,11 @@ public sealed partial class MainWindow : Window
                     });
                 } catch (e) {}
             }
-            // WebView2 の Notification.permission は既定 denied のため、
-            // 'granted' を返すように差し替える（トーストは PermissionRequested ハンドラ経由で表示される）。
+            // WebView2 の Notification.permission は既定 denied のため 'granted' を返す
             try {
                 Object.defineProperty(Notification, 'permission', {
                     get: function () { return 'granted'; }, configurable: true
                 });
-                console.log('[WV2] Notification.permission => granted (overridden)');
             } catch (e) {}
             const KEY = '__wv2_push_sub__';
             class _FakePushMgr {
@@ -1361,21 +1443,15 @@ public sealed partial class MainWindow : Window
             }
             function installFake(reg) {
                 const mgr = new _FakePushMgr();
-                let proto = false, inst = false;
-                // ready が毎回異なる JS ラッパーを返す環境でも効くようプロトタイプ優先で貼る
-                try { Object.defineProperty(Object.getPrototypeOf(reg), 'pushManager', { get: () => mgr, configurable: true }); proto = true; } catch (e) {}
-                try { Object.defineProperty(reg, 'pushManager', { get: () => mgr, configurable: true }); inst = true; } catch (e) {}
-                console.log('[WV2] fake pushManager installed proto=' + proto + ' inst=' + inst);
+                try { Object.defineProperty(Object.getPrototypeOf(reg), 'pushManager', { get: () => mgr, configurable: true }); } catch (e) {}
+                try { Object.defineProperty(reg, 'pushManager', { get: () => mgr, configurable: true }); } catch (e) {}
             }
             if ('serviceWorker' in navigator) {
                 navigator.serviceWorker.ready.then(installFake).catch(() => {});
                 navigator.serviceWorker.getRegistration().then(r => { if (r) installFake(r); }).catch(() => {});
             }
-        })();
-        """;
 
-    private const string SendTestInterceptScript = """
-        (function () {
+            // テスト通知はローカルで Notification を出す
             const origFetch = window.fetch.bind(window);
             window.fetch = function (input, init) {
                 let url = '';
@@ -1405,114 +1481,19 @@ public sealed partial class MainWindow : Window
         })();
         """;
 
-    // ---- SSE プッシュ通知ブリッジ ----
-
-    // web-push の fake endpoint 問題を回避するため、SSE 経由でサーバー側の通知履歴を
-    // リアルタイム受信し、Windows トーストに変換する。
-    private const string SseNotifyBridgeScript = """
-        (function () {
-            if (typeof window.chrome?.webview?.postMessage !== 'function') return;
-            const h = window.location.hostname || '';
-            // 本番 + サブドメイン（test 等）でも SSE 接続させる。旧版は完全一致で test が切れていた。
-            if (h !== 'koinoyamai.love' && !h.endsWith('.koinoyamai.love')) return;
-            let lastId = 0;
-            let es = null;
-            let retryMs = 5000;
-            const abs = (u) => { try { return u ? new URL(u, location.origin).href : ''; } catch (_) { return ''; } };
-            // SSE が 30 分で切断・429・一時断でもポーリングで拾い直す（最大 60 秒の取りこぼし防止）。
-            async function pollAndPost() {
-                try {
-                    const r = await fetch('/api/history?limit=10');
-                    const json = await r.json();
-                    const logs = (json.logs || []).filter(n => n && n.id > lastId).sort((a, b) => a.id - b.id);
-                    for (const notif of logs) {
-                        lastId = notif.id;
-                        window.chrome.webview.postMessage(JSON.stringify({
-                            type: 'push-notification',
-                            id: notif.id,
-                            title: notif.title || '',
-                            body: notif.body || '',
-                            icon: abs(notif.icon),
-                            image: abs(notif.image),
-                            url: notif.url || ''
-                        }));
-                    }
-                } catch (_) {}
-            }
-            function connect() {
-                try {
-                    es = new EventSource('/api/events/stream');
-                    es.onopen = function () { retryMs = 5000; };
-                    es.onmessage = async function (e) {
-                        try {
-                            const d = JSON.parse(e.data);
-                            if (d.type !== 'history-updated') return;
-                            await pollAndPost();
-                        } catch (_) {}
-                    };
-                    es.onerror = function () {
-                        try { es.close(); } catch (_) {}
-                        es = null;
-                        setTimeout(connect, retryMs);
-                        retryMs = Math.min(retryMs * 2, 60000);
-                    };
-                } catch (_) {
-                    setTimeout(connect, retryMs);
-                }
-            }
-            window.addEventListener('beforeunload', function () { try { es?.close(); } catch (_) {} });
-            // 初回は履歴の最大 id に合わせてから SSE 開始（古い 10 件ぶんを一斉表示しない）
-            (async () => {
-                try {
-                    const r = await fetch('/api/history?limit=1');
-                    const json = await r.json();
-                    const first = json.logs?.[0];
-                    if (first && first.id) lastId = first.id;
-                } catch (_) {}
-                connect();
-            })();
-            // SSE 切断中の取りこぼしを拾うフォールバック：30 秒ごとに軽くポーリング
-            setInterval(() => { pollAndPost(); }, 30000);
-        })();
-        """;
-
-    private void HandleWebMessage(string json)
-    {
-        try
-        {
-            using var doc = System.Text.Json.JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("type", out var typeProp) ||
-                typeProp.GetString() != "push-notification") return;
-
-            var id = root.TryGetProperty("id", out var idProp) ? idProp.GetInt32() : 0;
-            if (id > 0 && id <= _lastNotifId) return;  // 複数タブからの重複を破棄
-            if (id > 0) _lastNotifId = id;
-
-            var title = root.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
-            var body  = root.TryGetProperty("body",  out var b) ? b.GetString() ?? "" : "";
-            var image = root.TryGetProperty("image", out var im) ? im.GetString() ?? "" : "";
-            // 通知のURL（トーストの launch に載せる。クリックで既定ブラウザで開く）
-            var url   = root.TryGetProperty("url",   out var u) ? u.GetString() ?? "" : "";
-
-            // サムネイル（image）をトーストのヒーロー画像に使う。image は絶対URL。
-            // icon は相対URL（/icon.webp）で SetHeroImage の要件（絶対URI）を満たさないためフォールバックしない。
-            DispatcherQueue.TryEnqueue(() => NotificationHelper.ShowToast(title, body, image, url));
-        }
-        catch { }
-    }
-
     // ---- Windows 自動起動（レジストリ）----
 
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string RunValueName = "MaiPush";
+    private const string RunValueName = "MaiPushDesktop";
+    private const string LegacyRunValueName = "MaiPush";
 
     private static bool IsAutoStartEnabled()
     {
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue(RunValueName) is not null;
+            return key?.GetValue(RunValueName) is not null
+                || key?.GetValue(LegacyRunValueName) is not null;
         }
         catch { return false; }
     }
@@ -1523,6 +1504,7 @@ public sealed partial class MainWindow : Window
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
             if (key is null) return;
+            key.DeleteValue(LegacyRunValueName, throwOnMissingValue: false);
             if (enable)
             {
                 // 実行ファイルのパスに --hidden を付けて登録（起動時はトレイに格納）
@@ -1578,10 +1560,11 @@ public sealed partial class MainWindow : Window
             else
                 Diagnostics.Log("TrayIcon", "アイコンソースを確保できませんでした");
 
-            _trayIcon.DoubleClickCommand = new SimpleCommand(BringToFront);
+            _trayIcon.NoLeftClickDelay = true;
+            _trayIcon.LeftClickCommand = new SimpleCommand(BringToFront);
 
             // WinUI の MenuFlyout は H.NotifyIcon が表示すると MenuFlyoutItem.Click が
-            // 発火しないことがある（DoubleClickCommand は ICommand なので正常）ため、
+            // 発火しないことがある（ICommand は正常）ため、
             // 右クリックメニューは Win32 の TrackPopupMenu で表示する。
             _trayIcon.RightClickCommand = new SimpleCommand(ShowTrayMenu);
             _trayIcon.ForceCreate(enablesEfficiencyMode: false);
@@ -1683,16 +1666,24 @@ public sealed partial class MainWindow : Window
 
     public void BringToFront()
     {
-        // HideToTray で隠したウィンドウを Show してから最前面に
-        _appWindow.Show();
-        _appWindow.MoveInZOrderAtTop();
-        // 念のため Minimized 状態（通常は SC_MINIMIZE 横取りで起きない）も復元
+        // 最小化状態なら先に復元し、HideToTray で隠したウィンドウも Show して最前面へ
         if (_appWindow.Presenter is OverlappedPresenter p &&
             p.State == OverlappedPresenterState.Minimized)
             p.Restore();
+        _appWindow.Show();
+        _appWindow.MoveInZOrderAtTop();
+        this.Activate();
+        ResumeHoverPoller();
+        ResumeActiveWebView();
     }
 
-    public void HideToTray() => _appWindow.Hide();
+    public void HideToTray()
+    {
+        PauseHoverPoller();
+        ResetTabStripHidden();
+        _appWindow.Hide();
+        SuspendAllWebViews();
+    }
 
     private void ExitApp()
     {
@@ -1700,6 +1691,8 @@ public sealed partial class MainWindow : Window
         // 落とさないと「透明な空きアイコン」が残る。消し込み後、WinUI3 の
         // Environment.Exit / Dispose 経由の終了はデッドロックすることがあるため
         // Process.Kill で確実に落とす。
+        try { _sseService.Dispose(); }
+        catch { }
         try { _trayIcon?.Dispose(); }
         catch { }
         try { Process.GetCurrentProcess().Kill(); }

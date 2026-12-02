@@ -57,7 +57,7 @@
       （`builder.AddArgument("url", url)`）。
       載せないと通知をタップしても「アプリが前面に出る」だけで
       YouTube 等の中身が開かず、ユーザーが「開かない」と抱怨になります（実測）。
-    - **URL を運ぶのは SSE 経路**（`MainWindow.HandleWebMessage`）です。
+    - **URL を運ぶのは C# 側の SSE 経路**（`SseNotificationService`）です。
       `CoreWebView2Notification` に `data` / `AdditionalInfo` は**無い**ので、
       WebView2 由来の通知から URL を取り出そうとしてはいけません
       （`CS1061` でビルドが壊れます。独立レビューで検出）。

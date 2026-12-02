@@ -64,7 +64,7 @@ internal static class NotificationHelper
         return uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
     }
 
-    // 通知の URL は **SSE 経路**（MainWindow.HandleWebMessage）が
-    // webview メッセージとして運ぶ。CoreWebView2Notification には
+    // 通知の URL は **SSE 経路**（SseNotificationService）が
+    // API 経由で取得して ShowToast に渡す。CoreWebView2Notification には
     // data/AdditionalInfo が無いので、ここでは URL を組み立てない。
 }
