@@ -87,12 +87,11 @@
 
 <script src="/js/deferred-styles.js?v=9bf4bbc06c" defer></script>
 <script src="/js/visit-beacon.js?v=eb1eadd1f3" defer></script>
-<script src="https://unpkg.com/@lottiefiles/lottie-player@2.0.2/dist/lottie-player.js"></script>
-    <link rel="stylesheet" href="/css/test.css?v=be27698978" />
+<link rel="stylesheet" href="/css/test.css?v=e01e540e82" />
 </head>
 
 <body id="app-body">
-<section id="header-slot">
+<div id="header-slot">
         <header>
     <div class="header-inner">
         <div class="header-left">
@@ -388,22 +387,34 @@
 <script src="/js/header-auth.js?v=6a63f410cc"></script>
 <script src="/js/header-jst.js?v=a032088c3f" defer></script>
 <script src="/js/header-app-info.js?v=841be30fd0" defer></script>
-    </section>
+    </div>
 
-    <main style="padding-right: 0; padding-left: 0;">
-        <div id="animation-container">
-        </div>
+    <main class="test-main">
+        <section class="test-stage" aria-labelledby="test-heading">
+            <div class="test-card">
+                <div class="test-badge">
+                    <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+                    <span>通知テスト完了</span>
+                </div>
+                <h1 id="test-heading" class="test-title">テスト通知から正常に開けました！</h1>
+                <p class="test-desc">
+                    通知の受信とタップ時のリンク遷移が正常に動作しています。
+                </p>
+                <a href="/" class="dashboard-back-btn test-back-btn">
+                    <i class="fa-solid fa-house" aria-hidden="true"></i> 通知ダッシュボードに戻る
+                </a>
+            </div>
 
-        <div id="animation-container-other">
-            <img src="/mai.avif" alt="透過アニメーション">
-        </div>
-
-        <a href="/" class="dashboard-back-btn">
-            <i class="fa-solid fa-house" aria-hidden="true"></i> 通知ダッシュボードに戻る
-        </a>
+            <div class="test-visual">
+                <div id="animation-container" class="hidden"></div>
+                <div id="animation-container-other">
+                    <img src="/mai.avif" alt="まいちゃん透過アニメーション" width="372" height="806">
+                </div>
+            </div>
+        </section>
     </main>
 
-    <section id="footer-slot">
+    <div id="footer-slot">
         <footer id="siteFooter">
 
   <p>Mai's Platform</p>
@@ -537,17 +548,12 @@
   </nav>
   <p><a href="/logs/">Last updated 2026-12-03</a></p>
 </footer>
-    </section>
-    <script src="/js/test-notification-anim.js?v=8f22b245af"></script>
-    <script src="/js/test-webgl.js?v=ad4ff62304"></script>
+    </div>
+    <script src="/js/test-notification-anim.js?v=8e2c6aa614" defer></script>
+    <script src="/js/test-webgl.js?v=c8a60333d7" defer></script>
     <!-- iOS Helper を main.js より先に読み込む -->
     <script src="/ios-helper.js" defer></script>
-    <script type="module" src="/dist/main.bundle.min.js" defer></script>
-    <script src="/js/log-settings-toggle.js?v=1790946810"></script>
-    <script src="/js/page-fade-sw.js?v=9ac171cf7c"></script>
-
-    <script src="/js/test-oshidays.js?v=fd579a2b94"></script>
-    <script src="/js/page-fade-sw.js?v=9ac171cf7c"></script>
+    <script type="module" src="/dist/main.bundle.min.js?v=9b11291c57" defer></script>
 
 </body>
 

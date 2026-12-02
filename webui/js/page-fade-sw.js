@@ -1,6 +1,6 @@
 
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('./service-worker.js')
+            navigator.serviceWorker.register('/service-worker.js')
                 .then(reg => console.log('Service Worker 登録成功', reg))
                 .catch(err => console.error('Service Worker 登録失敗', err));
         }

@@ -3,37 +3,44 @@
   "title": "通知テスト",
   "canonicalPath": "/test/",
   "robotsNoindex": true,
-  "extraHeadEnd": "<script src=\"https://unpkg.com/@lottiefiles/lottie-player@2.0.2/dist/lottie-player.js\"></script>\n    <link rel=\"stylesheet\" href=\"/css/test.css?v={{v:/css/test.css}}\" />",
+  "extraHeadEnd": "<link rel=\"stylesheet\" href=\"/css/test.css?v={{v:/css/test.css}}\" />",
   "bodyAttrs": "id=\"app-body\""
 }
 -->
-    <section id="header-slot">
+    <div id="header-slot">
         {{header}}
-    </section>
+    </div>
 
-    <main style="padding-right: 0; padding-left: 0;">
-        <div id="animation-container">
-        </div>
+    <main class="test-main">
+        <section class="test-stage" aria-labelledby="test-heading">
+            <div class="test-card">
+                <div class="test-badge">
+                    <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+                    <span>通知テスト完了</span>
+                </div>
+                <h1 id="test-heading" class="test-title">テスト通知から正常に開けました！</h1>
+                <p class="test-desc">
+                    通知の受信とタップ時のリンク遷移が正常に動作しています。
+                </p>
+                <a href="/" class="dashboard-back-btn test-back-btn">
+                    <i class="fa-solid fa-house" aria-hidden="true"></i> 通知ダッシュボードに戻る
+                </a>
+            </div>
 
-        <div id="animation-container-other">
-            <img src="/mai.avif" alt="透過アニメーション">
-        </div>
-
-        <a href="/" class="dashboard-back-btn">
-            <i class="fa-solid fa-house" aria-hidden="true"></i> 通知ダッシュボードに戻る
-        </a>
+            <div class="test-visual">
+                <div id="animation-container" class="hidden"></div>
+                <div id="animation-container-other">
+                    <img src="/mai.avif" alt="まいちゃん透過アニメーション" width="372" height="806">
+                </div>
+            </div>
+        </section>
     </main>
 
-    <section id="footer-slot">
+    <div id="footer-slot">
         {{footer}}
-    </section>
-    <script src="/js/test-notification-anim.js?v={{v:/js/test-notification-anim.js}}"></script>
-    <script src="/js/test-webgl.js?v={{v:/js/test-webgl.js}}"></script>
+    </div>
+    <script src="/js/test-notification-anim.js?v={{v:/js/test-notification-anim.js}}" defer></script>
+    <script src="/js/test-webgl.js?v={{v:/js/test-webgl.js}}" defer></script>
     <!-- iOS Helper を main.js より先に読み込む -->
     <script src="/ios-helper.js" defer></script>
-    <script type="module" src="/dist/main.bundle.min.js" defer></script>
-    <script src="/js/log-settings-toggle.js?v={{v:/js/log-settings-toggle.js}}"></script>
-    <script src="/js/page-fade-sw.js?v={{v:/js/page-fade-sw.js}}"></script>
-
-    <script src="/js/test-oshidays.js?v={{v:/js/test-oshidays.js}}"></script>
-    <script src="/js/page-fade-sw.js?v={{v:/js/page-fade-sw.js}}"></script>
+    <script type="module" src="/dist/main.bundle.min.js?v={{v:/dist/main.bundle.min.js}}" defer></script>
