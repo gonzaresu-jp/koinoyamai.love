@@ -1,5 +1,4 @@
 // platformFetch/twitch.js
-const fetch = require('node-fetch');
 
 async function fetchLatest() {
     const clientId = process.env.TWITCH_CLIENT_ID;

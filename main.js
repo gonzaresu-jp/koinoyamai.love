@@ -385,8 +385,6 @@ async function main() {
         settingKey: 'test'
       };
 
-      const fetch = global.fetch || (await import('node-fetch')).then(mod => mod.default);
-
       console.log('[DEBUG] Sending test notification to:', notifyConfig.apiUrl);
       console.log('[DEBUG] Token (first 10):', notifyConfig.token.substring(0, 10));
 
@@ -442,8 +440,6 @@ async function main() {
         statePath: path.join(__dirname, "gipt_state.json"),
         debugDir: path.join(__dirname, "gipt_debug"),
         notifyFn: async (payload) => {
-          const fetch =
-            global.fetch || (await import("node-fetch")).then((m) => m.default);
           const res = await fetch(notifyConfig.apiUrl, {
             method: "POST",
             headers: {

@@ -1,7 +1,6 @@
 // 要約生成の品質確認（単体・非デプロイ版）
 // nassy 字幕 → チャンク → Gemini flash-lite 要約 → console 出力
 require("dotenv").config({ path: "/var/www/html/koinoyamai.love/.env" });
-const fetch = require("node-fetch");
 const path = require("path");
 
 const ARCHIVE_API_BASE = process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766";
@@ -17,7 +16,7 @@ function fmtJst(ms) {
 }
 
 async function getTranscript(videoId) {
-  const res = await fetch(`${ARCHIVE_API_BASE}/api/transcript/${videoId}`, { timeout: 30000 });
+  const res = await fetch(`${ARCHIVE_API_BASE}/api/transcript/${videoId}`, { signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new Error(`transcript ${res.status}`);
   return await res.json();
 }
@@ -57,7 +56,7 @@ async function summarize(chunk) {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${GEMINI_API_KEY}` },
     body: JSON.stringify({ model: MODEL, messages, temperature: 0.2, max_tokens: 2048 }),
-    timeout: 90000,
+    signal: AbortSignal.timeout(90000),
   });
   if (!res.ok) throw new Error(`gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();

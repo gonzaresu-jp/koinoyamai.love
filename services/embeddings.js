@@ -5,7 +5,6 @@
 //
 // 設定が無ければ isEnabled()=false となり、呼び出し側で無効化される（既存機能に影響なし）。
 
-const fetch = require("node-fetch");
 
 const ENDPOINT = process.env.EMBEDDING_ENDPOINT || "http://localhost:8082/v1/embeddings";
 const MODEL = process.env.EMBEDDING_MODEL || "multilingual-e5-small";

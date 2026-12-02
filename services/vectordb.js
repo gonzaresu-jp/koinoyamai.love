@@ -4,7 +4,6 @@
 // どちらも母艦からは VECTOR_DB_URL / VECTOR_DB_API_KEY で接続。
 // VECTOR_DB_URL 未設定なら isEnabled()=false（同期・検索とも無効化、既存機能に影響なし）。
 
-const fetch = require("node-fetch");
 
 const BACKEND = (process.env.VECTOR_DB_BACKEND || "qdrant").toLowerCase();
 const BASE_URL = (process.env.VECTOR_DB_URL || "").replace(/\/+$/, "");

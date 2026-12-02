@@ -1,8 +1,5 @@
-const http = require('http');
-const https = require('https');
 const { URL } = require('url');
 const { getSharedBrowser, closeSharedBrowser } = require('../core/browser');
-const fetch = require('node-fetch');
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
@@ -49,7 +46,10 @@ async function retryAsync(fn, retries=3, baseDelay=300) {
     for(let i=0;i<retries;i++){
         try{ return await fn(); } catch(err){
             const m = (err && (err.message || String(err))) || '';
-            const transient = /ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENETUNREACH|ERR_NETWORK_CHANGED/i.test(m);
+            // 標準 fetch は接続エラーを "fetch failed" とし、ECONNREFUSED 等は err.cause にある（node-fetch はメッセージに含めていた）。
+            // keep-alive の接続が相手に閉じられていた場合は undici 独自の UND_ERR_SOCKET（other side closed）になる
+            const causeInfo = err && err.cause ? ` ${err.cause.code || ''} ${err.cause.message || ''}` : '';
+            const transient = /ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENETUNREACH|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|other side closed|ERR_NETWORK_CHANGED/i.test(m + causeInfo);
             if(i === retries-1 || !transient) throw err;
             const delay = baseDelay * Math.pow(2,i);
             console.warn(`retryAsync transient error (${m}), retry ${i+1}/${retries} after ${delay}ms in ${fn.name || 'anonymous function'}`);
@@ -86,15 +86,6 @@ async function sendNotify(screenId, movieId, title = '【ツイキャス】ラ�
         ...(sourceAt ? { sourceAt, sourceKind: 'live' } : {})
     };
 
-    let agent;
-    try {
-        const parsed = new URL(NOTIFY_ENDPOINT);
-        agent = parsed.protocol === 'https:' 
-            ? new https.Agent({keepAlive: false}) 
-            : new http.Agent({keepAlive: false});
-    } catch(e) { 
-        agent = undefined; 
-    }
 
     try {
         const bodyString = JSON.stringify(payload);
@@ -107,8 +98,7 @@ async function sendNotify(screenId, movieId, title = '【ツイキャス】ラ�
                 ...(sig ? { 'X-Notify-Hmac': sig.hmac, 'X-Notify-Timestamp': sig.timestamp } : {})
             },
             body: bodyString,
-            agent,
-            timeout: 15000
+            signal: AbortSignal.timeout(15000)
         }), 3, 300);
         
         if (!res.ok) {
@@ -154,7 +144,7 @@ async function syncEventToSchedule(screenId, movieId, title, thumbnailUrl, attem
                 'X-Notify-Token': INTERNAL_TOKEN
             },
             body: JSON.stringify(payload),
-            timeout: 10000
+            signal: AbortSignal.timeout(10000)
         });
         if (res.ok) {
             const result = await res.json().catch(() => ({}));

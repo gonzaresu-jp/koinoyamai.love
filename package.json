@@ -26,7 +26,6 @@
     "axios": "^1.13.2",
     "bcrypt": "^6.0.0",
     "bilibili-live-ws": "^6.3.1",
-    "body-parser": "^2.2.0",
     "cheerio": "^1.1.2",
     "cookie-parser": "^1.4.7",
     "discord.js": "^14.26.3",
@@ -40,9 +39,7 @@
     "jsonwebtoken": "^9.0.3",
     "kuromoji": "^0.1.2",
     "node-cron": "^4.2.1",
-    "node-fetch": "^2.7.0",
     "puppeteer": "^25.16.0",
-    "querystring": "^0.2.1",
     "sharp": "^0.35.4",
     "web-push": "^3.6.7",
     "xml2js": "^0.6.2"

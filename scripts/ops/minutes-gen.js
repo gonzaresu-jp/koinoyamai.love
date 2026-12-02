@@ -8,7 +8,6 @@
 // path は dotenv より前に require する（固定パスだと staging が本番 .env を読む事故のため）
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "../..", ".env") });
-const fetch = require("node-fetch");
 const fs = require("fs");
 const os = require("os");
 const sqlite3 = require("../../services/sqlite-compat");
@@ -132,7 +131,7 @@ function fmtJst(ms) {
 }
 
 async function getTranscript(videoId) {
-  const res = await fetch(`${ARCHIVE_API_BASE}/api/transcript/${videoId}`, { timeout: 30000 });
+  const res = await fetch(`${ARCHIVE_API_BASE}/api/transcript/${videoId}`, { signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new Error(`transcript ${res.status}`);
   return await res.json();
 }
@@ -180,7 +179,7 @@ async function summarize(chunk) {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` },
         body: JSON.stringify({ model: cfg.model, messages, temperature: 0.2, max_tokens: MAX_TOKENS }),
-        timeout: 90000,
+        signal: AbortSignal.timeout(90000),
       });
       if (!res.ok) {
         const bodyTxt = await res.text();

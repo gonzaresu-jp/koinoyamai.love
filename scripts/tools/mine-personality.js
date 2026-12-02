@@ -7,7 +7,6 @@
 
 const fs = require("fs");
 const path = require("path");
-const fetch = require("node-fetch");
 
 const ARCHIVE_API_BASE = (process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766").replace(/\/+$/, "");
 const SAMPLE = Math.max(4, Math.min(60, parseInt(process.env.MINER_SAMPLE || "24", 10)));
