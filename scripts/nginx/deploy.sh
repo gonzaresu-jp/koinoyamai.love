@@ -4,6 +4,8 @@
 # 使い方:
 #   bash scripts/nginx/deploy.sh            # dry-run: render + 本番との diff + サンドボックス nginx -t のみ。本番へは書かない
 #   sudo bash scripts/nginx/deploy.sh --apply   # 配置する（要 root。本番 nginx を reload する）
+#   ※ 通常は自動で反映される（auto-apply.sh。本番の自動デプロイが済んだコミットのテンプレートを root の timer が配置）。
+#     手で実行するのは自動反映を入れていないときや、急ぎのときだけ
 #   --allow-stale  # ツリーが origin/main と異なる／未コミット変更を含む状態での適用を明示的に許可する
 #
 # ツリーの最新性ガード（2026-11-29 の反映漏れ事故の再発防止）:
@@ -53,15 +55,38 @@ done
 # このスクリプトは「実行した時点のツリー」から render する。ツリーが古いままだと
 # 古いテンプレートを配置してしまう（#165 で auto-deploy より 25 秒早く適用して実害があった）。
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+# git はリポジトリの持ち主として実行する（2026-12-02 実事故）:
+#   sudo で --apply したとき、root のまま git fetch / status を実行すると .git/index や FETCH_HEAD が
+#   root の持ち物で書き換わり、以後 auto-deploy（持ち主のユーザーで動く）の git fetch が
+#   「.git/index: index file open failed」で失敗し続けて、本番に何も反映されなくなった。
+#   root で動いていても git だけは持ち主のユーザー・その HOME で動かし、.git に root の持ち物を作らない。
+REPO_OWNER="$(stat -c %U "$REPO_ROOT/.git" 2>/dev/null || echo "")"
+GIT_AS=()
+if [ "$(id -u)" -eq 0 ] && [ -n "$REPO_OWNER" ] && [ "$REPO_OWNER" != "root" ]; then
+  OWNER_HOME="$(getent passwd "$REPO_OWNER" | cut -d: -f6)"
+  if command -v runuser >/dev/null 2>&1; then
+    GIT_AS=(runuser -u "$REPO_OWNER" -- env HOME="${OWNER_HOME:-/}")
+  else
+    GIT_AS=(sudo -u "$REPO_OWNER" -H --)
+  fi
+fi
+rgit() { ${GIT_AS[@]+"${GIT_AS[@]}"} git -C "$REPO_ROOT" "$@"; }
+
+# 既に root の持ち物が混ざっていたら知らせる（auto-deploy が止まっている可能性が高い）
+if [ -n "$REPO_OWNER" ] && [ "$REPO_OWNER" != "root" ]    && [ -n "$(find "$REPO_ROOT/.git" ! -user "$REPO_OWNER" -print -quit 2>/dev/null)" ]; then
+  echo "[WARN] ${REPO_ROOT}/.git に ${REPO_OWNER} 以外の持ち物のファイルがあります。auto-deploy の git が失敗します" >&2
+  echo "       直す: sudo chown -R ${REPO_OWNER}: ${REPO_ROOT}/.git" >&2
+fi
+
 TREE_ISSUE=""
-if ! git -C "$REPO_ROOT" fetch origin main --quiet 2>/dev/null; then
+if ! rgit fetch origin main --quiet 2>/dev/null; then
   echo "[WARN] origin/main を取得できません（オフライン?）。ツリーの最新性を確認できません" >&2
-elif ! TREE_HEAD="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)" || \
-     ! TREE_REMOTE="$(git -C "$REPO_ROOT" rev-parse origin/main 2>/dev/null)"; then
+elif ! TREE_HEAD="$(rgit rev-parse HEAD 2>/dev/null)" ||      ! TREE_REMOTE="$(rgit rev-parse origin/main 2>/dev/null)"; then
   TREE_ISSUE="git リポジトリの状態を確認できません"
 elif [ "$TREE_HEAD" != "$TREE_REMOTE" ]; then
-  TREE_ISSUE="HEAD が origin/main と異なります（HEAD=$(git -C "$REPO_ROOT" rev-parse --short HEAD) / origin/main=$(git -C "$REPO_ROOT" rev-parse --short origin/main)）"
-elif [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]; then
+  TREE_ISSUE="HEAD が origin/main と異なります（HEAD=$(rgit rev-parse --short HEAD) / origin/main=$(rgit rev-parse --short origin/main)）"
+elif [ -n "$(rgit status --porcelain 2>/dev/null)" ]; then
   TREE_ISSUE="作業ツリーに未コミットの変更があります"
 fi
 if [ -n "$TREE_ISSUE" ]; then

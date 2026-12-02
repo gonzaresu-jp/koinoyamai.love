@@ -55,6 +55,7 @@
   `render.sh` が生成時に差し込む）。変更はテンプレートを編集し、
   `bash scripts/nginx/deploy.sh`（dry-run）→ `sudo bash scripts/nginx/deploy.sh --apply`
   で反映する（配置時に `*.bak-template-*` へ自動バックアップ・失敗時は自動復旧）。
+  自動反映（`scripts/nginx/auto-apply.sh`）を導入済みなら、マージ後に自動デプロイ → root の timer が反映する。
   旧来の `~/apply-admin-tailnet.sh` / `~/apply-admin-autoauth.sh`（ホームのパッチ）と
   repo の `apply-*` は `scripts/archive/nginx-apply/` へ退避済み。
   funnel/serve は tailscale CLI（要 sudo）。
