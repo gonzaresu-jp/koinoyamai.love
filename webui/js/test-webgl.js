@@ -30,7 +30,7 @@
                     return shader;
                 } else {
                     console.error("シェーダーコンパイルエラー:", gl.getShaderInfoLog(shader));
-                    alert("シェーダーのコンパイルに失敗しました。コンソールを確認してください。");
+                    // WebGL 非対応・失敗時は呼び出し側で AVIF フォールバックする
                     return null;
                 }
             }
@@ -190,15 +190,22 @@
         // メイン処理
         // ====================================================================
 
-        window.addEventListener('DOMContentLoaded', () => {
-            const container = document.getElementById('animation-container');
+        window.addEventListener("DOMContentLoaded", () => {
+            const container = document.getElementById("animation-container");
+            const fallbackContainer = document.getElementById("animation-container-other");
+            if (!container || container.classList.contains("hidden")) return;
+
+            let stopped = false;
+            const fallbackToAvif = () => {
+                stopped = true;
+                container.classList.add("hidden");
+                if (fallbackContainer) fallbackContainer.classList.remove("hidden");
+            };
 
             // 1. CanvasとVideo要素を作成
             const canvas = document.createElement('canvas');
             canvas.id = 'animation-canvas';
-            canvas.style.height = '90vh';
-            canvas.style.width = 'auto';
-            canvas.style.display = 'block';
+            // サイズは webui/css/test.css の #animation-canvas で制御
 
             const video = document.createElement('video');
             video.id = 'video-source';
@@ -216,7 +223,7 @@
             const gl = canvas.getContext('webgl', { premultipliedAlpha: false }); // WebGLコンテキストを取得
             if (!gl) {
                 console.error('WebGL not supported.');
-                alert('お使いのブラウザはWebGLをサポートしていません。');
+                fallbackToAvif();
                 return;
             }
 
@@ -227,7 +234,7 @@
             const fShader = controller.createShader("fragment", fsSource);
             const program = controller.createProgram(vShader, fShader);
 
-            if (!program) return;
+            if (!program) { fallbackToAvif(); return; }
 
             // 3. 頂点情報 (画面全体を覆う四角形) のセットアップ
             const positionAttributeLocation = gl.getAttribLocation(program, 'a_position');
@@ -278,15 +285,20 @@
                 canvas.height = video.videoHeight;
                 gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
 
-                video.play().catch(error => console.error("動画の再生に失敗しました:", error));
+                video.play().catch(error => {
+                    console.error("動画の再生に失敗しました:", error);
+                    fallbackToAvif();
+                });
                 requestAnimationFrame(drawLoop);
             };
 
             video.onerror = (e) => {
                 console.error("動画の読み込み中にエラーが発生しました:", e);
+                fallbackToAvif();
             };
 
             function drawLoop() {
+                if (stopped) return;
                 if (video.paused || video.ended) {
                     requestAnimationFrame(drawLoop);
                     return;

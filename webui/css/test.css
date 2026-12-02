@@ -1,14 +1,135 @@
 /* 非表示にするためのクラス */
-        .hidden {
-            display: none !important;
-        }
+.hidden {
+  display: none !important;
+}
 
-        /* 表示を制御するコンテナ */
-        #animation-container,
-        #animation-container-other {
-            display: flex;
-            justify-content: flex-end;
-            align-items: flex-start;
-            width: 100%;
-            height: 90vh;
-        }
+/* 通知テストページのレイアウト
+ * main を全幅にして、右端から覗く透過アニメーション（mai.avif / showmai.mp4）が
+ * 画面の右端にぴったり沿うようにする（style.css の max-width: 1200px だと広幅画面で右端が浮く）。
+ */
+main.test-main {
+  max-width: none;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+.test-stage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: clamp(420px, calc(100dvh - 65px), 760px);
+  padding: 24px 0 0 clamp(16px, 5vw, 64px);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.test-card {
+  flex: 1 1 340px;
+  max-width: 540px;
+  margin: 0 auto 24px;
+  padding: 28px 26px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 12px 32px -10px rgba(177, 30, 124, 0.2),
+    0 4px 14px -4px rgba(0, 0, 0, 0.08);
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.test-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(177, 30, 124, 0.12);
+  color: #b11e7c;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.test-title {
+  margin: 14px 0 10px;
+  font-size: clamp(1.2rem, 2.2vw, 1.55rem);
+  line-height: 1.4;
+  color: #241926;
+}
+
+.test-desc {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.7;
+  color: #4f4252;
+}
+
+.test-back-btn {
+  margin-top: 22px;
+}
+
+/* 右端の覗き込みアニメーション領域 */
+.test-visual {
+  flex: 0 0 auto;
+  align-self: stretch;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  max-width: 44vw;
+}
+
+#animation-container,
+#animation-container-other {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  height: clamp(320px, calc(100dvh - 90px), 720px);
+  max-height: 100%;
+  max-width: 100%;
+}
+
+#animation-container-other img,
+#animation-canvas {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+/* スマホ・狭幅: カードを上、覗き込みアニメーションを右下に縦積み */
+@media (max-width: 720px) {
+  .test-stage {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 16px;
+    min-height: auto;
+    padding: 20px 0 0;
+  }
+
+  .test-card {
+    flex: 0 0 auto;
+    width: calc(100% - 32px);
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 22px 18px;
+  }
+
+  .test-visual {
+    align-self: flex-end;
+    max-width: 85vw;
+  }
+
+  #animation-container,
+  #animation-container-other {
+    height: clamp(260px, 52dvh, 480px);
+  }
+}

@@ -217,7 +217,7 @@ internal sealed class SseNotificationService : IDisposable
                 var title = GetString(item, "title");
                 var body = GetString(item, "body");
                 var image = ResolveAbsoluteUrl(GetString(item, "image"));
-                var url = GetString(item, "url");
+                var url = ResolveAbsoluteUrl(GetString(item, "url"));
                 pending.Add((id, title, body, image, url));
             }
 

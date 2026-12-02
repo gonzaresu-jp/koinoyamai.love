@@ -1153,6 +1153,16 @@ public sealed partial class MainWindow : Window
                         if (Tabs.SelectedItem is TabViewItem t) CloseTab(t);
                     });
                     break;
+                case "test-notify":
+                    if (Uri.TryCreate(e2.Source, UriKind.Absolute, out var srcUri) && IsOwnSiteHost(srcUri.Host))
+                    {
+                        EnqueueUi("TestNotify", () => NotificationHelper.ShowToast(
+                            "テスト通知",
+                            "ここをクリックしてURL飛べるか確認！",
+                            $"{AppUrl}/testnotify.webp",
+                            $"{AppUrl}/test/"));
+                    }
+                    break;
             }
         };
 
@@ -1451,27 +1461,16 @@ public sealed partial class MainWindow : Window
                 navigator.serviceWorker.getRegistration().then(r => { if (r) installFake(r); }).catch(() => {});
             }
 
-            // テスト通知はローカルで Notification を出す
+            // テスト通知は C# 側（NotificationHelper.ShowToast）へ直接渡す。
+            // new Notification() 経由だと CoreWebView2Notification に URL が載らず、
+            // クリックで /test/ を開けない（画像も icon.webp にフォールバックする）。
             const origFetch = window.fetch.bind(window);
             window.fetch = function (input, init) {
                 let url = '';
                 try { url = typeof input === 'string' ? input : (input && input.url) || ''; } catch (e) {}
                 const method = ((init && init.method) || (input && input.method) || 'GET') + '';
                 if (url.indexOf('/api/send-test') !== -1 && method.toUpperCase() === 'POST') {
-                    const show = () => {
-                        try {
-                            new Notification('テスト通知', {
-                                body: 'ここをクリックしてURL飛べるか確認！',
-                                icon: '/icon.webp'
-                            });
-                        } catch (e) {}
-                    };
-                    try {
-                        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') show();
-                        else if (typeof Notification !== 'undefined' && Notification.requestPermission)
-                            Notification.requestPermission().then(p => { if (p === 'granted') show(); }).catch(() => {});
-                        else show();
-                    } catch (e) {}
+                    try { window.chrome.webview.postMessage('test-notify'); } catch (e) {}
                     return Promise.resolve(new Response(
                         JSON.stringify({ success: true, sent: true, local: true }),
                         { status: 200, headers: { 'Content-Type': 'application/json' } }));
