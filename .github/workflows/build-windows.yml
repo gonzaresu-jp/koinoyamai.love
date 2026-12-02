@@ -1,7 +1,7 @@
 name: build-windows
 
-# Windows アプリのビルド（AGENTS.md §10.1）
-# 手動トリガー or Windows/ の変更時に自動実行
+# Windows アプリのビルド（docs/agents/10-apps.md §10.1）
+# 手動トリガー、または Windows/ / 本ワークフローの変更時（push / pull_request）に自動実行
 
 on:
   workflow_dispatch:
@@ -15,9 +15,14 @@ on:
     paths:
       - 'Windows/mai-push-winui/**'
       - '.github/workflows/build-windows.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Windows/mai-push-winui/**'
+      - '.github/workflows/build-windows.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -36,19 +41,14 @@ jobs:
       - name: Inno Setup インストール
         run: choco install innosetup -y
 
-      - name: MSBuild でビルド
+      - name: dotnet publish で自己完結ビルド
         working-directory: Windows/mai-push-winui
         shell: pwsh
         run: |
-          $msbuild = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-          if (-not (Test-Path $msbuild)) {
-            $msbuild = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
-          }
-          if (-not (Test-Path $msbuild)) {
-            Write-Error "MSBuild not found"
-            exit 1
-          }
-          & $msbuild MaiPushWinUI.csproj /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:EnableSourceControlManagerQueries=false /v:minimal
+          # 旧版 DLL の混入を防ぐため publish 先を空にしてから出力（docs/agents/10-apps.md §10.1）
+          $publishDir = Join-Path $env:LOCALAPPDATA "MaiPushWinUI\publish"
+          if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
+          dotnet publish MaiPushWinUI.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:EnableSourceControlManagerQueries=false
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Inno Setup でインストーラ生成
@@ -56,6 +56,14 @@ jobs:
         shell: pwsh
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not (Test-Path $iscc)) {
+            Write-Error "ISCC.exe not found"
+            exit 1
+          }
           & $iscc installer.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
@@ -66,8 +74,21 @@ jobs:
           path: Windows/mai-push-winui/installer/*.exe
           retention-days: 30
 
+  release:
+    name: GitHub Release 作成
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: インストーラを取得
+        uses: actions/download-artifact@v4
+        with:
+          name: mai-push-installer
+          path: dist
+
       - name: GitHub Release を作成（タグ付きの場合）
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: Windows/mai-push-winui/installer/*.exe
+          files: dist/*.exe

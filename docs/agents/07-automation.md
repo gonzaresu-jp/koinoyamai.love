@@ -63,7 +63,7 @@ bash scripts/ops/node-version-check.sh     # nodejs.org から最新 security re
 
 ### 7.3.9 Android/Windows アプリの CI/CD（2026-10-25 追加）
 - `.github/workflows/build-android.yml`: ubuntu-latest + JDK 21 + Gradle で APK ビルド
-- `.github/workflows/build-windows.yml`: windows-latest + MSBuild + Inno Setup でインストーラ生成
+- `.github/workflows/build-windows.yml`: windows-latest + .NET SDK (`dotnet publish`) + Inno Setup でインストーラ生成（`Windows/mai-push-winui/**`・ワークフロー変更の PR / main push で実行）
 - 手動トリガー (workflow_dispatch) または対象ディレクトリの変更で自動実行
 - ビルド成果物は GitHub Actions artifacts に 30日間保存
 - GitHub Secrets に ANDROID_KEYSTORE_BASE64 等の設定が必要
