@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-02 sudo で nginx の設定を反映したら、本番の自動デプロイが止まった
+
+- **何が起きたか**: `sudo bash scripts/nginx/deploy.sh --apply` の後、auto-deploy の `git fetch` が
+  `.git/index: index file open failed: 許可がありません` で 30 秒ごとに失敗し続け、#198 が本番に入らなかった（約 1 日）。
+- **原因**: `deploy.sh` がツリーの最新性確認で `git fetch` / `git status` を root のまま実行し、`.git/index` などが root の持ち物に書き換わった。
+  auto-deploy は持ち主のユーザーで動くため書けなくなった。手順を案内した側も `sudo` 付きの実行で git が動くことを見落としていた。
+- **再発防止**: `deploy.sh` は root で実行しても git だけは持ち主のユーザーとして実行する（`rgit`）。
+  `.git` に持ち主以外のファイルがあれば警告と直し方を出す。nginx の反映は自動化し（`scripts/nginx/auto-apply.sh`）、
+  人が本番ツリーで `sudo` を打つ場面自体を減らした。
+
 ## 2026-11-29 本番ツリーの index が古い状態へ巻き戻り、自動デプロイが停止した
 
 - **何が起きたか**: 20:41 の自動デプロイ（#168）が「本番ツリーに未コミットの変更があるため止める」で停止した。調べると **worktree と HEAD は正しく最新（e8d090d）の内容**だったのに対し、**index だけが 41f2bec 時点の tree** に戻っていた（`MM` 3ファイル + `bash-env.js` の index 上削除の計 4 エントリ。`git diff HEAD` で worktree==HEAD を確認してから `git reset`（mixed）で index を HEAD へ揃え、復旧。`--hard` 不使用・内容の喪失なし）。

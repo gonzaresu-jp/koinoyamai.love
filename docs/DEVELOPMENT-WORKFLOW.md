@@ -73,7 +73,10 @@ bash scripts/deploy/deploy-staging.sh <branch> [--worker] [--sync-db] [--dry-run
 4. 環境差を `.env` に増やさない（`NODE_ENV` とプロセス引数で吸収）
 5. sudo が必要な作業（nginx / cloudflared の設定反映）はエージェント不可 → 手動で行う
    - nginx（全 vhost・テンプレート管理）: 設定の正本は `scripts/nginx/templates/`。
-     変更はテンプレートを編集し、本番ツリーで
+     **自動反映（`scripts/nginx/templates/README.md`「自動反映」の手順で導入済みの場合）: テンプレートを変えた PR をマージすれば、
+     本番の自動デプロイ後 1 分ほどで root の timer が反映する。手の操作は不要**
+     （状態は `/var/lib/koinoyamai-nginx/status.json`。`scripts/nginx/templates/README.md`「自動反映」）。
+     手で反映するときは、テンプレートを編集し、本番ツリーで
      `bash scripts/nginx/deploy.sh`（dry-run: 生成・本番との diff・`nginx -t` 検証のみ）→
      `sudo bash scripts/nginx/deploy.sh --apply`（バックアップ → 配置 → `nginx -t` → reload。失敗時は自動復旧）
      - ⚠️ **`--apply` は HEAD が origin/main と一致し作業ツリーがクリーンなときだけ実行される**

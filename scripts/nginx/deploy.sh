@@ -4,6 +4,8 @@
 # 使い方:
 #   bash scripts/nginx/deploy.sh            # dry-run: render + 本番との diff + サンドボックス nginx -t のみ。本番へは書かない
 #   sudo bash scripts/nginx/deploy.sh --apply   # 配置する（要 root。本番 nginx を reload する）
+#   ※ 通常は自動で反映される（auto-apply.sh。本番の自動デプロイが済んだコミットのテンプレートを root の timer が配置）。
+#     手で実行するのは自動反映を入れていないときや、急ぎのときだけ
 #   --allow-stale  # ツリーが origin/main と異なる／未コミット変更を含む状態での適用を明示的に許可する
 #
 # ツリーの最新性ガード（2026-11-29 の反映漏れ事故の再発防止）:
@@ -53,15 +55,44 @@ done
 # このスクリプトは「実行した時点のツリー」から render する。ツリーが古いままだと
 # 古いテンプレートを配置してしまう（#165 で auto-deploy より 25 秒早く適用して実害があった）。
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+# git はリポジトリの持ち主として実行する（2026-12-02 実事故）:
+#   sudo で --apply したとき、root のまま git fetch / status を実行すると .git/index や FETCH_HEAD が
+#   root の持ち物で書き換わり、以後 auto-deploy（持ち主のユーザーで動く）の git fetch が
+#   「.git/index: index file open failed」で失敗し続けて、本番に何も反映されなくなった。
+#   root で動いていても git だけは持ち主のユーザー・その HOME で動かし、.git に root の持ち物を作らない。
+REPO_OWNER="$(stat -c %U "$REPO_ROOT/.git" 2>/dev/null || echo "")"
+GIT_AS=()
+if [ "$(id -u)" -eq 0 ] && [ -n "$REPO_OWNER" ] && [ "$REPO_OWNER" != "root" ]; then
+  OWNER_HOME="$(getent passwd "$REPO_OWNER" | cut -d: -f6)"
+  if command -v runuser >/dev/null 2>&1; then
+    GIT_AS=(runuser -u "$REPO_OWNER" -- env HOME="${OWNER_HOME:-/}")
+  else
+    GIT_AS=(sudo -u "$REPO_OWNER" -H --)
+  fi
+fi
+rgit() { ${GIT_AS[@]+"${GIT_AS[@]}"} git -C "$REPO_ROOT" "$@"; }
+
+# 既に root の持ち物が混ざっていたら知らせる（auto-deploy が止まっている可能性が高い）
+if [ -n "$REPO_OWNER" ] && [ "$REPO_OWNER" != "root" ] && [ -n "$(find "$REPO_ROOT/.git" ! -user "$REPO_OWNER" -print -quit 2>/dev/null)" ]; then
+  echo "[WARN] ${REPO_ROOT}/.git に ${REPO_OWNER} 以外の持ち物のファイルがあります。auto-deploy の git が失敗します" >&2
+  echo "       直す: sudo chown -R ${REPO_OWNER}: ${REPO_ROOT}/.git" >&2
+fi
+
 TREE_ISSUE=""
-if ! git -C "$REPO_ROOT" fetch origin main --quiet 2>/dev/null; then
+# NGINX_DEPLOY_PINNED=1: auto-apply.sh から呼ぶとき。root クローンは呼び出し側が fetch して対象コミットに固定済みなので、
+#   ここで fetch し直さない（判定から配置までの間に main が進むと、最新性チェックで一時的に失敗してしまうため）
+FETCH_OK=1
+if [ "${NGINX_DEPLOY_PINNED:-}" != "1" ] && ! rgit fetch origin main --quiet 2>/dev/null; then
+  FETCH_OK=0
+fi
+if [ "$FETCH_OK" -eq 0 ]; then
   echo "[WARN] origin/main を取得できません（オフライン?）。ツリーの最新性を確認できません" >&2
-elif ! TREE_HEAD="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)" || \
-     ! TREE_REMOTE="$(git -C "$REPO_ROOT" rev-parse origin/main 2>/dev/null)"; then
+elif ! TREE_HEAD="$(rgit rev-parse HEAD 2>/dev/null)" || ! TREE_REMOTE="$(rgit rev-parse origin/main 2>/dev/null)"; then
   TREE_ISSUE="git リポジトリの状態を確認できません"
 elif [ "$TREE_HEAD" != "$TREE_REMOTE" ]; then
-  TREE_ISSUE="HEAD が origin/main と異なります（HEAD=$(git -C "$REPO_ROOT" rev-parse --short HEAD) / origin/main=$(git -C "$REPO_ROOT" rev-parse --short origin/main)）"
-elif [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]; then
+  TREE_ISSUE="HEAD が origin/main と異なります（HEAD=$(rgit rev-parse --short HEAD) / origin/main=$(rgit rev-parse --short origin/main)）"
+elif [ -n "$(rgit status --porcelain 2>/dev/null)" ]; then
   TREE_ISSUE="作業ツリーに未コミットの変更があります"
 fi
 if [ -n "$TREE_ISSUE" ]; then
@@ -224,6 +255,8 @@ restore_from_backup() {
 }
 
 # 5. 配置 → nginx -t → reload
+# 途中で止められたら（timer のタイムアウト・Ctrl-C 等）半端な設定を残さないよう、バックアップへ戻してから終わる
+trap 'echo "[ERR] 配置の途中で中断されました" >&2; restore_from_backup; systemctl reload nginx || true; exit 1' TERM INT HUP
 for f in "${TARGETS[@]}"; do
   # 秘密値（TAILNET_ADMIN_SECRET）を含むのは nginx.conf のみ。読むのは root の master だけなので 0600 で足りる
   mode=0644
@@ -246,6 +279,7 @@ if ! systemctl reload nginx; then
   exit 1
 fi
 
+trap - TERM INT HUP
 CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:1717/ || echo 000)"
 echo "  疎通確認: http://127.0.0.1:1717/ → HTTP $CODE（200 が期待値）"
 if [ "$CODE" != "200" ]; then

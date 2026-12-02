@@ -77,6 +77,8 @@ jobs:
         run: bash scripts/ci/test-auto-deploy.sh
       - name: deploy-trigger 判定テスト
         run: bash scripts/ci/test-deploy-trigger.sh
+      - name: nginx 自動反映（auto-apply.sh）の判定テスト
+        run: bash scripts/ci/test-nginx-auto-apply.sh
 
       - name: VAPID 鍵を生成（テスト用のローカルファイル・gitignore 済み）
         # services/notification.js が読むのは { vapidPublicKey, vapidPrivateKey }
