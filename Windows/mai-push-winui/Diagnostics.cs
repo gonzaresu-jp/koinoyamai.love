@@ -97,7 +97,7 @@ internal static class Diagnostics
             _ = Directory.CreateDirectory(dumpFolder);
 
             using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
-                @"Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\MaiPush.exe");
+                @"Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\まいちゃん通知.exe");
             key?.SetValue("DumpFolder", dumpFolder, Microsoft.Win32.RegistryValueKind.ExpandString);
             key?.SetValue("DumpCount", 5, Microsoft.Win32.RegistryValueKind.DWord);
             key?.SetValue("DumpType", 2, Microsoft.Win32.RegistryValueKind.DWord); // 2 = FullDump

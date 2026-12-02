@@ -5,14 +5,14 @@ namespace MaiPushWinUI;
 internal static class UpdateChecker
 {
     private const string FeedUrl = "https://koinoyamai.love/dl/desktop.json";
-    private static readonly Version CurrentVersion = new(1, 8, 11);
+    private static readonly Version CurrentVersion = new(1, 8, 12);
+    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     public static async Task CheckAsync()
     {
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            var json = await http.GetStringAsync(FeedUrl);
+            var json = await SharedHttp.GetStringAsync(FeedUrl);
             using var doc = JsonDocument.Parse(json);
 
             if (!doc.RootElement.TryGetProperty("version", out var verEl)) return;
