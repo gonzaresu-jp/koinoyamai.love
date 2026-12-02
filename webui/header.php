@@ -219,7 +219,7 @@
                                     配信アラーム: OFF
                                 </button>
                             </li>
-                            <li>
+                            <li class="stream-alarm-offset-row">
                                 <span class="platform-setting-label">鳴らすタイミング:</span>
                                 <select id="stream-alarm-offset" class="platform-setting-select"
                                     aria-label="配信アラームを鳴らすタイミング">
@@ -263,6 +263,23 @@
             <li><a href="/download/" rel="noopener noreferrer"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード<br>（Android / Windows）</a></li>
             <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ(使用方法)</a></li>
 
+            <!-- アプリ情報（Android / Windows アプリ利用時のみ JS が表示。通常ブラウザでは非表示） -->
+            <li class="nav-section-label nav-app-only" id="nav-app-info-label" hidden><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i>アプリ情報</li>
+            <li class="nav-setting-item nav-app-only" id="nav-app-info" hidden>
+                <div class="nav-app-info-box">
+                    <div class="nav-app-version-row">
+                        <span class="nav-app-version-label" id="nav-app-platform-label">アプリ</span>
+                        <span class="nav-app-version-value" id="nav-app-version-text">---</span>
+                    </div>
+                    <button type="button" id="btn-check-app-update" class="nav-app-update-btn">
+                        <i class="fa-solid fa-rotate" aria-hidden="true"></i>アップデートを確認
+                    </button>
+                    <p id="nav-app-update-status" class="nav-app-update-status" role="status" aria-live="polite" hidden></p>
+                    <a id="nav-app-update-link" class="nav-app-update-link" href="/download/" hidden>
+                        <i class="fa-solid fa-download" aria-hidden="true"></i>ダウンロードページへ
+                    </a>
+                </div>
+            </li>
 
         </ul>
     </nav>
@@ -275,3 +292,4 @@
 
 <script src="/js/header-auth.js?v=<?= @filemtime(__DIR__ . '/js/header-auth.js') ?: time(); ?>"></script>
 <script src="/js/header-jst.js?v=<?= @filemtime(__DIR__ . '/js/header-jst.js') ?: time(); ?>" defer></script>
+<script src="/js/header-app-info.js?v=<?= @filemtime(__DIR__ . '/js/header-app-info.js') ?: time(); ?>" defer></script>

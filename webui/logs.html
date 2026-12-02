@@ -65,7 +65,7 @@
      CSS / 基本アセット
      ===================================================== -->
 <link rel="preconnect" href="https://img.icons8.com" />
-<link rel="stylesheet" href="/style.min.css?v=c1743be8ae" />
+<link rel="stylesheet" href="/style.min.css?v=5192baa8af" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
   data-async-style="1" crossorigin="anonymous" />
 <noscript>
@@ -84,7 +84,7 @@
   <link rel="stylesheet" href="/sp.min.css?v=5c98df03e7" media="screen and (max-width: 800px)" />
 </noscript>
 
-<link rel="stylesheet" href="/css/header.css?v=bb5f69af58" />
+<link rel="stylesheet" href="/css/header.css?v=3148da93ba" />
 
 <script src="/js/deferred-styles.js?v=9bf4bbc06c" defer></script>
 <script src="/js/visit-beacon.js?v=eb1eadd1f3" defer></script>
@@ -314,7 +314,7 @@
                                     配信アラーム: OFF
                                 </button>
                             </li>
-                            <li>
+                            <li class="stream-alarm-offset-row">
                                 <span class="platform-setting-label">鳴らすタイミング:</span>
                                 <select id="stream-alarm-offset" class="platform-setting-select"
                                     aria-label="配信アラームを鳴らすタイミング">
@@ -358,6 +358,23 @@
             <li><a href="/download/" rel="noopener noreferrer"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード<br>（Android / Windows）</a></li>
             <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ(使用方法)</a></li>
 
+            <!-- アプリ情報（Android / Windows アプリ利用時のみ JS が表示。通常ブラウザでは非表示） -->
+            <li class="nav-section-label nav-app-only" id="nav-app-info-label" hidden><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i>アプリ情報</li>
+            <li class="nav-setting-item nav-app-only" id="nav-app-info" hidden>
+                <div class="nav-app-info-box">
+                    <div class="nav-app-version-row">
+                        <span class="nav-app-version-label" id="nav-app-platform-label">アプリ</span>
+                        <span class="nav-app-version-value" id="nav-app-version-text">---</span>
+                    </div>
+                    <button type="button" id="btn-check-app-update" class="nav-app-update-btn">
+                        <i class="fa-solid fa-rotate" aria-hidden="true"></i>アップデートを確認
+                    </button>
+                    <p id="nav-app-update-status" class="nav-app-update-status" role="status" aria-live="polite" hidden></p>
+                    <a id="nav-app-update-link" class="nav-app-update-link" href="/download/" hidden>
+                        <i class="fa-solid fa-download" aria-hidden="true"></i>ダウンロードページへ
+                    </a>
+                </div>
+            </li>
 
         </ul>
     </nav>
@@ -370,6 +387,7 @@
 
 <script src="/js/header-auth.js?v=6a63f410cc"></script>
 <script src="/js/header-jst.js?v=a032088c3f" defer></script>
+<script src="/js/header-app-info.js?v=841be30fd0" defer></script>
     </div>
 
     <main class="logs-page">
@@ -377,8 +395,8 @@
         <div class="logs-head">
             <h1 class="logs-title"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> アップデート履歴</h1>
             <p class="logs-sub">
-                2026-12-02 現在のリリース
-                    ・全 78 件の更新
+                2026-12-03 現在のリリース
+                    ・全 79 件の更新
             </p>
         </div>
             <section class="card logs-chart-card">
@@ -387,9 +405,9 @@
                     <div class="logs-card-meta">
                         <span class="logs-delta ">
                             <i class="fa-solid fa-arrow-trend-up" aria-hidden="true"></i>
-                            +59,644（累計）
+                            +60,144（累計）
                         </span>
-                        <span class="log-lines-badge"><i class="fa-solid fa-code" aria-hidden="true"></i><span>65,244</span> lines</span>
+                        <span class="log-lines-badge"><i class="fa-solid fa-code" aria-hidden="true"></i><span>65,744</span> lines</span>
                     </div>
                 </div>
                 <div class="logs-chart">
@@ -403,157 +421,160 @@
                             <line x1="78" y1="260" x2="836" y2="260" stroke="rgba(120,120,140,.28)" stroke-width="1" stroke-dasharray="3 4"/>
                             <text class="axis-label" x="68" y="264" text-anchor="end" font-size="19" fill="rgba(90,90,110,.9)">0</text>
                             <line x1="78" y1="140" x2="836" y2="140" stroke="rgba(120,120,140,.28)" stroke-width="1" stroke-dasharray="3 4"/>
-                            <text class="axis-label" x="68" y="144" text-anchor="end" font-size="19" fill="rgba(90,90,110,.9)">35,008</text>
+                            <text class="axis-label" x="68" y="144" text-anchor="end" font-size="19" fill="rgba(90,90,110,.9)">35,278</text>
                             <line x1="78" y1="20" x2="836" y2="20" stroke="rgba(120,120,140,.28)" stroke-width="1" stroke-dasharray="3 4"/>
-                            <text class="axis-label" x="68" y="24" text-anchor="end" font-size="19" fill="rgba(90,90,110,.9)">70,016</text>
-                        <path d="M 78,240.8 L 197.7,224.4 L 241.6,217.8 L 287.4,212 L 289.4,206.2 L 307.4,199.1 L 339.3,194.3 L 341.3,194.2 L 355.3,192.4 L 359.3,192.8 L 383.2,190 L 459,168.2 L 494.9,166.2 L 660.5,174.9 L 666.4,174.8 L 670.4,173.1 L 686.4,169.6 L 688.4,164.6 L 690.4,156.6 L 692.4,146.4 L 694.4,144.4 L 698.4,135.3 L 702.4,134.2 L 706.3,130.6 L 710.3,128.5 L 730.3,118.1 L 738.3,118 L 748.2,116 L 750.2,113.9 L 752.2,97.1 L 754.2,91.6 L 756.2,85.1 L 758.2,82.8 L 760.2,80.1 L 772.2,80.2 L 784.1,79.7 L 786.1,80.1 L 796.1,78.5 L 810.1,78.4 L 812.1,78.4 L 816.1,78.4 L 818,78.4 L 826,72.5 L 828,64.2 L 830,51 L 832,47.1 L 834,40.3 L 836,36.4 L 836,260 L 78,260 Z" fill="url(#lineFillGrad)"/>
-                        <polyline points="78,240.8 197.7,224.4 241.6,217.8 287.4,212 289.4,206.2 307.4,199.1 339.3,194.3 341.3,194.2 355.3,192.4 359.3,192.8 383.2,190 459,168.2 494.9,166.2 660.5,174.9 666.4,174.8 670.4,173.1 686.4,169.6 688.4,164.6 690.4,156.6 692.4,146.4 694.4,144.4 698.4,135.3 702.4,134.2 706.3,130.6 710.3,128.5 730.3,118.1 738.3,118 748.2,116 750.2,113.9 752.2,97.1 754.2,91.6 756.2,85.1 758.2,82.8 760.2,80.1 772.2,80.2 784.1,79.7 786.1,80.1 796.1,78.5 810.1,78.4 812.1,78.4 816.1,78.4 818,78.4 826,72.5 828,64.2 830,51 832,47.1 834,40.3 836,36.4" fill="none" stroke="#B11E7C" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-                            <circle cx="78" cy="240.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <text class="axis-label" x="68" y="24" text-anchor="end" font-size="19" fill="rgba(90,90,110,.9)">70,556</text>
+                        <path d="M 78,241 L 197.4,224.6 L 241.1,218.1 L 286.9,212.4 L 288.9,206.6 L 306.8,199.5 L 338.6,194.8 L 340.6,194.7 L 354.5,192.9 L 358.5,193.3 L 382.4,190.5 L 458,168.9 L 493.8,166.9 L 658.9,175.6 L 664.9,175.4 L 668.9,173.8 L 684.8,170.3 L 686.8,165.3 L 688.8,157.4 L 690.8,147.3 L 692.8,145.3 L 696.7,136.3 L 700.7,135.2 L 704.7,131.6 L 708.7,129.5 L 728.6,119.2 L 736.5,119.1 L 746.5,117.1 L 748.5,115 L 750.5,98.4 L 752.4,92.9 L 754.4,86.4 L 756.4,84.2 L 758.4,81.5 L 770.3,81.6 L 782.3,81.1 L 784.3,81.4 L 794.2,79.9 L 808.1,79.8 L 810.1,79.8 L 814.1,79.8 L 816.1,79.8 L 824.1,73.9 L 826.1,65.7 L 828,52.6 L 830,48.7 L 832,42 L 834,38.1 L 836,36.4 L 836,260 L 78,260 Z" fill="url(#lineFillGrad)"/>
+                        <polyline points="78,241 197.4,224.6 241.1,218.1 286.9,212.4 288.9,206.6 306.8,199.5 338.6,194.8 340.6,194.7 354.5,192.9 358.5,193.3 382.4,190.5 458,168.9 493.8,166.9 658.9,175.6 664.9,175.4 668.9,173.8 684.8,170.3 686.8,165.3 688.8,157.4 690.8,147.3 692.8,145.3 696.7,136.3 700.7,135.2 704.7,131.6 708.7,129.5 728.6,119.2 736.5,119.1 746.5,117.1 748.5,115 750.5,98.4 752.4,92.9 754.4,86.4 756.4,84.2 758.4,81.5 770.3,81.6 782.3,81.1 784.3,81.4 794.2,79.9 808.1,79.8 810.1,79.8 814.1,79.8 816.1,79.8 824.1,73.9 826.1,65.7 828,52.6 830,48.7 832,42 834,38.1 836,36.4" fill="none" stroke="#B11E7C" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+                            <circle cx="78" cy="241" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2025-11-17 — 5,600+ lines</title>
                             </circle>
-                            <circle cx="197.7" cy="224.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="197.4" cy="224.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-01-16 — 10,393 lines</title>
                             </circle>
-                            <circle cx="241.6" cy="217.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="241.1" cy="218.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-02-07 — 12,312 lines</title>
                             </circle>
-                            <circle cx="287.4" cy="212" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="286.9" cy="212.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-03-02 — 14,000+ lines</title>
                             </circle>
-                            <circle cx="289.4" cy="206.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="288.9" cy="206.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-03-03 — 15,684 lines</title>
                             </circle>
-                            <circle cx="307.4" cy="199.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="306.8" cy="199.5" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-03-12 — 17,772 lines</title>
                             </circle>
-                            <circle cx="339.3" cy="194.3" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="338.6" cy="194.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-03-28 — 19,179 lines</title>
                             </circle>
-                            <circle cx="341.3" cy="194.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="340.6" cy="194.7" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-03-29 — 19,207 lines</title>
                             </circle>
-                            <circle cx="355.3" cy="192.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="354.5" cy="192.9" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-04-05 — 19,730 lines</title>
                             </circle>
-                            <circle cx="359.3" cy="192.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="358.5" cy="193.3" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-04-07 — 19,603 lines</title>
                             </circle>
-                            <circle cx="383.2" cy="190" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="382.4" cy="190.5" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-04-19 — 20,432 lines</title>
                             </circle>
-                            <circle cx="459" cy="168.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="458" cy="168.9" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-05-27 — 26,780 lines</title>
                             </circle>
-                            <circle cx="494.9" cy="166.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="493.8" cy="166.9" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-06-14 — 27,374 lines</title>
                             </circle>
-                            <circle cx="660.5" cy="174.9" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="658.9" cy="175.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-05 — 24,825 lines</title>
                             </circle>
-                            <circle cx="666.4" cy="174.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="664.9" cy="175.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-08 — 24,865 lines</title>
                             </circle>
-                            <circle cx="670.4" cy="173.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="668.9" cy="173.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-10 — 25,344 lines</title>
                             </circle>
-                            <circle cx="686.4" cy="169.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="684.8" cy="170.3" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-18 — 26,358 lines</title>
                             </circle>
-                            <circle cx="688.4" cy="164.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="686.8" cy="165.3" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-19 — 27,839 lines</title>
                             </circle>
-                            <circle cx="690.4" cy="156.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="688.8" cy="157.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-20 — 30,152 lines</title>
                             </circle>
-                            <circle cx="692.4" cy="146.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="690.8" cy="147.3" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-21 — 33,146 lines</title>
                             </circle>
-                            <circle cx="694.4" cy="144.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="692.8" cy="145.3" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-22 — 33,715 lines</title>
                             </circle>
-                            <circle cx="698.4" cy="135.3" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="696.7" cy="136.3" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-24 — 36,376 lines</title>
                             </circle>
-                            <circle cx="702.4" cy="134.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="700.7" cy="135.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-26 — 36,686 lines</title>
                             </circle>
-                            <circle cx="706.3" cy="130.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="704.7" cy="131.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-28 — 37,761 lines</title>
                             </circle>
-                            <circle cx="710.3" cy="128.5" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="708.7" cy="129.5" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-09-30 — 38,362 lines</title>
                             </circle>
-                            <circle cx="730.3" cy="118.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="728.6" cy="119.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-10-10 — 41,387 lines</title>
                             </circle>
-                            <circle cx="738.3" cy="118" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="736.5" cy="119.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-10-14 — 41,435 lines</title>
                             </circle>
-                            <circle cx="748.2" cy="116" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="746.5" cy="117.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-10-19 — 42,000 lines</title>
                             </circle>
-                            <circle cx="750.2" cy="113.9" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="748.5" cy="115" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-10-20 — 42,614 lines</title>
                             </circle>
-                            <circle cx="752.2" cy="97.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="750.5" cy="98.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-10-21 — 47,511 lines</title>
                             </circle>
-                            <circle cx="754.2" cy="91.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="752.4" cy="92.9" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-10-22 — 49124 lines</title>
                             </circle>
-                            <circle cx="756.2" cy="85.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="754.4" cy="86.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-10-23 — 51,030 lines</title>
                             </circle>
-                            <circle cx="758.2" cy="82.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="756.4" cy="84.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-10-24 — 51,687 lines</title>
                             </circle>
-                            <circle cx="760.2" cy="80.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="758.4" cy="81.5" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-10-25 — 52,484 lines</title>
                             </circle>
-                            <circle cx="772.2" cy="80.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="770.3" cy="81.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-10-31 — 52,445 lines</title>
                             </circle>
-                            <circle cx="784.1" cy="79.7" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="782.3" cy="81.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-06 — 52,602 lines</title>
                             </circle>
-                            <circle cx="786.1" cy="80.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="784.3" cy="81.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-07 — 52,492 lines</title>
                             </circle>
-                            <circle cx="796.1" cy="78.5" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="794.2" cy="79.9" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-12 — 52,953 lines</title>
                             </circle>
-                            <circle cx="810.1" cy="78.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="808.1" cy="79.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-19 — 52,965 lines</title>
                             </circle>
-                            <circle cx="812.1" cy="78.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="810.1" cy="79.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-20 — 52,967 lines</title>
                             </circle>
-                            <circle cx="816.1" cy="78.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="814.1" cy="79.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-22 — 52,969 lines</title>
                             </circle>
-                            <circle cx="818" cy="78.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="816.1" cy="79.8" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-23 — 52,971 lines</title>
                             </circle>
-                            <circle cx="826" cy="72.5" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="824.1" cy="73.9" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-27 — 54,706 lines</title>
                             </circle>
-                            <circle cx="828" cy="64.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="826.1" cy="65.7" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-28 — 57,135 lines</title>
                             </circle>
-                            <circle cx="830" cy="51" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="828" cy="52.6" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-29 — 60,967 lines</title>
                             </circle>
-                            <circle cx="832" cy="47.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="830" cy="48.7" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-11-30 — 62,104 lines</title>
                             </circle>
-                            <circle cx="834" cy="40.3" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="832" cy="42" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-12-01 — 64,098 lines</title>
                             </circle>
-                            <circle cx="836" cy="36.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                            <circle cx="834" cy="38.1" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
                                 <title>2026-12-02 — 65,244 lines</title>
                             </circle>
+                            <circle cx="836" cy="36.4" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
+                                <title>2026-12-03 — 65,744 lines</title>
+                            </circle>
                         <text class="axis-label" x="78" y="288" font-size="19" fill="rgba(90,90,110,.85)">2025-11-17</text>
-                        <text class="axis-label" x="836" y="288" text-anchor="end" font-size="19" fill="rgba(90,90,110,.85)">2026-12-02</text>
+                        <text class="axis-label" x="836" y="288" text-anchor="end" font-size="19" fill="rgba(90,90,110,.85)">2026-12-03</text>
                     </svg>
                 </div>
             </section>
@@ -561,8 +582,37 @@
         <ol class="logs-timeline">
                 <li class="card log-card ">
                     <h3 class="log-date">
-                        <span class="log-date-text">2026-12-02</span>
+                        <span class="log-date-text">2026-12-03</span>
                             <span class="log-latest-tag">最新</span>
+                    </h3>
+                    <div class="log-body">
+                            <div class="log-lines-badge">
+                                <i class="fa-solid fa-code" aria-hidden="true"></i>
+                                <span>65,744 lines</span>
+                            </div>
+                                <section class="log-category">
+                                    <p class="log-cat-badge add">
+                                        <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                                        追加
+                                    </p>
+                                    <ul>
+                                            <li>Android / Windows アプリで開いているとき、メニュー下部に現在のアプリバージョン表示と手動の「アップデートを確認」ボタンを追加しました。</li>
+                                    </ul>
+                                </section>
+                                <section class="log-category">
+                                    <p class="log-cat-badge fix">
+                                        <i class="fa-solid fa-wrench" aria-hidden="true"></i>
+                                        修正
+                                    </p>
+                                    <ul>
+                                            <li>Android アプリの配信アラーム設定で、「鳴らすタイミング」の選択欄の位置がズレていた表示を修正しました。</li>
+                                    </ul>
+                                </section>
+                    </div>
+                </li>
+                <li class="card log-card ">
+                    <h3 class="log-date">
+                        <span class="log-date-text">2026-12-02</span>
                     </h3>
                     <div class="log-body">
                             <div class="log-lines-badge">
@@ -856,7 +906,7 @@
                                 </section>
                     </div>
                 </li>
-                <li class="card log-card ">
+                <li class="card log-card hidden-log">
                     <h3 class="log-date">
                         <span class="log-date-text">2026-11-19</span>
                     </h3>
@@ -2895,7 +2945,7 @@
       </ul>
     </div>
   </nav>
-  <p><a href="/logs/">Last updated 2026-12-02</a></p>
+  <p><a href="/logs/">Last updated 2026-12-03</a></p>
 </footer>
     </div>
 
