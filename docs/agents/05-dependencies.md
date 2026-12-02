@@ -91,6 +91,17 @@
   - 検証: staging で実 `npm install` → `npm test` 245 passed → staging API 再起動して `/api/health` 200・`/api/notify` が **plain も gzip も 401（認証で停止＝body パースは正常）** → **マージ後**に本番で `scripts/deploy/npm-deploy.sh --apply`（pm2 停止→`npm install`→ロード検証→再起動）で反映する（`git pull` だけでは node_modules は旧版のまま残る）。
   - （2026-11-29 更新）`@simplewebauthn/server` は 10.0.1 → **14.1.0** へ移行済み（`lib/webauthn.js` を v11+ の `registrationInfo.credential` と `verifyAuthenticationResponse({ credential })` 形式へ更新し、`npm audit` は **0 vulnerabilities**）。
   - security-watch の cron は **04:30**（06:30 は check-drift）。**04:30 より後に公開された advisory は翌朝 04:30 まで通知されない**（実例: 2026-10-24 の本 2 件は JST 05:53 / 07:13 公開）。疑わしい時は `node scripts/security/security-watch.js --dry-run` で再判定する（通知・状態更新はしない）。
+- **2026-12-03 の依存更新（`npm audit fix`・`--force` なし。CI の `npm audit --audit-level=high` 検出への対応）**:
+  | パッケージ | 変更 | 備考 |
+  |---|---|---|
+  | websocket-driver | 0.7.5 → 0.8.3 | **critical 解消**（GHSA-c4gv-fww2-jp3r / GHSA-v36f-rjg3-3v46 / GHSA-9g4r-f5gq-qjrr / GHSA-7487-9gcw-9w8w / GHSA-v674-7268-hvqh・DoS/メモリ枯渇）。`firebase-admin@14.5.0` → `@firebase/database` → `faye-websocket@0.11.4` 経由 |
+  | websocket-extensions | 0.1.4 → 0.3.0 | `websocket-driver@0.8.3` の連鎖更新（非破壊） |
+  | ws | 8.22.0 → 8.23.1 | **high 解消**（GHSA-37g9-w4hg-h9qr・無制限自動 pong 応答によるメモリ枯渇 DoS）。`bilibili-live-ws` / `discord.js`（`@discordjs/ws`） / `puppeteer` 経由 |
+  | fast-xml-parser | 5.12.0 → 5.12.1 | **moderate 解消**（GHSA-7cfw-w2rf-f3jc・XMLValidator の ReDoS）。`firebase-admin@14.5.0` → `@google-cloud/storage@8.4.0` 経由 |
+  | fast-xml-builder | 1.3.1 → 1.3.2 | `fast-xml-parser@5.12.1` の連鎖更新 |
+  | xml-naming | 0.3.0 → 0.3.1 | `fast-xml-parser@5.12.1` の連鎖更新 |
+  - `package.json` の変更なし・ダウングレード 0 件・追加/削除 0 件。監査結果: total 3 → **0**（critical 0 / high 0 / moderate 0 / low 0）。
+  - 検証: 分離 worktree で実体 `npm ci` → `check-node-modules-drift.js` OK → モジュールロード smoke OK → `npm test` 474 passed, 0 failed。マージ後は本番の実体同期（`auto-deploy.sh` 経由または承認後の `scripts/deploy/npm-deploy.sh --apply`）に加え、必要に応じて staging 側の `node_modules` も同期する。
 - **`npm audit fix --force` は禁止**。npm の `fixAvailable` は信用せず、
   ダウングレード提案（例: `firebase` → 9.14.0）はセキュリティ後退なので却下する。
 - **Node.js は v24.22.1 に統一（2026-10-21 反映）**。全プロセスで同じ版を使う。
