@@ -545,6 +545,10 @@ body.menu-transitions-disabled #nav-menu .nav-list li {
   transition: background-color 0.18s ease, color 0.18s ease, padding-left 0.18s ease;
 }
 
+.nav-list [hidden] {
+  display: none !important;
+}
+
 .nav-list a:hover,
 .nav-list button:hover {
   background-color: rgba(177, 30, 124, 0.07);

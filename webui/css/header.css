@@ -370,3 +370,193 @@
             font-size: 0.68rem;
         }
     }
+
+    /* ========================================
+   ナビ内の非表示要素・配信アラーム設定（スマホ位置ズレ修正）
+======================================== */
+    .nav-list li[hidden],
+    #stream-alarm-settings[hidden],
+    #stream-alarm-settings button[hidden],
+    #nav-app-info [hidden] {
+        display: none !important;
+    }
+
+    /* プラットフォーム設定＋配信アラーム展開時に見切れないよう高さ上限を拡張 */
+    .settings-on #platform-settings {
+        max-height: 1400px;
+    }
+
+    #stream-alarm-settings {
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px dashed rgba(177, 30, 124, 0.22);
+    }
+
+    /* 300px メニュー・320px 端末でも右端からはみ出さないよう、他入力欄と同じ縦積み・左右20px揃えにする */
+    #stream-alarm-settings .stream-alarm-offset-row {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+        padding: 10px 20px;
+        box-sizing: border-box;
+    }
+
+    #stream-alarm-settings .platform-setting-label {
+        display: block;
+        width: auto;
+        padding: 0;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: #5b5268;
+        cursor: default;
+    }
+
+    #stream-alarm-settings .platform-setting-select {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        min-height: 40px;
+        box-sizing: border-box;
+        padding: 6px 10px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--color-text, #2c2c3e);
+        background-color: #fff;
+        border: 1px solid rgba(177, 30, 124, 0.28);
+        border-radius: 10px;
+        cursor: pointer;
+    }
+
+    #stream-alarm-settings .platform-setting-select:focus-visible {
+        outline: 2px solid var(--color-primary, #B11E7C);
+        outline-offset: 2px;
+    }
+
+    #stream-alarm-settings .platform-setting-note {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 6px 20px 10px;
+        font-size: 0.76rem;
+        line-height: 1.45;
+        color: #6e657c;
+        cursor: default;
+    }
+
+    /* ========================================
+   ナビ下部: アプリ情報・手動アップデート確認
+   （Android / Windows アプリ利用時のみ表示）
+======================================== */
+    .nav-app-info-box {
+        padding: 10px 20px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        box-sizing: border-box;
+    }
+
+    .nav-app-version-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .nav-app-version-label,
+    .nav-app-version-value {
+        display: inline-block !important;
+        width: auto !important;
+        padding: 0 !important;
+        cursor: default !important;
+    }
+
+    .nav-app-version-label {
+        font-size: 0.82rem !important;
+        color: #6e657c !important;
+        font-weight: 600 !important;
+    }
+
+    .nav-app-version-value {
+        font-size: 0.84rem !important;
+        font-weight: 700 !important;
+        color: var(--color-primary, #B11E7C) !important;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .nav-app-update-btn {
+        display: flex !important;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 40px;
+        padding: 9px 14px !important;
+        border-radius: 10px;
+        border: 1px solid rgba(177, 30, 124, 0.28) !important;
+        background: #fff !important;
+        color: var(--color-primary, #B11E7C) !important;
+        font-size: 0.84rem !important;
+        font-weight: 700 !important;
+        cursor: pointer;
+        transition: background-color 0.2s, border-color 0.2s;
+    }
+
+    .nav-app-update-btn:hover {
+        background: #fdf6fa !important;
+        border-color: rgba(177, 30, 124, 0.5) !important;
+        padding-left: 14px !important;
+    }
+
+    .nav-app-update-btn:disabled {
+        opacity: 0.65;
+        cursor: wait;
+    }
+
+    .nav-app-update-status {
+        margin: 0;
+        font-size: 0.78rem;
+        line-height: 1.45;
+        color: #5b5268;
+    }
+
+    .nav-app-update-status.is-latest {
+        color: #2e7d32;
+        font-weight: 600;
+    }
+
+    .nav-app-update-status.is-update {
+        color: var(--color-primary, #B11E7C);
+        font-weight: 700;
+    }
+
+    .nav-app-update-status.is-error {
+        color: #c0392b;
+        font-weight: 600;
+    }
+
+    .nav-app-update-link {
+        display: flex !important;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 8px 14px !important;
+        border-radius: 10px;
+        background: var(--color-primary, #B11E7C) !important;
+        color: #fff !important;
+        font-size: 0.82rem !important;
+        font-weight: 700 !important;
+        text-decoration: none;
+    }
+
+    .nav-app-update-link i {
+        color: #fff !important;
+        width: auto !important;
+        margin-right: 0 !important;
+    }
+
+    .nav-app-update-link:hover {
+        opacity: 0.92;
+        color: #fff !important;
+        background: var(--color-primary, #B11E7C) !important;
+        padding-left: 14px !important;
+    }
