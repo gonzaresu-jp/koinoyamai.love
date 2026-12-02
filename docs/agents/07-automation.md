@@ -62,11 +62,10 @@ bash scripts/ops/node-version-check.sh     # nodejs.org から最新 security re
 - cron: 毎日 05:00。
 
 ### 7.3.9 Android/Windows アプリの CI/CD（2026-10-25 追加）
-- `.github/workflows/build-android.yml`: ubuntu-latest + JDK 21 + Gradle で APK ビルド
+- `.github/workflows/build-android.yml`: ubuntu-latest + JDK 21 + Gradle で APK ビルド（通常リリースはローカル Windows ビルド・`scp` 配布のため **手動実行 `workflow_dispatch` 専用**。Secrets 未設定で `main` の自動デプロイを止めない）
 - `.github/workflows/build-windows.yml`: windows-latest + .NET SDK (`dotnet publish`) + Inno Setup でインストーラ生成（`Windows/mai-push-winui/**`・ワークフロー変更の PR / main push で実行）
-- 手動トリガー (workflow_dispatch) または対象ディレクトリの変更で自動実行
 - ビルド成果物は GitHub Actions artifacts に 30日間保存
-- GitHub Secrets に ANDROID_KEYSTORE_BASE64 等の設定が必要
+- Android の手動 CI ビルドを使う場合は GitHub Secrets に `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` / `GOOGLE_SERVICES_JSON_BASE64` の設定が必要
 
 ### 7.3.11 外部死活監視（mai-watchdog、2026-11-29 追加）
 - `tools/watchdog/`（Go・標準ライブラリのみ）。**本番サーバーとは別のマシン（Pi）**で systemd サービスとして動かし、
