@@ -105,7 +105,7 @@ sudo bash /var/lib/koinoyamai-nginx/repo/scripts/nginx/install-auto-apply.sh
 - 対象は「自動デプロイが済んだコミット」＝ CI・staging・本番 smoke を通ったもの。それが root の取った
   `origin/main` と一致するときだけ配置する（アプリより先に nginx を変えない）。
 - 差分が無ければ何もしない。差分があれば `deploy.sh --apply`（バックアップ → 配置 → `nginx -t` → reload、失敗時は自動で戻す）。
-- 失敗は同じコミットで 3 回まで（1 分ごと）再試行し、その後は新しいコミットが来るまで止める（`status.json` が `failed`）。
+- 失敗は同じコミットで 6 回まで（間隔を 5・10・15…分と空けて、合計およそ 75 分）再試行し、その後は新しいコミットが来るまで止める（`status.json` が `failed`）。
   メンテナンス ON の間は失敗に数えず保留し、解除後に反映する。ログの秘密値は伏せ字にする。
 - 失敗の Discord 通知はまだ無い（root に Bot トークンを渡さないため）。`status.json` を見る。
 - `TAILNET_ADMIN_SECRET` は導入時に `/etc/koinoyamai-nginx/auto-apply.env`（root・0600）へ写す。

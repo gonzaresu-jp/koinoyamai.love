@@ -18,7 +18,7 @@
 #   - CI・staging・本番 smoke を通ったコミットだけが対象（auto-deploy の lastDeployedCommit）。
 #   - 差分が無ければ何もしない（reload もしない）。
 #   - メンテナンス ON の間は配置しない（次の回に再試行。deploy.sh と同じ理由）。
-#   - 失敗は同じコミットで 3 回まで再試行し、その後は新しいコミットが来るまで止める（deploy.sh が配置後の失敗は元に戻す）。
+#   - 失敗は同じコミットで 6 回まで（間隔を 5・10・15…分と空けて）再試行し、その後は新しいコミットが来るまで止める（deploy.sh が配置後の失敗は元に戻す）。
 #
 # 状態: $STATE_DIR/status.json（誰でも読める）、ログは journalctl -u koinoyamai-nginx-auto-apply
 set -euo pipefail
@@ -34,7 +34,8 @@ STATE_DIR="${NGINX_AUTO_STATE_DIR:-/var/lib/koinoyamai-nginx}"
 CLONE="${NGINX_AUTO_CLONE:-$STATE_DIR/repo}"
 NGINX_DIR="${NGINX_DIR:-/etc/nginx}"
 SELF_INSTALLED="${NGINX_AUTO_SELF:-/usr/local/sbin/koinoyamai-nginx-auto-apply}"
-MAX_ATTEMPTS=3
+MAX_ATTEMPTS=6
+RETRY_STEP_SEC=300   # n 回失敗したら n×5 分あけて再試行（合計およそ 75 分。数分続く障害で打ち切らない）
 
 [ -f "$CONF_FILE" ] || { echo "[nginx-auto-apply] 設定ファイルがありません: $CONF_FILE"; exit 1; }
 # 設定は source せず、必要なキーだけ取り出す
@@ -64,8 +65,8 @@ read_sha() { [ -f "$1" ] && head -c 200 "$1" | tr -dc '0-9a-f' | cut -c1-40 || t
 STATUS_FILE="$STATE_DIR/status.json"
 write_status() { # result commit detail
   local tmp
-  # 同じ結果を毎分書き直さない（ログも 1 回だけ）
-  if [ -f "$STATUS_FILE" ] && grep -q "\"result\":\"$1\",\"commit\":\"$2\"" "$STATUS_FILE" 2>/dev/null; then return 1; fi
+  # 同じ結果・同じ内容を毎分書き直さない（ログも 1 回だけ）
+  if [ -f "$STATUS_FILE" ] && grep -qF "\"result\":\"$1\",\"commit\":\"$2\",\"detail\":\"$3\"" "$STATUS_FILE" 2>/dev/null; then return 1; fi
   tmp="$(mktemp "$STATE_DIR/status.XXXXXX")"
   printf '{"result":"%s","commit":"%s","detail":"%s","at":"%s"}\n' "$1" "$2" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp"
   chmod 644 "$tmp"
@@ -98,6 +99,11 @@ if [ -f "$ATTEMPTS_FILE" ] && [ "$(read_sha "$ATTEMPTS_FILE")" = "$REMOTE" ]; th
   ATTEMPTS="$(awk '{print $2+0}' "$ATTEMPTS_FILE" 2>/dev/null || echo 0)"
 fi
 [ "$ATTEMPTS" -ge "$MAX_ATTEMPTS" ] && exit 0
+# 前回の失敗から n×5 分たつまでは待つ
+if [ "$ATTEMPTS" -gt 0 ] && [ -z "${NGINX_AUTO_NO_BACKOFF:-}" ]; then
+  since=$(( $(date +%s) - $(stat -c %Y "$ATTEMPTS_FILE") ))
+  [ "$since" -ge $(( ATTEMPTS * RETRY_STEP_SEC )) ] || exit 0
+fi
 
 git -C "$CLONE" checkout -q --detach "$REMOTE"
 git -C "$CLONE" reset -q --hard "$REMOTE"
@@ -137,8 +143,8 @@ attempt_failed() { # detail
     write_status "failed" "$REMOTE" "$1（${ATTEMPTS} 回失敗。新しいコミットまで再試行しません）" || true
     log "$1。${ATTEMPTS} 回失敗したため、新しいコミットが来るまで再試行しません: $REMOTE"
   else
-    write_status "retrying" "$REMOTE" "$1（${ATTEMPTS} 回目。次の回に再試行）" || true
-    log "$1。次の回に再試行します（${ATTEMPTS}/${MAX_ATTEMPTS}）: $REMOTE"
+    write_status "retrying" "$REMOTE" "$1（${ATTEMPTS}/${MAX_ATTEMPTS} 回目。$(( ATTEMPTS * RETRY_STEP_SEC / 60 )) 分後に再試行）" || true
+    log "$1。$(( ATTEMPTS * RETRY_STEP_SEC / 60 )) 分後に再試行します（${ATTEMPTS}/${MAX_ATTEMPTS}）: $REMOTE"
   fi
   exit 1
 }

@@ -49,6 +49,10 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 [ -z "${1:-}" ] || { echo "usage: sudo bash $CLONE/scripts/nginx/install-auto-apply.sh [--uninstall]" >&2; exit 1; }
 
+# auto-apply と同時にクローンを触らない（auto-apply と同じロック）
+exec 9>"$STATE_DIR/lock"
+flock -w 600 9 || { echo "[ERR] auto-apply が実行中のため待ちきれませんでした。少ししてから再実行してください" >&2; exit 1; }
+
 # 1. root 専用のクローンを main の最新にする（取得元は固定 URL）
 chmod 755 "$STATE_DIR"
 chown root:root "$STATE_DIR"
@@ -102,7 +106,7 @@ Type=oneshot
 ExecStart=$BIN
 Nice=10
 # 何かで止まっても次の回が動くように（oneshot が終わらないと timer が二度と起動しない）
-TimeoutStartSec=5min
+TimeoutStartSec=15min
 PrivateTmp=yes
 NoNewPrivileges=yes
 EOF

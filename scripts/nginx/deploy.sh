@@ -255,6 +255,8 @@ restore_from_backup() {
 }
 
 # 5. 配置 → nginx -t → reload
+# 途中で止められたら（timer のタイムアウト・Ctrl-C 等）半端な設定を残さないよう、バックアップへ戻してから終わる
+trap 'echo "[ERR] 配置の途中で中断されました" >&2; restore_from_backup; systemctl reload nginx || true; exit 1' TERM INT HUP
 for f in "${TARGETS[@]}"; do
   # 秘密値（TAILNET_ADMIN_SECRET）を含むのは nginx.conf のみ。読むのは root の master だけなので 0600 で足りる
   mode=0644
@@ -277,6 +279,7 @@ if ! systemctl reload nginx; then
   exit 1
 fi
 
+trap - TERM INT HUP
 CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:1717/ || echo 000)"
 echo "  疎通確認: http://127.0.0.1:1717/ → HTTP $CODE（200 が期待値）"
 if [ "$CODE" != "200" ]; then

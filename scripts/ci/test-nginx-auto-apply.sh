@@ -41,7 +41,7 @@ run() {
   : > "$CALLS"
   NGINX_AUTO_TEST=1 NGINX_AUTO_CONF="$W/conf.env" NGINX_AUTO_STATE_DIR="$W/state" NGINX_AUTO_CLONE="$W/clone" \
     NGINX_AUTO_SELF="$W/none" NGINX_DIR="$W/nginx" NGINX_AUTO_DEPLOY_SH="$W/fake-deploy.sh" \
-    FAKE_CALLS="$CALLS" PWD_CLONE="$W/clone" "$@" bash "$APPLY" > "$W/out" 2>&1
+    NGINX_AUTO_NO_BACKOFF="${NO_BACKOFF-1}" FAKE_CALLS="$CALLS" PWD_CLONE="$W/clone" "$@" bash "$APPLY" > "$W/out" 2>&1
   echo $?
 }
 deployed() { printf '{"lastDeployedCommit":"%s","failedCommit":"","status":"success"}' "$1" > "$DEPLOY_STATE"; }
@@ -81,10 +81,14 @@ rc=$(run env FAKE_DIFF=1)
 ok "一時的な失敗は次の回に再試行して配置できる" "$([ "$rc" = 0 ] && grep -q -- '--apply v3' "$CALLS" && [ "$(status)" = applied ] && echo 0 || echo 1)" "rc=$rc"
 
 C4="$(commit v4)"; deployed "$C4"
-run env FAKE_DIFF=1 FAKE_FAIL=1 >/dev/null; run env FAKE_DIFF=1 FAKE_FAIL=1 >/dev/null; run env FAKE_DIFF=1 FAKE_FAIL=1 >/dev/null
-ok "3 回失敗したら failed を記録" "$([ "$(status)" = failed ] && echo 0 || echo 1)" "status=$(status)"
+run env FAKE_DIFF=1 FAKE_FAIL=1 >/dev/null
+NO_BACKOFF="" ; rc=$(run env FAKE_DIFF=1); unset NO_BACKOFF
+ok "失敗の直後は間隔を空ける（すぐには再試行しない）" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)" "rc=$rc"
+ok "status に何回目かが出る" "$(grep -q '1/6 回目' "$W/state/status.json" && echo 0 || echo 1)"
+for i in 2 3 4 5 6; do run env FAKE_DIFF=1 FAKE_FAIL=1 >/dev/null; done
+ok "status の回数表示が更新される・6 回失敗したら failed を記録" "$([ "$(status)" = failed ] && grep -q '6 回失敗' "$W/state/status.json" && echo 0 || echo 1)" "$(cat "$W/state/status.json")"
 rc=$(run env FAKE_DIFF=1)
-ok "3 回失敗したコミットは再試行しない" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)"
+ok "6 回失敗したコミットは再試行しない" "$([ "$rc" = 0 ] && [ ! -s "$CALLS" ] && echo 0 || echo 1)"
 
 C5="$(commit v5)"; deployed "$C5"
 mkdir -p "$W/nginx/snippets"; touch "$W/nginx/snippets/maintenance.conf"
@@ -120,6 +124,8 @@ ok "状態は誰でも読める（0644）" "$([ "$(stat -c %a "$W/state/status.j
 ok "deploy.sh の git はすべて rgit（持ち主として実行）経由" "$(grep -nE '^[^#]*\bgit -C "\$REPO_ROOT"' "$ROOT/scripts/nginx/deploy.sh" | grep -v '^[0-9]*:rgit()' | grep -q . && echo 1 || echo 0)"
 ok "install は固定 URL から取得し、本番ツリーの origin を使わない" "$(grep -q '^SOURCE_URL="https://github.com/gonzaresu-jp/koinoyamai.love.git"' "$ROOT/scripts/nginx/install-auto-apply.sh" && ! grep -q 'remote get-url' "$ROOT/scripts/nginx/install-auto-apply.sh" && echo 0 || echo 1)"
 ok "install は root クローン以外から実行すると止まる" "$(grep -q 'root 専用クローンから実行してください' "$ROOT/scripts/nginx/install-auto-apply.sh" && echo 0 || echo 1)"
+ok "install は auto-apply と同じロックを取る" "$(grep -q 'flock -w' "$ROOT/scripts/nginx/install-auto-apply.sh" && echo 0 || echo 1)"
+ok "deploy.sh は配置中に中断されたらバックアップへ戻す" "$(grep -q "trap .*restore_from_backup.* TERM INT HUP" "$ROOT/scripts/nginx/deploy.sh" && echo 0 || echo 1)"
 ok "service に TimeoutStartSec がある（止まっても次の回が動く）" "$(grep -q '^TimeoutStartSec=' "$ROOT/scripts/nginx/install-auto-apply.sh" && echo 0 || echo 1)"
 for f in auto-apply.sh install-auto-apply.sh deploy.sh; do
   bash -n "$ROOT/scripts/nginx/$f"; ok "構文: $f" "$?"
