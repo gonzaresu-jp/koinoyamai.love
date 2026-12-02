@@ -7,7 +7,6 @@ const rateLimit = require("express-rate-limit");
 
 const fs = require("fs");
 const path = require("path");
-const fetch = require("node-fetch");
 const embeddings = require("../services/embeddings");
 const vectordb = require("../services/vectordb");
 const aiQuota = require("../services/ai-quota");
@@ -421,7 +420,7 @@ async function fetchParentTranscripts(minuteHits, limit) {
         continue;
       }
       const params = new URLSearchParams({ from_ms: String(from), to_ms: String(to) });
-      const res = await fetch(`${ARCHIVE_API_BASE}/api/transcript/${encodeURIComponent(String(vid))}?${params}`, { timeout: TRANSCRIPT_TIMEOUT_MS });
+      const res = await fetch(`${ARCHIVE_API_BASE}/api/transcript/${encodeURIComponent(String(vid))}?${params}`, { signal: AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS) });
       if (!res.ok) continue;
       const data = await res.json();
       const segs = Array.isArray(data?.segments) ? data.segments : [];
@@ -607,7 +606,7 @@ async function chatStream(messages, useGroq = false, onDelta, cancelSignal) {
         if (onDelta) onDelta(delta);
       }
     };
-    // node-fetch v2 の body は Node ストリーム（getReader 無し）。Web ReadableStream も
+    // 標準 fetch の body は Web ReadableStream。
     // async iterable として扱えるため for await で統一する。
     for await (const chunk of res.body) {
       buf += typeof chunk === "string" ? chunk : dec.decode(chunk, { stream: true });
@@ -899,7 +898,7 @@ const r18Extra = r18
           body: query,
         });
         if (!sr.ok) throw new Error(`synthesis ${sr.status}`);
-        await sr.buffer();
+        Buffer.from(await sr.arrayBuffer());
         console.log(`[speak] aivis warmup ok ${Date.now() - t0}ms (attempt ${attempt})`);
       } catch (e) {
         if (attempt < 12) setTimeout(() => warmAivis(attempt + 1), 10000);
@@ -960,7 +959,7 @@ const r18Extra = r18
             const detail = await sr.text().catch(() => "");
             throw new Error(`synthesis ${sr.status}: ${detail.slice(0, 200)}`);
           }
-          wav = await sr.buffer();
+          wav = Buffer.from(await sr.arrayBuffer());
         } finally {
           clearTimeout(timerS);
         }
@@ -992,7 +991,7 @@ const r18Extra = r18
           ...(wantStream ? { stream_format: "sse" } : {}),
           ...(numSteps ? { num_steps: numSteps } : {}),
         }),
-        timeout: 180000,
+        signal: AbortSignal.timeout(180000),
       });
       if (!r.ok) {
         const detail = await r.text().catch(() => "");
@@ -1011,7 +1010,7 @@ const r18Extra = r18
         src.pipe(res);
         return;
       }
-      const buf = await r.buffer();
+      const buf = Buffer.from(await r.arrayBuffer());
       res.set("Content-Type", "audio/wav");
       res.set("Content-Length", String(buf.length));
       res.set("Cache-Control", "no-store");

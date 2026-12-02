@@ -236,7 +236,7 @@ async function processVideo(db, videoId, opts = {}) {
 async function compareReport(db, videoId) {
   const wsp = await dbAll(db,
     "SELECT start_ms, end_ms, text FROM video_whisper_segments WHERE video_id=? ORDER BY start_ms", [videoId]);
-  const res = await fetch(`${ARCHIVE_API_BASE}/api/transcript/${videoId}`, { timeout: 30000 });
+  const res = await fetch(`${ARCHIVE_API_BASE}/api/transcript/${videoId}`, { signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new Error(`YT transcript ${res.status}`);
   const yt = await res.json();
   const ysegs = (yt.segments || []).filter((s) => s && s.text && s.text.trim());

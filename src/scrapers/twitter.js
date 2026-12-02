@@ -1,9 +1,6 @@
 // twitter.js（通知送信付き・設定キー対応版） - ブラウザ再利用・ディスク書き込み最適化版
-const http = require('http');
-const https = require('https');
 const { URL } = require('url');
 const { getSharedBrowser, closeSharedBrowser } = require('../core/browser');
-const fetch = require('node-fetch');
 const path = require('path');
 const sqlite3 = require('../../services/sqlite-compat').verbose();
 const os = require('os');
@@ -34,9 +31,6 @@ const SCHEDULE_TOKEN = process.env.INTERNAL_API_TOKEN || null;
 const ENABLE_SCHEDULE_AUTO_CREATE = process.env.ENABLE_SCHEDULE_AUTO_CREATE !== 'false'; // デフォルト: 有効
 const DEFAULT_SCHEDULE_USER_ID = process.env.SCHEDULE_USER_ID || 1; // デフォルト: user_id=1
 
-// 🔧 HTTP Agent を再利用（リクエストごとの生成を防止）
-const _httpAgent = new http.Agent({ keepAlive: true, maxSockets: 5 });
-const _httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 5 });
 
 // 🔧 Cookie キャッシュ（メモリ上に保持）
 let cachedCookies = null;
@@ -159,7 +153,9 @@ async function retryAsync(fn, retries = 3, baseDelay = 300) {
       return await fn();
     } catch (err) {
       const m = (err && (err.message || String(err))) || '';
-      const transient = /socket_not_connected|ERR_SOCKET_NOT_CONNECTED|ECONNRESET|ETIMEDOUT|EPIPE|ENOTCONN|ECONNREFUSED|ENETUNREACH/i.test(m);
+      // 標準 fetch は接続エラーを "fetch failed" とし、ECONNREFUSED 等は err.cause にある（node-fetch はメッセージに含めていた）
+      const causeInfo = err && err.cause ? ` ${err.cause.code || ''} ${err.cause.message || ''}` : '';
+      const transient = /socket_not_connected|ERR_SOCKET_NOT_CONNECTED|ECONNRESET|ETIMEDOUT|EPIPE|ENOTCONN|ECONNREFUSED|ENETUNREACH/i.test(m + causeInfo);
       if (i === retries - 1 || !transient) throw err;
       const delay = baseDelay * Math.pow(2, i);
       console.warn(`retryAsync: transient error (${m}). retry ${i+1}/${retries} after ${delay}ms`);
@@ -220,7 +216,6 @@ async function sendNotify(username, tweet, settingKey, sendText) {
   };
 
   const isHttps = (() => { try { return new URL(NOTIFY_ENDPOINT).protocol === 'https:'; } catch { return false; } })();
-  const agent = isHttps ? _httpsAgent : _httpAgent;
   const bodyString = JSON.stringify(payload);
   const sig = signNotifyPayload(process.env.NOTIFY_HMAC_SECRET || null, bodyString);
 
@@ -233,8 +228,7 @@ async function sendNotify(username, tweet, settingKey, sendText) {
         ...(sig ? { 'X-Notify-Hmac': sig.hmac, 'X-Notify-Timestamp': sig.timestamp } : {}),
       },
       body: bodyString,
-      agent,
-      timeout: 15000
+      signal: AbortSignal.timeout(15000)
     }), 3, 300);
 
     if (!res.ok) {
@@ -252,8 +246,6 @@ async function sendNotify(username, tweet, settingKey, sendText) {
 async function findDuplicateSchedule(username, scheduleInfo, tweetId, urls) {
   if (!scheduleInfo) return null;
 
-  const agent = _httpAgent;
-
   try {
     const external_id = tweetId ? `gemma_${tweetId}` : '';
     const dedupUrl = scheduleInfo.url || (Array.isArray(urls) && urls[0]) || '';
@@ -270,8 +262,7 @@ async function findDuplicateSchedule(username, scheduleInfo, tweetId, urls) {
       headers: {
         'X-Notify-Token': SCHEDULE_TOKEN
       },
-      agent,
-      timeout: 10000
+      signal: AbortSignal.timeout(10000)
     }), 2, 300);
 
     if (!res.ok) return null;
@@ -286,7 +277,6 @@ async function findDuplicateSchedule(username, scheduleInfo, tweetId, urls) {
 
 // --- スケジュール更新 ---
 async function updateSchedule(username, scheduleId, scheduleInfo, urls) {
-  const agent = _httpAgent;
 
   const payload = {
     schedule_id: scheduleId,
@@ -308,8 +298,7 @@ async function updateSchedule(username, scheduleId, scheduleInfo, urls) {
         'X-Notify-Token': SCHEDULE_TOKEN
       },
       body: JSON.stringify(payload),
-      agent,
-      timeout: 10000
+      signal: AbortSignal.timeout(10000)
     }), 2, 300);
 
     if (!res.ok) {
@@ -371,7 +360,6 @@ async function createScheduleFromTweet(username, tweet, analysis) {
   }
 
   // 新規作成
-  const agent = (new URL(SCHEDULE_ENDPOINT).protocol === 'https:') ? _httpsAgent : _httpAgent;
 
   const quoteNote = quoteInfo ? ` 引用元: @${quoteInfo.user || '?'} ${quoteInfo.url || ''}` : '';
   const payload = {
@@ -393,8 +381,7 @@ async function createScheduleFromTweet(username, tweet, analysis) {
         'X-Notify-Token': SCHEDULE_TOKEN
       },
       body: JSON.stringify(payload),
-      agent,
-      timeout: 15000
+      signal: AbortSignal.timeout(15000)
     }), 2, 300);
 
     if (!res.ok) {
@@ -683,8 +670,7 @@ async function check(username, isRetry = false) {
                     ...(analysisSig ? { 'X-Notify-Hmac': analysisSig.hmac, 'X-Notify-Timestamp': analysisSig.timestamp } : {}),
                   },
                   body: analysisPayload,
-                  agent: _httpAgent,
-                  timeout: 10000,
+                  signal: AbortSignal.timeout(10000),
                 }).catch(() => {});
               } catch (saveErr) { console.warn(`[${username}] analysis save error:`, saveErr.message); }
               // 📅 分析結果からスケジュール作成

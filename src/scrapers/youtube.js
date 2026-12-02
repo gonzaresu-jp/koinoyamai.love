@@ -1,6 +1,5 @@
 // youtube-webhook.js
 const express = require('express');
-const bodyParser = require('body-parser');
 const xml2js = require('xml2js');
 const axios = require('axios');
 const crypto = require('crypto');
@@ -496,7 +495,7 @@ function createWebhookApp(opts = {}) {
     };
 
     // POST handler
-    app.post('/youtube-webhook', checkWebhookToken, bodyParser.text({ type: '*/*' }), async (req, res) => {
+    app.post('/youtube-webhook', checkWebhookToken, express.text({ type: '*/*' }), async (req, res) => {
         const xml = req.body;
         const nowIso = new Date().toISOString();
         fs.appendFile(rawFile, `\n--- ${nowIso} ---\n${xml}\n`, (err) => {

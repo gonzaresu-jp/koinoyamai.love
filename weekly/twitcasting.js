@@ -1,5 +1,3 @@
-const fetch = require('node-fetch');
-const https = require('https');
 
 const API_BASE = 'https://apiv2.twitcasting.tv';
 
@@ -14,13 +12,11 @@ async function fetchLatest() {
 
     const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
     const url = `${API_BASE}/users/${login}/movies?limit=5`;
-    const agent = new https.Agent({ keepAlive: false, rejectUnauthorized: true });
 
     try {
         const res = await fetch(url, {
             headers: { 'Authorization': `Basic ${basicAuth}`, 'X-Api-Version': '2.0' },
-            agent,
-            timeout: 10000
+            signal: AbortSignal.timeout(10000)
         });
         if (!res.ok) {
             console.warn(`[weekly/twitcasting] API returned ${res.status}`);
