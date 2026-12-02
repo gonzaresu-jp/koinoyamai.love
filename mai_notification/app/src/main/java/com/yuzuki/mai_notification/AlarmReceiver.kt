@@ -41,7 +41,7 @@ class AlarmReceiver : BroadcastReceiver() {
         if (intent.action == ACTION_STOP_ALARM) {
             Log.i(TAG, "停止ボタンでアラームを停止します")
             try {
-                AlarmSoundService.stop(context)
+                AlarmSoundService.stop(context, force = true)
             } catch (e: Exception) {
                 Log.w(TAG, "アラームの停止に失敗: ${e.message}")
             }
@@ -111,7 +111,7 @@ class AlarmReceiver : BroadcastReceiver() {
         // 発火後は同じアラームを再登録しない（次回にスケジュールを取り直して登録する）
         Thread {
             try {
-                AlarmScheduler.rescheduleFromServer(context)
+                AlarmScheduler.rescheduleFromServer(context, force = true)
             } catch (e: Exception) {
                 Log.w(TAG, "再登録に失敗: ${e.message}")
             } finally {

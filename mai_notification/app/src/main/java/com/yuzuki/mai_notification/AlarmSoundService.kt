@@ -78,6 +78,11 @@ class AlarmSoundService : Service() {
          */
         private const val MAX_DURATION_MS = 15 * 60 * 1000L
 
+        /** サービスが起動中か（通常起動の onResume で毎回 stopService IPC を呼ばないため） */
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
         /** アラーム音を鳴らし始める */
         fun start(context: Context, title: String?, url: String?): Boolean {
             val intent = Intent(context, AlarmSoundService::class.java).apply {
@@ -91,6 +96,7 @@ class AlarmSoundService : Service() {
                 } else {
                     context.startService(intent)
                 }
+                isRunning = true
                 true
             } catch (e: Exception) {
                 // バックグラウンド起動の制限（API 31+）”等で失敗した場合
@@ -100,7 +106,8 @@ class AlarmSoundService : Service() {
         }
 
         /** アラームを止める（アプリを開いたとき・通知の「停止」操作） */
-        fun stop(context: Context) {
+        fun stop(context: Context, force: Boolean = false) {
+            if (!force && !isRunning) return
             try {
                 context.stopService(Intent(context, AlarmSoundService::class.java))
             } catch (e: Exception) {
@@ -126,6 +133,7 @@ class AlarmSoundService : Service() {
             return START_NOT_STICKY
         }
 
+        isRunning = true
         ensureChannel(this)
 
         // ★ startForeground は 5 秒以内に呼ばないと ForegroundServiceDidNotStartInTimeException で
@@ -165,6 +173,7 @@ class AlarmSoundService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         handler.removeCallbacks(autoStop)
         try {
             player?.let {

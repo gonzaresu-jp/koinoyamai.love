@@ -19,14 +19,18 @@ object FcmRegistrar {
     private const val KEY_TOKEN = "fcm_token"
     private const val KEY_ENABLED = "notifications_enabled"
 
+    @Volatile
+    private var cachedClientId: String? = null
+
     private fun prefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     }
 
     fun getClientId(context: Context): String {
+        cachedClientId?.let { return it }
         val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
         val safeId = deviceId ?: "unknown"
-        return "android-$safeId"
+        return "android-$safeId".also { cachedClientId = it }
     }
 
     fun isNotificationsEnabled(context: Context): Boolean {

@@ -123,7 +123,7 @@ class MaiWebBridge(
     fun stopStreamAlarm() {
         Log.d("MaiWebBridge", "stopStreamAlarm")
         try {
-            AlarmSoundService.stop(context)
+            AlarmSoundService.stop(context, force = true)
         } catch (e: Exception) {
             Log.w("MaiWebBridge", "アラームの停止に失敗: ${e.message}")
         }
