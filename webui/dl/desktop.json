@@ -1,6 +1,0 @@
-{
-  "version": "1.8.13",
-  "url": "https://koinoyamai.love/dl/MaiPush-1.8.13-Setup.exe?v=1796242262",
-  "sizeBytes": 61046561,
-  "notes": "テスト通知の画像を修正し、通知クリックでテストページ（/test/）へ遷移するようにしました（相対 URL の解決も強化）"
-}

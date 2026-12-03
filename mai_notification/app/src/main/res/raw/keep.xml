@@ -1,4 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- ScheduleWidgetProvider が resources.getIdentifier() で動的に引く ID を shrinkResources から保護 -->
-<resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@id/ww_*,@id/mw_*,@layout/widget_*" />

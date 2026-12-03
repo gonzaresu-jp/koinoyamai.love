@@ -1,1 +1,0 @@
-{"agent-guard":{"PreToolUse":[{"hooks":[{"command":"node ../scripts/guard/adapters/antigravity.js","timeout":30,"type":"command"}],"matcher":"run_command"}]}}
