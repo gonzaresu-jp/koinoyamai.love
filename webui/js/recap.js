@@ -1,6 +1,6 @@
 // 1 年のまとめ（/recap/<年>/）。データは GET /api/recap/<年>（services/year-recap.js）
 // 年は URL の /recap/2026/ か ?year=2026。無ければ今年（JST）。
-// 「画像で保存」は Canvas に 1080×1560 のまとめ画像を描いて保存する（外部ライブラリなし。
+// 「画像で保存」は Canvas に 1080×1380 のまとめ画像を描いて保存する（外部ライブラリなし。
 //  描く画像は同じサイトのイラスト（/recap-illust.webp）だけなので Canvas が汚染されず、どのブラウザでも書き出せる）。
 (function () {
   'use strict';
@@ -83,26 +83,21 @@
   /** 外部リンクは https:// だけ（それ以外は # にする） */
   function safeUrl(u) { return /^https:\/\//.test(String(u || '')) ? u : '#'; }
 
-  // ---- 配信カレンダー（ヒートマップ）: 画面と画像で同じ計算を使う ----
-  var HEAT_LEVELS = [
-    { max: 2 * 3600, label: '〜2時間' },
-    { max: 3 * 3600, label: '〜3時間' },
-    { max: 4 * 3600, label: '〜4時間' },
-    { max: Infinity, label: '4時間〜' }
-  ];
-  /** その日の配信時間 → 0（配信なし）〜 4 */
-  function heatLevel(day) {
-    if (!day || !day.count) return 0;
-    for (var i = 0; i < HEAT_LEVELS.length; i++) if (day.sec < HEAT_LEVELS[i].max) return i + 1;
-    return HEAT_LEVELS.length;
+  // ---- 通知の量（ヒートマップ）: 画面と画像で同じ計算を使う ----
+  /** その日の通知の数 → 0（通知なし）〜 4（その年でいちばん多い日を 4 とした 4 段階） */
+  function heatLevel(day, max) {
+    if (!day || !day.count || !max) return 0;
+    return Math.min(4, Math.max(1, Math.ceil((day.count / max) * 4)));
   }
+  /** 通知のある年か（記録を始める前の年はヒートマップを出さない） */
+  function hasHeat(d) { return !!(d.notifyDaily && d.notifyDaily.length); }
   /**
    * 1 年分のマス（列 = 週・日曜はじまり、行 = 曜日）。
    * @returns {{cols:number, cells:Array<{date:string,col:number,row:number,day:any,level:number,future:boolean}>, months:Array<{month:number,col:number}>}}
    */
   function calendar(year, daily, rangeEnd) {
-    var byDate = {};
-    (daily || []).forEach(function (x) { byDate[x.date] = x; });
+    var byDate = {}, max = 0;
+    (daily || []).forEach(function (x) { byDate[x.date] = x; if (x.count > max) max = x.count; });
     var start = Date.UTC(year, 0, 1), end = Date.UTC(year + 1, 0, 1);
     var offset = new Date(start).getUTCDay();
     var cells = [], months = [];
@@ -111,13 +106,15 @@
       var col = Math.floor((i + offset) / 7), row = dt.getUTCDay();
       if (dt.getUTCDate() === 1) months.push({ month: dt.getUTCMonth() + 1, col: col });
       var day = byDate[date] || null;
-      cells.push({ date: date, col: col, row: row, day: day, level: heatLevel(day), future: !!rangeEnd && date > rangeEnd });
+      cells.push({ date: date, col: col, row: row, day: day, level: heatLevel(day, max), future: !!rangeEnd && date > rangeEnd });
     }
-    return { cols: cells[cells.length - 1].col + 1, cells: cells, months: months };
+    return { cols: cells[cells.length - 1].col + 1, cells: cells, months: months, max: max };
   }
 
   function renderHeat(d) {
-    var cal = calendar(d.year, d.streams.daily, d.rangeEnd);
+    $('recap-heat-wrap').hidden = !hasHeat(d);
+    if (!hasHeat(d)) return;
+    var cal = calendar(d.year, d.notifyDaily, d.rangeEnd);
     var el = $('recap-heat');
     el.style.setProperty('--cols', cal.cols);
     var html = cal.months.map(function (m) {
@@ -127,19 +124,19 @@
       return '<span class="recap-heat-dow" data-gr="' + (r + 2) + '">' + t + '</span>';
     }).join('');
     html += cal.cells.map(function (c) {
-      var tip = jpDate(c.date) + '（' + DOW[c.row] + '）' + (c.day ? ' ' + c.day.count + '回・' + hm(c.day.sec) : c.future ? '' : ' 配信なし');
+      var tip = jpDate(c.date) + '（' + DOW[c.row] + '）' + (c.day ? ' 通知 ' + fmt(c.day.count) + '件' : c.future ? '' : ' 通知なし');
       return '<span class="recap-heat-cell lv' + c.level + (c.future ? ' is-future' : '') + '" data-gc="' + (c.col + 2) + '" data-gr="' + (c.row + 2) + '" title="' + esc(tip) + '"></span>';
     }).join('');
     el.innerHTML = html;
     // マスの位置は style 属性ではなく CSSOM で入れる（CSP の style-src を締めても崩れない）
     Array.prototype.forEach.call(el.querySelectorAll('[data-gc]'), function (n) { n.style.gridColumn = n.getAttribute('data-gc'); });
     Array.prototype.forEach.call(el.querySelectorAll('[data-gr]'), function (n) { n.style.gridRow = n.getAttribute('data-gr'); });
-    var days = (d.streams.daily || []).length;
+    var total = d.notifyDaily.reduce(function (a, x) { return a + x.count; }, 0);
     el.setAttribute('role', 'img');
-    el.setAttribute('aria-label', d.year + '年の配信カレンダー。配信した日は ' + days + '日');
-    $('recap-heat-legend').innerHTML = '<span>短い</span>' + [0, 1, 2, 3, 4].map(function (lv) {
-      return '<span class="recap-heat-cell lv' + lv + '" title="' + esc(lv ? HEAT_LEVELS[lv - 1].label : '配信なし') + '"></span>';
-    }).join('') + '<span>長い</span>';
+    el.setAttribute('aria-label', d.year + '年の通知の量。通知した日は ' + d.notifyDaily.length + '日、合計 ' + total + '件、いちばん多い日は ' + cal.max + '件');
+    $('recap-heat-legend').innerHTML = '<span>少ない</span>' + [0, 1, 2, 3, 4].map(function (lv) {
+      return '<span class="recap-heat-cell lv' + lv + '"></span>';
+    }).join('') + '<span>多い（最大 ' + fmt(cal.max) + '件/日）</span>';
     // 狭い画面で横にスクロールするときは、集計中の年なら最近の週が見えるようにしておく
     if (!d.final) {
       var sc = el.parentNode;
@@ -284,6 +281,8 @@
 
   // 画像の背景イラスト（同じサイトのファイル。読めなければ背景なしで描く）
   var BG_SRC = '/recap-illust.webp';
+  // イラストの置き方: 高さ(px)・上端(px)・右端から見せる幅の割合（1 で全部見える）・濃さ（0〜1）
+  var ILLUST = { height: 1300, top: 24, visible: 0.72, alpha: 0.3 };
   function loadBg() {
     return new Promise(function (resolve) {
       var img = new Image();
@@ -294,7 +293,8 @@
   }
 
   function drawImage(d, bg) {
-    var W = 1080, H = 1560, ACC = '#B11E7C', TEXT = '#2c2c3e', MUTED = '#6b6b7b', SOFT = '#fbf6fa', LINE = '#ececf2';
+    var heat = hasHeat(d);
+    var W = 1080, H = heat ? 1380 : 1120, ACC = '#B11E7C', TEXT = '#2c2c3e', MUTED = '#6b6b7b', SOFT = '#fbf6fa', LINE = '#ececf2';
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
     var ctx = c.getContext('2d');
@@ -304,10 +304,10 @@
     ctx.fillRect(0, 0, W, H);
     if (bg) {
       // イラストは右側に置き（タイトルは左寄せ）、文字が読めるよう薄くする
-      var bgH = 1300, bgW = bg.naturalWidth * (bgH / bg.naturalHeight);
+      var bgH = ILLUST.height, bgW = bg.naturalWidth * (bgH / bg.naturalHeight);
       ctx.save();
-      ctx.globalAlpha = 0.3;
-      ctx.drawImage(bg, W - bgW * 0.72, 24, bgW, bgH);
+      ctx.globalAlpha = ILLUST.alpha;
+      ctx.drawImage(bg, W - bgW * ILLUST.visible, ILLUST.top, bgW, bgH);
       ctx.restore();
     }
     ctx.fillStyle = ACC;
@@ -373,33 +373,11 @@
       ctx.fillText(text, 80, y);
     }
 
-    // 月ごとの配信
-    var cy = 770;
-    heading('月ごとの配信（YouTube）', cy);
-    var chartTop = cy + 40, chartH = 140, bw = 60, bgap = (W - 120 - bw * 12) / 11;
-    var max = 0;
-    s.monthly.forEach(function (m) { if (m.count > max) max = m.count; });
-    s.monthly.forEach(function (m, i) {
-      var x = 60 + i * (bw + bgap);
-      var h = max ? Math.max(m.count ? 8 : 3, Math.round((m.count / max) * chartH)) : 3;
-      ctx.fillStyle = m.count ? ACC : LINE;
-      roundRect(ctx, x, chartTop + chartH - h, bw, h, 8);
-      ctx.fill();
-      ctx.textAlign = 'center';
-      if (m.count) {
-        ctx.fillStyle = TEXT;
-        ctx.font = font(700, 22);
-        ctx.fillText(String(m.count), x + bw / 2, chartTop + chartH - h - 10);
-      }
-      ctx.fillStyle = MUTED;
-      ctx.font = font(400, 20);
-      ctx.fillText(m.month + '月', x + bw / 2, chartTop + chartH + 30);
-    });
-
-    // 配信カレンダー（ヒートマップ）
-    var hy = 1050;
-    heading('配信カレンダー（YouTube）', hy);
-    var cal = calendar(d.year, s.daily, d.rangeEnd);
+    // 通知の量（ヒートマップ）。通知の記録が無い年は描かず、流行語を上に詰める
+    var hy = 790;
+    if (heat) {
+    heading('通知の量（1 日ごと）', hy);
+    var cal = calendar(d.year, d.notifyDaily, d.rangeEnd);
     var step = Math.floor((W - 120) / cal.cols), cell = step - 3;
     var gx = 60 + Math.floor((W - 120 - step * cal.cols) / 2), gy = hy + 52;
     var HEAT = [LINE, '#f4cfe5', '#e58cc2', '#c94a99', ACC];
@@ -424,8 +402,8 @@
     ctx.textAlign = 'right';
     ctx.fillStyle = MUTED;
     ctx.font = font(400, 18);
-    ctx.fillText('長い', lx, ly2);
-    lx -= ctx.measureText('長い').width + 8;
+    ctx.fillText('多い', lx, ly2);
+    lx -= ctx.measureText('多い').width + 8;
     for (var lv = 4; lv >= 0; lv--) {
       lx -= 18;
       roundRect(ctx, lx, ly2 - 16, 18, 18, 3);
@@ -434,13 +412,14 @@
       lx -= 4;
     }
     ctx.fillStyle = MUTED;
-    ctx.fillText('短い', lx - 4, ly2);
+    ctx.fillText('少ない', lx - 4, ly2);
+    }
 
     // 今年の流行語（チップを横に並べ、3 行に収まるだけ）
     if (d.buzzwords.length) {
-      var by = 1290;
+      var by = heat ? 1050 : 790;
       heading('今年の流行語', by);
-      var x0 = 60, xr = W - 60, rowH = 52, rowGap = 12, maxRows = 3;
+      var x0 = 60, xr = W - 60, rowH = 56, rowGap = 18, maxRows = 3;
       var bx = x0, row = 0;
       for (var i = 0; i < d.buzzwords.length; i++) {
         var top3 = i < 3;
@@ -457,7 +436,7 @@
           bx = x0;
           if (row >= maxRows) break;
         }
-        var y = by + 28 + row * (rowH + rowGap);
+        var y = by + 40 + row * (rowH + rowGap);
         ctx.fillStyle = top3 ? ACC : (bg ? 'rgba(247,224,239,0.92)' : '#f7e0ef');
         roundRect(ctx, bx, y, cw, rowH, rowH / 2);
         ctx.fill();
@@ -469,7 +448,7 @@
         ctx.font = font(700, top3 ? 28 : 24);
         ctx.fillStyle = top3 ? '#fff' : TEXT;
         ctx.fillText(label, bx + 20 + rw, base);
-        bx += cw + 12;
+        bx += cw + 14;
       }
     }
 

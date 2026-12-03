@@ -29,9 +29,6 @@ module.exports = {
     ok("ゲーム・コラボ", s.streams.games[0].name === "Minecraft" && s.streams.collaborators[0].name === "ゆい");
     ok("流行語は上位 40 語", yr.BUZZ_N === 40 && yr.summarizeBuzzwords({ 2026: { buzzwords: Array.from({ length: 60 }, (_, i) => ({ word: `w${i}`, count: i })) } }, 2026).length === 40
       && yr.summarizeBuzzwords({}, 2026).length === 0);
-    // 配信カレンダー（ヒートマップ）用の日ごとの数: 同じ日の 2 本はまとめる・前の年は入れない・日付順
-    ok("日ごとの配信（ヒートマップ用）", JSON.stringify(s.streams.daily) === JSON.stringify([
-      { date: "2026-01-05", count: 2, sec: 10800 }, { date: "2026-03-10", count: 1, sec: 1800 }]), JSON.stringify(s.streams.daily));
     // 画面: ヒートマップの枠・流行語の「もっと見る」・画像にジャンルを描かない
     {
       const fs = require("fs");
@@ -39,8 +36,8 @@ module.exports = {
       const js = fs.readFileSync(path.join(ctx.projectDir, "webui/js/recap.js"), "utf8");
       const page = fs.readFileSync(path.join(ctx.projectDir, "webui/pages/recap.html"), "utf8");
       const draw = js.slice(js.indexOf("function drawImage"), js.indexOf("function prepareImage"));
-      ok("ページにヒートマップと流行語の「もっと見る」がある", /id="recap-heat"/.test(page) && /id="recap-buzz-more"/.test(page) && /renderHeat\(d\)/.test(js));
-      ok("保存画像: ヒートマップを描き、配信のジャンルは描かない", /calendar\(d\.year/.test(draw) && !/ジャンル/.test(draw) && !/s\.categories/.test(draw));
+      ok("ページに通知の量のヒートマップと流行語の「もっと見る」がある", /id="recap-heat"/.test(page) && /通知の量/.test(page) && /id="recap-buzz-more"/.test(page) && /renderHeat\(d\)/.test(js));
+      ok("保存画像: 通知の量のヒートマップを描き、配信のジャンルは描かない", /calendar\(d\.year, d\.notifyDaily/.test(draw) && !/ジャンル/.test(draw) && !/s\.categories/.test(draw));
       ok("保存画像の背景イラストは同じサイトのファイル（Canvas を汚染しない）", /var BG_SRC = '\/[^/]/.test(js) && !/crossOrigin/.test(js));
     }
     const bw = yr.summarizeBuzzwords({ 2026: { buzzwords: [{ word: "タロット", count: 9, examples: [
@@ -85,12 +82,16 @@ module.exports = {
     const memDb = { all: (sql, p, cb) => { try { cb(null, mem.prepare(sql).all(...p)); } catch (e) { cb(e); } } };
     const real = await yr.buildRecap(memDb, 2026, { videos: [], now: new Date("2026-06-01T00:00:00Z") });
     ok("実際の SQLite で JST の 1 年分だけ数える（境界の前後・テストや記念日は除く）", real.posts.x === 2 && real.posts.total === 2, JSON.stringify(real.posts));
+    ok("日ごとの通知の数（ヒートマップ用）も JST の日付で数える", JSON.stringify(real.notifyDaily) === JSON.stringify([
+      { date: "2026-01-01", count: 1 }, { date: "2026-12-31", count: 1 }]), JSON.stringify(real.notifyDaily));
+    ok("DB が無いときは通知のヒートマップを出さない", during.notifyDaily === null);
     mem.close();
 
     // キャッシュ: 10 分以内・同じスナップショットなら作り直さない／スナップショットが変われば作り直す／同時アクセスは 1 回にまとめる
     yr._clearCache();
     let builds = 0;
-    const countingDb = { all: (sql, p, cb) => { builds++; cb(null, []); } };
+    // 1 回の集計で通知の問い合わせは 2 本（プラットフォーム別・日別）。プラットフォーム別の 1 本で集計の回数を数える
+    const countingDb = { all: (sql, p, cb) => { if (!/date\(created_at/.test(sql)) builds++; cb(null, []); } };
     let snapObj = { generatedAt: "g1", videos, buzzwords: {} };
     const opt = (iso) => ({ getSnapshot: () => snapObj, now: new Date(iso) });
     await Promise.all([yr.getRecap(countingDb, 2026, opt("2026-06-01T00:00:00Z")), yr.getRecap(countingDb, 2026, opt("2026-06-01T00:00:00Z"))]);

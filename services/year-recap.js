@@ -11,6 +11,7 @@
  *   - 配信・動画: アーカイブのスナップショット（services/archive-snapshot.js。nassy の全公開動画）
  *     配信日は stream_date_jst（JST）。kind = live_archive が配信、upload が動画
  *   - X・ツイキャス・Fanbox など: 通知の記録（notifications。記念日・テスト等は除く = notification-stats と同じ）
+ *     日ごとの通知の数（notifyDaily）は通知量のヒートマップに使う
  *   - 流行語: アーカイブのスナップショットの buzzwords（年別。nassy が字幕から作る）
  *   ※ 通知を受け取っている端末数（subscriber_daily）は管理画面限定の数字なので、この公開 API には入れない
  *
@@ -65,15 +66,7 @@ function summarizeVideos(videos, year) {
   const monthly = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, count: 0, sec: 0 }));
   const byDow = new Array(7).fill(0);
   const byHour = new Array(24).fill(0);
-  const byDay = new Map(); // "YYYY-MM-DD" -> { count, sec }（カレンダーのヒートマップ用）
   for (const v of lives) {
-    const day = String(v.stream_date_jst).slice(0, 10);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
-      const e = byDay.get(day) || { date: day, count: 0, sec: 0 };
-      e.count++;
-      e.sec += Number(v.duration_sec) || 0;
-      byDay.set(day, e);
-    }
     const mm = Number(String(v.stream_date_jst).slice(5, 7));
     if (mm >= 1 && mm <= 12) {
       monthly[mm - 1].count++;
@@ -118,7 +111,6 @@ function summarizeVideos(videos, year) {
       monthly,
       byDow,
       byHour,
-      daily: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)),
       categories,
       games,
       collaborators,
@@ -172,6 +164,18 @@ async function countPosts(db, year) {
   };
 }
 
+/** 通知の記録 → 日ごとの数（その年・JST。ヒートマップ用）。通知の無い日は入れない */
+async function countDaily(db, year) {
+  const rows = await all(db,
+    `SELECT date(created_at, '+9 hours') AS d, COUNT(*) AS n FROM notifications
+     WHERE ${EXCLUDE_SQL} AND created_at >= datetime(?, '-9 hours') AND created_at < datetime(?, '-9 hours')
+     GROUP BY 1 ORDER BY 1`,
+    [`${year}-01-01 00:00:00`, `${year + 1}-01-01 00:00:00`]);
+  return rows
+    .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(String(r.d || "")) && String(r.d).startsWith(String(year)))
+    .map((r) => ({ date: r.d, count: Number(r.n) || 0 }));
+}
+
 /**
  * 1 年のまとめを組み立てる。
  * @param {any} db
@@ -183,7 +187,7 @@ async function buildRecap(db, year, src = {}) {
   const today = jstToday(now);
   const final = today > `${year}-12-31`;
   const v = summarizeVideos(src.videos, year);
-  const posts = db ? await countPosts(db, year) : null;
+  const [posts, notifyDaily] = db ? await Promise.all([countPosts(db, year), countDaily(db, year)]) : [null, null];
   return {
     year,
     final,
@@ -192,6 +196,7 @@ async function buildRecap(db, year, src = {}) {
     generatedAt: now.toISOString(),
     ...v,
     posts,
+    notifyDaily,
     buzzwords: summarizeBuzzwords(src.buzzwords, year, src.videos),
   };
 }
