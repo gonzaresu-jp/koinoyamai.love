@@ -68,7 +68,7 @@
 - YouTube は Webhook(3001) + RSS ポーリング + 終了検知。Twitter/TwitCasting は `startWatcher`。Bilibili は live/dynamic。Fanbox/Twitch/ytcommunity/gipt も `main.js` から起動。
 - **Webhook（PubSubHubbub）のcallback は公開 URL + トークン**（`https://koinoyamai.love/youtube-webhook?token=...`）。
   hub はインターネットから callback に到達できないと検証に失敗し、購読が 409 になる
-  （tailnet 専用 URL だと 18 日間 webhook が死んでいた。`AGENTS.md §6.8`）。
+  （tailnet 専用 URL だと 18 日間 webhook が死んでいた。`AGENTS.md §7.4`）。
 - **検知経路の状態は `scraper-status` へ報告する**（2026-10-21 追加）
   - `youtube_detection` … RSS フォールバックスキャンの結果
     （RSS / Data API プレイリスト代替の両方が失敗したら `error`）
@@ -278,7 +278,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 - 管理画面の「訪問者統計」タブは `webui/js/admin-visitors.js`（`GET /api/admin/visitor-stats` を SVG の推移グラフと内訳で描画）。
   攻撃元の IP・UA・国を扱うため**管理画面専用**（`AGENTS.md §5.3`）。
 - **CSP は `script-src 'self'`**（nginx `scripts/nginx/templates/mai-test.conf.tmpl` 等）。インライン JS 不可 → 新規 JS は `/js/*.js` に置く。
-- 公開 HTML の反映は `bash scripts/deploy/verify-deploy.sh webui/<file>` でバイト比較（`open_file_cache` 切詰め検出、`AGENTS.md §7.1`）。同スクリプトは配信ファイルが other 読み取り可か（php-fpm から読めるか）も検査する。
+- 公開 HTML の反映は `bash scripts/deploy/verify-deploy.sh webui/<file>` でバイト比較（`open_file_cache` 切詰め検出、`AGENTS.md §6.1`）。同スクリプトは配信ファイルが other 読み取り可か（php-fpm から読めるか）も検査する。
 - **PHP 実行時ハードニング（`AGENTS.md §5.1`）**: `disable_functions` / `open_basedir` / `ffi.enable=preload` /
   `enable_post_data_reading=Off`（multipart パーサ無効）が php-fpm に設定されている。
   そのため **`webui/*.php` は POST を読まない**（`$_POST`/`$_FILES` 0 件）ので、
@@ -302,7 +302,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 
 ### 4.6 `scripts/`（運用）
 - **`deploy/`**: `deploy-staging.sh`（本番反映は `ops/auto-deploy.sh`。旧 `promote.sh` は 2026-11-27 に退役）/ `verify-deploy.sh`（バイト比較＋権限検査）/ `assert-port.sh` / `check-drift.sh` / `sync-test-db.sh` / `restart.sh` / `migrate-domain-final.sh`（ドメイン最終移行の適用スクリプト・1回限り）/ `npm-deploy.sh`（node_modules 乖離の検出・修正）/ `migrate-node-patch.sh`（Node パッチ版の移行。`--from`/`--to` 指定可。1本ずつ移行し exe とポートを検証・失敗は旧版へ戻す・最後に `pm2 save`）
-- **`ops/`**: `regression-test.js`（`npm test`・ランナー）＋ `regression/NN-*.js`（回帰テスト [N] ごとの検査本体。`--only N` で部分実行）/ `health-check.js`（`npm run health`）/ `backup.sh` / `backup-offsite.sh`（nassy の別ディスクへ複製＋sha256 検証。`AGENTS.md §7.8`）/ `healthcheck.sh` / `count-lines.sh` / `check-native.{sh,js}` / `minutes-gen*` / `update-subscribers*` / `security-watch-cron.sh`（脆弱性監視の cron ラッパ・flock・ログは `logs/security-watch-YYYYMMDD.log`）
+- **`ops/`**: `regression-test.js`（`npm test`・ランナー）＋ `regression/NN-*.js`（回帰テスト [N] ごとの検査本体。`--only N` で部分実行）/ `health-check.js`（`npm run health`）/ `backup.sh` / `backup-offsite.sh`（nassy の別ディスクへ複製＋sha256 検証。`AGENTS.md §6.8`）/ `healthcheck.sh` / `count-lines.sh` / `check-native.{sh,js}` / `minutes-gen*` / `update-subscribers*` / `security-watch-cron.sh`（脆弱性監視の cron ラッパ・flock・ログは `logs/security-watch-YYYYMMDD.log`）
 - **`security/`**: 脆弱性・更新の自動監視（`security-watch.js` = 本体 / `checks.js` = 判定ロジック / `notify.js` = 状態管理・通知）。Node.js / PHP 8.3 / npm 依存 / OS パッケージの 4 系統を日次判定し、新規検出分のみ通知する。`AGENTS.md §5.2` / `docs/SECURITY.md` 参照
 - **`security/discord-chunk.js`**: Discord embed の 4,096 文字上限に収める分割（`chunkLines`）と切り詰め（`truncate`）。1 通に詰めて 400 になり通知が丸ごと落ちる事故の防止（2026-10-23）。
 - **`security/honeypot-*.{sh,js}`**: ハニーポット（偽物の秘密ファイル）。`honeypot-setup.sh` = 偽物と canary token の生成（`/var/lib/mai-push/honeypot`）/ `honeypot-watch.js` = honey.log 監視と Discord 通知（5 分 cron）。`AGENTS.md §5.3` / `docs/SECURITY.md` 参照
@@ -339,7 +339,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
   パスが無いと `initFcm()` は **`null` を返して静かにスキップ**し、通知履歴が `android=0` になる
   （2026-10-20〜23 に実際に 3 日間停止した。`docs/SECURITY.md` の「秘密鍵の置き場所」）。
   firebase-admin v14 はモジュラー API のみ（`AGENTS.md §5`）。
-- 管理画面: 正規は **Tailnet（`elza.poitou-mora.ts.net`）で自動認証**。公開ドメインの `/admin*` は ts.net へ 302、`/api/admin` は 403（`AGENTS.md §6.7`）。
+- 管理画面: 正規は **Tailnet（`elza.poitou-mora.ts.net`）で自動認証**。公開ドメインの `/admin*` は ts.net へ 302、`/api/admin` は 403（`AGENTS.md §7.3`）。
 - TZ は `Asia/Tokyo` 固定（`server.js`/`main.js` 冒頭）。
 - ハニーポット可視化の任意 env（未設定で既定値）: `HONEY_LOG_PATH` / `HONEY_CANARY_STATE` /
   `GEOIP_CACHE_FILE` / `GEOIP_TIMEOUT_MS` / `GEOIP_BUDGET_MS`（`AGENTS.md §5.3`）。
@@ -362,9 +362,9 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | ユーザー/購読/デバイス | `src/core/user-routes.js`, `routes/user-*.js`, `routes/subscriptions.js`, `routes/android.js` |
 | フロント UI | `webui/*.php`, `webui/js/`, `webui/css/` |
 | DB スキーマ | `services/database.js`（`initDatabase()` がテーブル・索引・カラム追加まで担う） |
-| デプロイ/検証/回帰 | `scripts/*`, `AGENTS.md §6-7`, `docs/DEVELOPMENT-WORKFLOW.md` |
+| デプロイ/検証/回帰 | `scripts/*`, `AGENTS.md §4・§6・§7`, `docs/DEVELOPMENT-WORKFLOW.md` |
 | ハニーポット（偽物ファイル・可視化） | `scripts/security/honeypot-*.js`, `scripts/nginx/templates/nginx.conf.tmpl`（ハニー location）, `services/honeypot-report.js`, `services/geoip.js`, `routes/admin-honeypot.js`, `AGENTS.md §5.3` |
-| セキュリティ | `docs/SECURITY.md`, `AGENTS.md §2-3,§6.6-6.7` |
+| セキュリティ | `docs/SECURITY.md`, `AGENTS.md §2-3,§7.2-7.3` |
 
 ---
 
@@ -374,7 +374,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 - **本番(8080)への `POST /api/notify` は実ユーザーに届く**。動作確認は staging(8081) のみ（`§2`）。
 - `.env` 重複キーは先頭勝ちで無効化される。環境ごとに別値（`§3`）。
 - nassy の DL 後処理は **systemd 管理**。手動 `python download.py` 禁止（`§8`）。
-- webui は **CSP `script-src 'self'`**（インライン JS 不可）＋ `open_file_cache` 切詰め注意（`§7.1`）。
+- webui は **CSP `script-src 'self'`**（インライン JS 不可）＋ `open_file_cache` 切詰め注意（`§6.1`）。
 - アプリ（Android/WinUI）は別ツリー。WinUI は**ネットワークドライブから起動しない**（`§10`）。
 
 ---

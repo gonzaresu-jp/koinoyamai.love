@@ -8,15 +8,18 @@
 
 - **TZ は `Asia/Tokyo` 固定**: `server.js` / `main.js` 冒頭で `process.env.TZ = ... "Asia/Tokyo"`。
   日時はこれ前提（naive `new Date()` の解釈・曜日配置）。実行環境の TZ に依存させるな。
+- **文字コードは UTF-8（BOM 無し）を明示する**（テンプレ 2026-12-03 の「TZと文字コードを明示」に合わせて追加）:
+  ファイルの読み書きは UTF-8 決め打ちにする。Windows の PowerShell は CP932・BOM 付き UTF-8 を既定にするため、
+  そのまま流すと日本語が化けるか shebang が壊れる（実例: Antigravity アダプタの 2026-11-29 事故。docs/GUARD.md）。
 - **bind は `127.0.0.1`**: API/ワーカー内 Express は loopback 限定（前段 nginx/cloudflared 経由）。
   例外は YouTube Webhook(3001) のみ（外部フックのため 0.0.0.0 のまま）。**安易に広げるな**。
 - **dotenv は環境ディレクトリ固定**: `require("dotenv").config({ path: path.join(__dirname, ".env") })`。
-  path 無しの `config()` は staging が本番 `.env` を読む事故になる（`§6.6`）。`.env` の重複キーは先頭勝ち（`§3`）。
-- **`/admin` は `login.html` のみ静的配信**。認証コード（admin.js/webauthn.js）は `lib/` に置く（ソース露出防止, `§6.6`）。
+  path 無しの `config()` は staging が本番 `.env` を読む事故になる（`§7.2`）。`.env` の重複キーは先頭勝ち（`§3`）。
+- **`/admin` は `login.html` のみ静的配信**。認証コード（admin.js/webauthn.js）は `lib/` に置く（ソース露出防止, `§7.2`）。
 - **webui は CSP `script-src 'self'`**: インライン JS 不可 → 新規 JS は `webui/js/*.js` に置き
   `?v=<?= @filemtime(...) ?>` で読込。基本スタイルは非 minify 側（`css/*.css` 等）に。`style.min.css` に入れても効かない。
 - **通知送信は `src/core/notify-sign.js` 経由**: `signNotifyPayload(secret, bodyString)` で**送信する生 JSON 文字列**に署名し
-  `x-notify-hmac` + `x-notify-timestamp` を付与（`§3`, `§6.5`）。API 側は生ボディで検証・`timingSafeEqual`。`==` 比較に戻すな。
+  `x-notify-hmac` + `x-notify-timestamp` を付与（`§3`, `§7.1`）。API 側は生ボディで検証・`timingSafeEqual`。`==` 比較に戻すな。
 - **fail-closed**: トークン/秘密が未設定なら認証系は 503/401 で閉じる（通すな）。
 - **外部入力は型と上限を検証してから使う（2026-10-23 追加）**: 共通ヘルパは **`lib/validate.js`**
   （`str` / `num` / `bool` / `enumOf` / `arr` / `objKeys` / `httpUrl` / `publicHttpUrl`・依存ゼロ・`ValidationError` を投げる）。
@@ -69,7 +72,7 @@
   - **全面移行しない**。`webui/js`（13k 行）はバンドラー無しの直配信（CSP `script-src 'self'` +
     `?v=filemtime`）、`scripts/`（6.5k 行）は cron が `NODE_BIN` で `node` 直実行、
     `pi-vector-service` は 32bit Pi 向け依存ゼロ実装。ビルドステップを増やすと
-    「配信バイト == ディスクのバイト」（`§7.1`）と `check-drift` の前提が崩れる。
+    「配信バイト == ディスクのバイト」（`§6.1`）と `check-drift` の前提が崩れる。
   - 導入済み: `src/core/notify-sign.js` / `lib/admin.js` / `lib/validate.js` / `services/geoip.js`。
     **回帰テストが `@ts-check` の存在と「TypeScript を依存に入れていない」を固定している**。
   - 検証は開発時のみ `npx -p typescript tsc --noEmit --allowJs --checkJs --skipLibCheck`（依存は追加しない）。
@@ -90,7 +93,7 @@
   `POST /api/internal/scraper-status`（`x-notify-token`）へ状態を報告し、
   管理画面（`GET /api/scraper-status`）と Discord で確認できるようにする。
   2026-10-20 に「PubSubHubbub の webhook が 18 日間死んでいた」ことを後から見つかったのは、
-  壊れていることを示す仕組みが無かったため（`AGENTS.md §6.8`）。
+  壊れていることを示す仕組みが無かったため（`AGENTS.md §7.4`）。
 - **秘密情報をコミットしない**: `.env`・鍵・cookie 等。`.gitignore` 済みでも `git add -A` に注意。
 - **DB 書込ロック耐性**: SQLite は `busy_timeout`/`timeout` を設定し、長時間書込はリトライ（nassy `§8` の load 由来）。
   - 接続は `db.configure("busyTimeout", 5000)` を設定する（`services/database.js` 以外も全部）

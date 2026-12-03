@@ -48,7 +48,7 @@ say() { [ $QUIET -eq 1 ] || echo "$@"; }
 # 1 文字も残らず「静かに死ぬ」（2026-10-24 レビュー指摘）。
 notice() { if [ $QUIET -eq 1 ]; then echo "$@" >&2; else echo "$@"; fi; }
 
-# cron の PATH は /usr/bin/node（v18 EOL）を掴むため明示指定を優先する（AGENTS §5/§7.6）。
+# cron の PATH は /usr/bin/node（v18 EOL）を掴むため明示指定を優先する（AGENTS §5/§6.6）。
 # 見つからなければ PATH 解決にフォールバックする（cron 以外の手動実行を壊さない）。
 NODE_BIN="${NODE_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/node}"
 [ -x "$NODE_BIN" ] || NODE_BIN="node"

@@ -5,7 +5,7 @@
 #   Gemini CLI は標準出力を JSON として読むため、標準出力には JSON 以外を出さない。
 #   Gemini CLI の BeforeTool の decision は allow / deny のみで、ask に対応していない。
 #   そのため核の ask は deny に倒して止め、理由にその旨を書く（fail-closed）。
-#   判定できない場合も deny を返す（fail-closed）。
+# 判定できない場合も deny を返す（fail-closed）。
 set -uo pipefail
 
 ADAPTER_DIR="$(cd "$(dirname "$0")" && pwd)"
