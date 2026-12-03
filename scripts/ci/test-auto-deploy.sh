@@ -3,6 +3,10 @@
 #   使い捨ての git リポジトリ（リモート・本番ツリー・staging ツリー）と、pm2 / gh / curl / sleep の代役で
 #   各場面を再現する。本物の本番・pm2・GitHub・Discord には一切触れない。
 set -uo pipefail
+# 呼び出し元から GIT_DIR などを引き継ぐと、git -C で指したリポジトリではなく別の（本物の）リポジトリを操作してしまう。
+# 2026-12-03 実事故: GIT_DIR が設定された環境でこのテストが動き、使い捨てのつもりの init --bare・コミット・push が
+#   本物のリポジトリに入った（main へ A / B / 「fix "quoted" title」 を push した。本番の .git/config が core.bare=true になったのも同じ経路と推定）。
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DEPLOY="$ROOT/scripts/ops/auto-deploy.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/auto-deploy-test.XXXXXX")"
@@ -103,13 +107,17 @@ export PYTHONIOENCODING=utf-8
 g() { git -c user.email=t@t -c user.name=t -c core.autocrlf=false "$@"; }
 
 setup() { # 新しいリモート・本番・staging を作る（main に A、本番は A、staging は別ブランチ、main に B を追加）
-  rm -rf "$W/remote.git" "$W/prod" "$W/stg" "$W/dev" "$W/state" "$W/lock" "$TEST_LOG" "$TEST_LOG.concurrent" "$TEST_LOG.rt" "$TEST_LOG.ghfail" "$W/out"
+  rm -rf "$W/remote.git" "$W/prod" "$W/stg" "$W/dev" "$W/state" "$W/state.gitcfg-warned" "$W/elsewhere" "$W/lock" "$TEST_LOG" "$TEST_LOG.concurrent" "$TEST_LOG.rt" "$TEST_LOG.ghfail" "$W/out"
   : > "$TEST_LOG"
   g init -q --bare -b main "$W/remote.git"
   g clone -q "$W/remote.git" "$W/dev" 2>/dev/null
-  echo A > "$W/dev/app.txt"; g -C "$W/dev" add -A; g -C "$W/dev" commit -q -m A; g -C "$W/dev" push -q origin HEAD:main
+  echo A > "$W/dev/app.txt"; echo K > "$W/dev/keep.txt"; g -C "$W/dev" add -A; g -C "$W/dev" commit -q -m A; g -C "$W/dev" push -q origin HEAD:main
   g clone -q "$W/remote.git" "$W/prod"
   g clone -q "$W/remote.git" "$W/stg"; g -C "$W/stg" checkout -q -b docs/other
+  # 念のため: 本番役・staging 役・リモート役が使い捨てのディレクトリの中のリポジトリであること（外に触れていたら即中止）
+  for r in "$W/prod" "$W/stg" "$W/dev"; do
+    case "$(g -C "$r" rev-parse --absolute-git-dir 2>/dev/null)" in "$W"/*) ;; *) echo "[test-auto-deploy] 中止: $r が使い捨てのリポジトリではない" >&2; exit 2 ;; esac
+  done
   A="$(g -C "$W/prod" rev-parse HEAD)"
   printf '{"lastDeployedCommit":"%s"}\n' "$A" > "$W/state"
   # 通知の JSON が壊れないか試すため、改行と " を含むコミットメッセージを 2 件にする
@@ -306,6 +314,47 @@ AUTO_DEPLOY_STATE_FILE="$W/state" AUTO_DEPLOY_LOCK_FILE="$W/lock" AUTO_DEPLOY_RE
 check "AUTO_DEPLOY_SELF_COPY=1 を受け継いでも本物のスクリプトは残る" "$(t test -f "$W/ops/auto-deploy.sh")"
 check "AUTO_DEPLOY_SELF_COPY=1 を受け継いでも配置は行われる" "$(t test "$(prod_head)" = "$B")"
 check "pm2 へ AUTO_DEPLOY_SELF_COPY を渡さない" "$(t bash -c "! grep -q 'SELF_COPY=1' '$TEST_LOG'")"
+
+# 13. 実行権限だけ変わった（中身は同じ）→ HEAD の権限に戻して配置を続ける（2026-12-03 実測）
+setup; g -C "$W/prod" config core.fileMode true; g -C "$W/stg" config core.fileMode true
+chmod +x "$W/prod/app.txt" "$W/prod/keep.txt" "$W/stg/app.txt"; CI_STATE=success run
+check "実行権限だけの変更なら本番も配置する" "$(t test "$(prod_head)" = "$B")"
+check "実行権限だけの変更なら success" "$(t test "$(state status)" = "success")"
+check "本番の実行権限は HEAD に戻る" "$(t test ! -x "$W/prod/keep.txt")"
+check "実行権限を戻したことをログに残す" "$(t grep -q '実行権限だけ変わっていた' "$W/out")"
+check "実行権限だけの変更では警告を出さない（成功の通知だけ）" "$(t bash -c "! grep '^ALERT' '$TEST_LOG' | grep -qv 成功")"
+
+# 14. 実行権限＋中身の変更 → 従来どおり保留して何も変えない（権限も中身も残す）
+setup; g -C "$W/prod" config core.fileMode true
+chmod +x "$W/prod/keep.txt"; echo local-edit >> "$W/prod/app.txt"; CI_STATE=success run
+check "中身の変更もあれば本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+check "中身の変更もあれば prod-dirty" "$(t test "$(state status)" = "prod-dirty")"
+check "中身の変更もあれば実行権限も戻さない" "$(t test -x "$W/prod/keep.txt")"
+check "中身の変更を消さない（権限と一緒）" "$(t grep -q local-edit "$W/prod/app.txt")"
+
+# 15. 本番の git 設定が core.bare=true → 保留して通知。直れば配置
+setup; g -C "$W/prod" config core.bare true; CI_STATE=success run; CI_STATE=success run
+check "core.bare=true なら本番は A のまま" "$(t test "$(g -C "$W/prod" --work-tree="$W/prod" rev-parse HEAD)" = "$A")"
+check "core.bare=true なら git-config を記録" "$(t test "$(state status)" = "git-config")"
+check "core.bare=true の通知は 1 回だけ" "$(t test "$(alerts)" = "1")"
+check "core.bare=true なら staging にも配置しない" "$(t test "$(g -C "$W/stg" branch --show-current)" = "docs/other")"
+check "core.bare=true の通知の JSON が正しい" "$(t bash -c "! grep -q -e BAD_JSON -e TOKEN_IN_ARGV '$TEST_LOG'")"
+g -C "$W/prod" config core.bare false; CI_STATE=success run
+check "core.bare を戻せば配置" "$(t test "$(prod_head)" = "$B")"
+
+# 16. core.worktree が設定されている → 保留
+setup; g -C "$W/prod" config core.worktree "$W/elsewhere"; CI_STATE=success run
+check "core.worktree があれば git-config を記録" "$(t test "$(state status)" = "git-config")"
+
+# 17. Windows の git が書く値（symlinks=false・ignorecase=true）→ 配置は続け、通知は内容が変わったときだけ
+setup; g -C "$W/prod" config core.symlinks false; g -C "$W/prod" config core.ignorecase true
+CI_STATE=success run; C="$(add_commit C)"; CI_STATE=success run
+check "Windows の値があっても配置する" "$(t test "$(prod_head)" = "$C")"
+check "Windows の値の通知は 1 回だけ" "$(t test "$(grep -c 'Windows の値' "$TEST_LOG")" = "1")"
+check "Windows の値はログに毎回残す" "$(t test "$(grep -c 'Windows の git が書く値' "$W/out")" = "2")"
+g -C "$W/prod" config --unset core.symlinks; g -C "$W/prod" config core.ignorecase false
+D="$(add_commit D)"; CI_STATE=success run
+check "Windows の値を戻せば警告の記録を消す" "$(t test ! -e "$W/state.gitcfg-warned")"
 
 if [ "$fail" -ne 0 ]; then
   echo "[test-auto-deploy] 失敗（出力の末尾）:" >&2; tail -20 "$W/out" >&2

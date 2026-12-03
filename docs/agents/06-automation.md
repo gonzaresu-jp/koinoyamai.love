@@ -151,6 +151,17 @@ bash scripts/ops/auto-deploy.sh     # main の新コミット → CI 確認 → 
   staging / 本番の dirty 判定の前に `git reset`（mixed）で index を同期して自動復旧する。
   実ファイルが 1 つでも違えば従来どおり止める。reset が index.lock で失敗する場合は、
   git プロセスが無く 10 分以上残ったロックだけを除去して 1 回再試行する。
+- **実行権限だけの dirty の自動復旧（2026-12-03 追加）**: 中身は HEAD と同じで、通常ファイルの実行権限
+  （100644 ⇔ 100755）だけが変わっている場合は、HEAD の権限に `chmod` で戻し、index も同期して続行する
+  （戻したファイルはログに残す）。中身の変更・シンボリックリンク・それ以外の mode 変更が 1 つでもあれば何も変えず、従来どおり止める。
+- **本番の git 設定の検査（2026-12-03 追加）**: 新しいコミットを配置する前に本番リポジトリの設定を見る。
+  - `core.bare=true`・`core.worktree` がある・作業ツリーとして認識されない → 配置できないので保留（status `git-config`）して通知。
+    staging は本番リポジトリの worktree なので設定を共有しており、本番だけが Step 3 で落ちるのを、staging に触る前に止める。
+  - Windows の git が書く値（`core.symlinks=false`・`core.ignorecase=true`）→ 配置は続け、通知は内容が変わったときに 1 回
+    （記録は状態ファイルの隣の `*.gitcfg-warned`）。
+- **git の環境変数を引き継がない（2026-12-03 追加）**: `auto-deploy.sh` と、使い捨てのリポジトリを作る判定テスト
+  （`scripts/ci/test-auto-deploy.sh`・`test-nginx-auto-apply.sh`）は、最初に `git rev-parse --local-env-vars` の変数
+  （`GIT_DIR` など）を unset する。残っていると `git -C` が効かず、本物のリポジトリを操作する（回帰テスト [30]）。
 
 ### 6.3.5 バックアップ復元検証・DB メンテナンス（2026-10-25 追加）
 ```bash
