@@ -1273,7 +1273,10 @@ footer p {
 /* 白文字を背景画像の上に直接置くと、画像の明るい部分で読めなくなる（Lighthouse の
    コントラスト不足 #178）。見出しと「Last updated」は暗いすりガラスの帯に載せる */
 footer > p {
-  display: inline-block;
+  /* 1 行に 1 つ・中央（inline-block だと PC で「Mai's Platform」がアイコンの横に並んでずれる） */
+  display: table;
+  margin-left: auto;
+  margin-right: auto;
   padding: 2px 14px;
   border-radius: 999px;
   background: rgba(52, 28, 60, 0.66);
@@ -1295,6 +1298,17 @@ footer p a {
   justify-content: center;
   height: auto;
   min-height: 120px;
+}
+
+/* アイコンは見出しのすぐ下から並べる（.icon-row の中央そろえだと min-height の中で上下に空きができる） */
+footer .footer-links {
+  align-items: flex-start;
+  align-content: flex-start;
+  margin-top: 8px;
+}
+/* アイコンが 1 行に収まる幅では、2 行分の高さ（min-height）を取らない */
+@media (min-width: 681px) {
+  footer .footer-links { min-height: 0; }
 }
 
 .footer-links a {

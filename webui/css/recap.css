@@ -463,6 +463,25 @@ body.recap-page::after {
 .recap-more:focus-visible { outline: 3px solid var(--rc-accent-mid); outline-offset: 2px; }
 .recap-buzz-n { margin-left: auto; color: var(--rc-muted); font-size: 0.8rem; white-space: nowrap; }
 
+/* フッター: 他のページは背景画像の上なので暗い帯だが、このページは白背景なので明るくする */
+body.recap-page footer { box-shadow: none; border-top: 1px solid #ececf2; }
+body.recap-page footer > p,
+body.recap-page .footer-site-nav {
+  background: #fbf6fa;
+  color: #2c2c3e;
+  border: 1px solid #ececf2;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body.recap-page footer p a { color: #2c2c3e; }
+body.recap-page .footer-nav-heading { color: #2c2c3e; border-bottom-color: #ececf2; }
+body.recap-page .footer-nav-heading i,
+body.recap-page .footer-nav-list a i { color: #B11E7C; }
+body.recap-page .footer-nav-list a { color: #2c2c3e; }
+body.recap-page .footer-nav-list a:hover { color: #B11E7C; background-color: #f7e0ef; }
+/* X のロゴは白なので、白背景では反転して黒にする */
+body.recap-page footer .icon-link img[src$="twitter.svg"] { filter: invert(1); }
+
 .recap-footer-note {
   margin-top: 24px;
   color: var(--rc-muted);
