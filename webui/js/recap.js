@@ -1,7 +1,7 @@
 // 1 年のまとめ（/recap/<年>/）。データは GET /api/recap/<年>（services/year-recap.js）
 // 年は URL の /recap/2026/ か ?year=2026。無ければ今年（JST）。
 // 「画像で保存」は Canvas に 1080×1560 のまとめ画像を描いて保存する（外部ライブラリなし。
-//  描く画像は同じサイトの背景イラストだけなので Canvas が汚染されず、どのブラウザでも書き出せる）。
+//  描く画像は同じサイトのイラスト（/recap-illust.webp）だけなので Canvas が汚染されず、どのブラウザでも書き出せる）。
 (function () {
   'use strict';
 
@@ -283,7 +283,7 @@
   }
 
   // 画像の背景イラスト（同じサイトのファイル。読めなければ背景なしで描く）
-  var BG_SRC = '/recap-bg.webp';
+  var BG_SRC = '/recap-illust.webp';
   function loadBg() {
     return new Promise(function (resolve) {
       var img = new Image();
@@ -303,29 +303,30 @@
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, W, H);
     if (bg) {
-      // イラストは右側に高さいっぱいで置き、文字が読めるよう薄くする
-      var bgH = H, bgW = bg.naturalWidth * (bgH / bg.naturalHeight);
+      // イラストは右側に置き（タイトルは左寄せ）、文字が読めるよう薄くする
+      var bgH = 1300, bgW = bg.naturalWidth * (bgH / bg.naturalHeight);
       ctx.save();
-      ctx.globalAlpha = 0.22;
-      ctx.drawImage(bg, W - bgW * 0.85, 0, bgW, bgH);
+      ctx.globalAlpha = 0.3;
+      ctx.drawImage(bg, W - bgW * 0.72, 24, bgW, bgH);
       ctx.restore();
     }
     ctx.fillStyle = ACC;
     ctx.fillRect(0, 0, W, 14);
 
-    ctx.textAlign = 'center';
+    // タイトルは左寄せ（右側はイラスト）
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = ACC;
     ctx.font = font(700, 34);
-    ctx.fillText('恋乃夜まい', W / 2, 96);
+    ctx.fillText('恋乃夜まい', 60, 96);
     ctx.fillStyle = TEXT;
     ctx.font = font(800, 150);
-    ctx.fillText(String(d.year), W / 2, 240);
+    ctx.fillText(String(d.year), 52, 240);
     ctx.fillStyle = MUTED;
     ctx.font = font(700, 40);
-    ctx.fillText('年のまとめ', W / 2, 300);
+    ctx.fillText('年のまとめ', 60, 300);
     ctx.font = font(400, 26);
-    ctx.fillText(d.rangeStart.replace(/-/g, '.') + ' 〜 ' + d.rangeEnd.replace(/-/g, '.') + (d.final ? '' : '（' + jpDate(d.rangeEnd) + '時点）'), W / 2, 346);
+    ctx.fillText(d.rangeStart.replace(/-/g, '.') + ' 〜 ' + d.rangeEnd.replace(/-/g, '.') + (d.final ? '' : '（' + jpDate(d.rangeEnd) + '時点）'), 60, 346);
 
     // 数字のタイル（3 × 2）
     var views = short(s.totalViews), likes = short(s.totalLikes);
@@ -443,9 +444,14 @@
       var bx = x0, row = 0;
       for (var i = 0; i < d.buzzwords.length; i++) {
         var top3 = i < 3;
+        // 順位（小さめの数字）＋言葉
+        var rank = String(i + 1);
+        ctx.font = font(800, top3 ? 22 : 20);
+        var rw = ctx.measureText(rank).width + 10;
         ctx.font = font(700, top3 ? 28 : 24);
         var label = fit(ctx, d.buzzwords[i].word, 360);
-        var cw = ctx.measureText(label).width + 40;
+        var lw = ctx.measureText(label).width;
+        var cw = rw + lw + 40;
         if (bx + cw > xr) {
           row++;
           bx = x0;
@@ -455,9 +461,14 @@
         ctx.fillStyle = top3 ? ACC : (bg ? 'rgba(247,224,239,0.92)' : '#f7e0ef');
         roundRect(ctx, bx, y, cw, rowH, rowH / 2);
         ctx.fill();
-        ctx.textAlign = 'center';
+        var base = y + rowH / 2 + (top3 ? 10 : 9);
+        ctx.textAlign = 'left';
+        ctx.font = font(800, top3 ? 22 : 20);
+        ctx.fillStyle = top3 ? 'rgba(255,255,255,0.85)' : ACC;
+        ctx.fillText(rank, bx + 20, base - 1);
+        ctx.font = font(700, top3 ? 28 : 24);
         ctx.fillStyle = top3 ? '#fff' : TEXT;
-        ctx.fillText(label, bx + cw / 2, y + rowH / 2 + (top3 ? 10 : 9));
+        ctx.fillText(label, bx + 20 + rw, base);
         bx += cw + 12;
       }
     }
