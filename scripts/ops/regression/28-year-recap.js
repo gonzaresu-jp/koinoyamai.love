@@ -27,8 +27,22 @@ module.exports = {
     ok("ジャンルは多い順、「お知らせ」は数えない", s.streams.categories[0].name === "雑談" && s.streams.categories[0].count === 3 && !s.streams.categories.some((c) => c.name === "お知らせ"));
     ok("再生数の多い順・最長の配信", s.streams.topViewed.map((x) => x.video_id).join() === "b,a,c" && s.streams.longest.video_id === "b");
     ok("ゲーム・コラボ", s.streams.games[0].name === "Minecraft" && s.streams.collaborators[0].name === "ゆい");
-    ok("流行語は上位 20 語", yr.summarizeBuzzwords({ 2026: { buzzwords: Array.from({ length: 25 }, (_, i) => ({ word: `w${i}`, count: i })) } }, 2026).length === 20
+    ok("流行語は上位 40 語", yr.BUZZ_N === 40 && yr.summarizeBuzzwords({ 2026: { buzzwords: Array.from({ length: 60 }, (_, i) => ({ word: `w${i}`, count: i })) } }, 2026).length === 40
       && yr.summarizeBuzzwords({}, 2026).length === 0);
+    // 配信カレンダー（ヒートマップ）用の日ごとの数: 同じ日の 2 本はまとめる・前の年は入れない・日付順
+    ok("日ごとの配信（ヒートマップ用）", JSON.stringify(s.streams.daily) === JSON.stringify([
+      { date: "2026-01-05", count: 2, sec: 10800 }, { date: "2026-03-10", count: 1, sec: 1800 }]), JSON.stringify(s.streams.daily));
+    // 画面: ヒートマップの枠・流行語の「もっと見る」・画像にジャンルを描かない
+    {
+      const fs = require("fs");
+      const path = require("path");
+      const js = fs.readFileSync(path.join(ctx.projectDir, "webui/js/recap.js"), "utf8");
+      const page = fs.readFileSync(path.join(ctx.projectDir, "webui/pages/recap.html"), "utf8");
+      const draw = js.slice(js.indexOf("function drawImage"), js.indexOf("function prepareImage"));
+      ok("ページにヒートマップと流行語の「もっと見る」がある", /id="recap-heat"/.test(page) && /id="recap-buzz-more"/.test(page) && /renderHeat\(d\)/.test(js));
+      ok("保存画像: ヒートマップを描き、配信のジャンルは描かない", /calendar\(d\.year/.test(draw) && !/ジャンル/.test(draw) && !/s\.categories/.test(draw));
+      ok("保存画像の背景イラストは同じサイトのファイル（Canvas を汚染しない）", /var BG_SRC = '\/[^/]/.test(js) && !/crossOrigin/.test(js));
+    }
     const bw = yr.summarizeBuzzwords({ 2026: { buzzwords: [{ word: "タロット", count: 9, examples: [
       { video_id: "a", title: "t-a", url: "https://www.youtube.com/watch?v=a" },
       { video_id: "zz", title: "bad", url: "javascript:alert(1)" },

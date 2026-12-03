@@ -1,12 +1,13 @@
 // 1 年のまとめ（/recap/<年>/）。データは GET /api/recap/<年>（services/year-recap.js）
 // 年は URL の /recap/2026/ か ?year=2026。無ければ今年（JST）。
-// 「画像で保存」は Canvas に 1080×1350 のまとめ画像を描いて保存する（外部ライブラリなし。
-//  外部の画像を描かないので Canvas が汚染されず、どのブラウザでも書き出せる）。
+// 「画像で保存」は Canvas に 1080×1560 のまとめ画像を描いて保存する（外部ライブラリなし。
+//  描く画像は同じサイトの背景イラストだけなので Canvas が汚染されず、どのブラウザでも書き出せる）。
 (function () {
   'use strict';
 
   var $ = function (id) { return document.getElementById(id); };
   var DOW = ['日', '月', '火', '水', '木', '金', '土'];
+  var BUZZ_FIRST = 20; // 流行語は最初にこの数だけ出す
   var PLATFORM_LABEL = [
     ['x', 'X のポスト'],
     ['xSub', 'X（サブ）'],
@@ -82,6 +83,70 @@
   /** 外部リンクは https:// だけ（それ以外は # にする） */
   function safeUrl(u) { return /^https:\/\//.test(String(u || '')) ? u : '#'; }
 
+  // ---- 配信カレンダー（ヒートマップ）: 画面と画像で同じ計算を使う ----
+  var HEAT_LEVELS = [
+    { max: 2 * 3600, label: '〜2時間' },
+    { max: 3 * 3600, label: '〜3時間' },
+    { max: 4 * 3600, label: '〜4時間' },
+    { max: Infinity, label: '4時間〜' }
+  ];
+  /** その日の配信時間 → 0（配信なし）〜 4 */
+  function heatLevel(day) {
+    if (!day || !day.count) return 0;
+    for (var i = 0; i < HEAT_LEVELS.length; i++) if (day.sec < HEAT_LEVELS[i].max) return i + 1;
+    return HEAT_LEVELS.length;
+  }
+  /**
+   * 1 年分のマス（列 = 週・日曜はじまり、行 = 曜日）。
+   * @returns {{cols:number, cells:Array<{date:string,col:number,row:number,day:any,level:number,future:boolean}>, months:Array<{month:number,col:number}>}}
+   */
+  function calendar(year, daily, rangeEnd) {
+    var byDate = {};
+    (daily || []).forEach(function (x) { byDate[x.date] = x; });
+    var start = Date.UTC(year, 0, 1), end = Date.UTC(year + 1, 0, 1);
+    var offset = new Date(start).getUTCDay();
+    var cells = [], months = [];
+    for (var t = start, i = 0; t < end; t += 86400000, i++) {
+      var dt = new Date(t), date = dt.toISOString().slice(0, 10);
+      var col = Math.floor((i + offset) / 7), row = dt.getUTCDay();
+      if (dt.getUTCDate() === 1) months.push({ month: dt.getUTCMonth() + 1, col: col });
+      var day = byDate[date] || null;
+      cells.push({ date: date, col: col, row: row, day: day, level: heatLevel(day), future: !!rangeEnd && date > rangeEnd });
+    }
+    return { cols: cells[cells.length - 1].col + 1, cells: cells, months: months };
+  }
+
+  function renderHeat(d) {
+    var cal = calendar(d.year, d.streams.daily, d.rangeEnd);
+    var el = $('recap-heat');
+    el.style.setProperty('--cols', cal.cols);
+    var html = cal.months.map(function (m) {
+      return '<span class="recap-heat-month" data-gc="' + (m.col + 2) + '">' + m.month + '月</span>';
+    }).join('');
+    html += ['', '月', '', '水', '', '金', ''].map(function (t, r) {
+      return '<span class="recap-heat-dow" data-gr="' + (r + 2) + '">' + t + '</span>';
+    }).join('');
+    html += cal.cells.map(function (c) {
+      var tip = jpDate(c.date) + '（' + DOW[c.row] + '）' + (c.day ? ' ' + c.day.count + '回・' + hm(c.day.sec) : c.future ? '' : ' 配信なし');
+      return '<span class="recap-heat-cell lv' + c.level + (c.future ? ' is-future' : '') + '" data-gc="' + (c.col + 2) + '" data-gr="' + (c.row + 2) + '" title="' + esc(tip) + '"></span>';
+    }).join('');
+    el.innerHTML = html;
+    // マスの位置は style 属性ではなく CSSOM で入れる（CSP の style-src を締めても崩れない）
+    Array.prototype.forEach.call(el.querySelectorAll('[data-gc]'), function (n) { n.style.gridColumn = n.getAttribute('data-gc'); });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-gr]'), function (n) { n.style.gridRow = n.getAttribute('data-gr'); });
+    var days = (d.streams.daily || []).length;
+    el.setAttribute('role', 'img');
+    el.setAttribute('aria-label', d.year + '年の配信カレンダー。配信した日は ' + days + '日');
+    $('recap-heat-legend').innerHTML = '<span>短い</span>' + [0, 1, 2, 3, 4].map(function (lv) {
+      return '<span class="recap-heat-cell lv' + lv + '" title="' + esc(lv ? HEAT_LEVELS[lv - 1].label : '配信なし') + '"></span>';
+    }).join('') + '<span>長い</span>';
+    // 狭い画面で横にスクロールするときは、集計中の年なら最近の週が見えるようにしておく
+    if (!d.final) {
+      var sc = el.parentNode;
+      sc.scrollLeft = sc.scrollWidth;
+    }
+  }
+
   function thumb(id) {
     return id ? 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/mqdefault.jpg' : '';
   }
@@ -125,6 +190,7 @@
       slots.push({ label: h + '時', value: s.byHour[h] + s.byHour[h + 1] + s.byHour[h + 2], title: h + '〜' + (h + 2) + '時台 ' + (s.byHour[h] + s.byHour[h + 1] + s.byHour[h + 2]) + '回' });
     }
     bars($('recap-hour'), slots, { showCount: true });
+    renderHeat(d);
 
     var catMax = s.categories.length ? s.categories[0].count : 0;
     $('recap-categories').innerHTML = s.categories.length ? s.categories.map(function (c) {
@@ -160,17 +226,29 @@
     }).join('');
 
     $('recap-buzz-wrap').hidden = !d.buzzwords.length;
-    $('recap-buzz').innerHTML = d.buzzwords.map(function (b) {
+    $('recap-buzz').innerHTML = d.buzzwords.map(function (b, i) {
+      var li = i < BUZZ_FIRST ? '<li>' : '<li class="is-more" hidden>';
       // 順位は「その年らしさ」の点数で決まり、出てきた回数の順ではないので回数は出さない
       var vids = b.videos || [];
-      if (!vids.length) return '<li><span class="recap-buzz-word">' + esc(b.word) + '</span></li>';
+      if (!vids.length) return li + '<span class="recap-buzz-word">' + esc(b.word) + '</span></li>';
       // 押すとその言葉が出てきた配信が開く
-      return '<li><details><summary><span class="recap-buzz-word">' + esc(b.word) + '</span></summary><ul class="recap-buzz-videos">' +
+      return li + '<details><summary><span class="recap-buzz-word">' + esc(b.word) + '</span></summary><ul class="recap-buzz-videos">' +
         vids.map(function (v) {
           return '<li><a href="' + esc(safeUrl(v.url)) + '" target="_blank" rel="noopener noreferrer">' + esc(v.title || 'YouTube で見る') + '</a>' +
             (v.date ? '<span class="recap-buzz-date">' + esc(jpDate(v.date)) + '</span>' : '') + '</li>';
         }).join('') + '</ul></details></li>';
     }).join('');
+    // 最初は BUZZ_FIRST 語だけ。残りは「もっと見る」で開く
+    var more = $('recap-buzz-more'), rest = d.buzzwords.length - BUZZ_FIRST;
+    more.hidden = rest <= 0;
+    if (rest > 0) {
+      more.textContent = 'もっと見る（あと ' + rest + ' 語）';
+      more.onclick = function () {
+        Array.prototype.forEach.call($('recap-buzz').querySelectorAll('li.is-more'), function (n) { n.hidden = false; });
+        more.hidden = true;
+        more.setAttribute('aria-expanded', 'true');
+      };
+    }
 
     var p = d.posts;
     var postTiles = p ? PLATFORM_LABEL.filter(function (pl) { return p[pl[0]] > 0; }).map(function (pl) {
@@ -204,8 +282,19 @@
     return text + '…';
   }
 
-  function drawImage(d) {
-    var W = 1080, H = 1350, ACC = '#B11E7C', TEXT = '#2c2c3e', MUTED = '#6b6b7b', SOFT = '#fbf6fa', LINE = '#ececf2';
+  // 画像の背景イラスト（同じサイトのファイル。読めなければ背景なしで描く）
+  var BG_SRC = '/recap-bg.webp';
+  function loadBg() {
+    return new Promise(function (resolve) {
+      var img = new Image();
+      img.onload = function () { resolve(img.naturalWidth ? img : null); };
+      img.onerror = function () { resolve(null); };
+      img.src = BG_SRC;
+    });
+  }
+
+  function drawImage(d, bg) {
+    var W = 1080, H = 1560, ACC = '#B11E7C', TEXT = '#2c2c3e', MUTED = '#6b6b7b', SOFT = '#fbf6fa', LINE = '#ececf2';
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
     var ctx = c.getContext('2d');
@@ -213,6 +302,14 @@
 
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, W, H);
+    if (bg) {
+      // イラストは右側に高さいっぱいで置き、文字が読めるよう薄くする
+      var bgH = H, bgW = bg.naturalWidth * (bgH / bg.naturalHeight);
+      ctx.save();
+      ctx.globalAlpha = 0.22;
+      ctx.drawImage(bg, W - bgW * 0.85, 0, bgW, bgH);
+      ctx.restore();
+    }
     ctx.fillStyle = ACC;
     ctx.fillRect(0, 0, W, 14);
 
@@ -243,7 +340,7 @@
     var tx = 60, ty = 390, tw = 304, th = 150, gap = 24;
     tiles.forEach(function (t, i) {
       var x = tx + (i % 3) * (tw + gap), y = ty + Math.floor(i / 3) * (th + gap);
-      ctx.fillStyle = SOFT;
+      ctx.fillStyle = bg ? 'rgba(251,246,250,0.88)' : SOFT;
       roundRect(ctx, x, y, tw, th, 20);
       ctx.fill();
       ctx.textAlign = 'center';
@@ -266,15 +363,19 @@
       }
     });
 
+    function heading(text, y) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = ACC;
+      ctx.fillRect(60, y - 26, 8, 30);
+      ctx.fillStyle = TEXT;
+      ctx.font = font(700, 30);
+      ctx.fillText(text, 80, y);
+    }
+
     // 月ごとの配信
-    var cy = 760;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = ACC;
-    ctx.fillRect(60, cy - 26, 8, 30);
-    ctx.fillStyle = TEXT;
-    ctx.font = font(700, 30);
-    ctx.fillText('月ごとの配信（YouTube）', 80, cy);
-    var chartTop = cy + 40, chartH = 170, bw = 60, bgap = (W - 120 - bw * 12) / 11;
+    var cy = 770;
+    heading('月ごとの配信（YouTube）', cy);
+    var chartTop = cy + 40, chartH = 140, bw = 60, bgap = (W - 120 - bw * 12) / 11;
     var max = 0;
     s.monthly.forEach(function (m) { if (m.count > max) max = m.count; });
     s.monthly.forEach(function (m, i) {
@@ -294,58 +395,87 @@
       ctx.fillText(m.month + '月', x + bw / 2, chartTop + chartH + 30);
     });
 
-    // ジャンルと流行語
-    var ly = 1080;
-    function heading(text, x) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = ACC;
-      ctx.fillRect(x, ly - 26, 8, 30);
-      ctx.fillStyle = TEXT;
-      ctx.font = font(700, 30);
-      ctx.fillText(text, x + 20, ly);
-    }
-    heading('配信のジャンル（YouTube）', 60);
-    s.categories.slice(0, 4).forEach(function (cat, i) {
-      var y = ly + 52 + i * 44;
-      ctx.textAlign = 'left';
-      ctx.fillStyle = ACC;
-      ctx.font = font(800, 26);
-      ctx.fillText(String(i + 1), 64, y);
-      ctx.fillStyle = TEXT;
-      ctx.font = font(700, 26);
-      ctx.fillText(fit(ctx, cat.name, 300), 100, y);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = MUTED;
-      ctx.font = font(400, 24);
-      ctx.fillText(cat.count + '回', 500, y);
+    // 配信カレンダー（ヒートマップ）
+    var hy = 1050;
+    heading('配信カレンダー（YouTube）', hy);
+    var cal = calendar(d.year, s.daily, d.rangeEnd);
+    var step = Math.floor((W - 120) / cal.cols), cell = step - 3;
+    var gx = 60 + Math.floor((W - 120 - step * cal.cols) / 2), gy = hy + 52;
+    var HEAT = [LINE, '#f4cfe5', '#e58cc2', '#c94a99', ACC];
+    ctx.textAlign = 'left';
+    ctx.fillStyle = MUTED;
+    ctx.font = font(400, 18);
+    cal.months.forEach(function (m) { ctx.fillText(m.month + '月', gx + m.col * step, gy - 8); });
+    cal.cells.forEach(function (c) {
+      var x = gx + c.col * step, y = gy + c.row * step;
+      roundRect(ctx, x, y, cell, cell, 3);
+      if (c.future) {
+        ctx.strokeStyle = LINE;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = HEAT[c.level];
+        ctx.fill();
+      }
     });
+    // 凡例（見出しの右）
+    var lx = W - 60, ly2 = hy - 4;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = MUTED;
+    ctx.font = font(400, 18);
+    ctx.fillText('長い', lx, ly2);
+    lx -= ctx.measureText('長い').width + 8;
+    for (var lv = 4; lv >= 0; lv--) {
+      lx -= 18;
+      roundRect(ctx, lx, ly2 - 16, 18, 18, 3);
+      ctx.fillStyle = HEAT[lv];
+      ctx.fill();
+      lx -= 4;
+    }
+    ctx.fillStyle = MUTED;
+    ctx.fillText('短い', lx - 4, ly2);
+
+    // 今年の流行語（チップを横に並べ、3 行に収まるだけ）
     if (d.buzzwords.length) {
-      heading('今年の流行語', 580);
-      d.buzzwords.slice(0, 4).forEach(function (b, i) {
-        var y = ly + 52 + i * 44;
-        ctx.textAlign = 'left';
-        ctx.fillStyle = ACC;
-        ctx.font = font(800, 26);
-        ctx.fillText(String(i + 1), 584, y);
-        ctx.fillStyle = TEXT;
-        ctx.font = font(700, 26);
-        ctx.fillText(fit(ctx, b.word, 400), 620, y);
-      });
+      var by = 1290;
+      heading('今年の流行語', by);
+      var x0 = 60, xr = W - 60, rowH = 52, rowGap = 12, maxRows = 3;
+      var bx = x0, row = 0;
+      for (var i = 0; i < d.buzzwords.length; i++) {
+        var top3 = i < 3;
+        ctx.font = font(700, top3 ? 28 : 24);
+        var label = fit(ctx, d.buzzwords[i].word, 360);
+        var cw = ctx.measureText(label).width + 40;
+        if (bx + cw > xr) {
+          row++;
+          bx = x0;
+          if (row >= maxRows) break;
+        }
+        var y = by + 28 + row * (rowH + rowGap);
+        ctx.fillStyle = top3 ? ACC : (bg ? 'rgba(247,224,239,0.92)' : '#f7e0ef');
+        roundRect(ctx, bx, y, cw, rowH, rowH / 2);
+        ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = top3 ? '#fff' : TEXT;
+        ctx.fillText(label, bx + cw / 2, y + rowH / 2 + (top3 ? 10 : 9));
+        bx += cw + 12;
+      }
     }
 
     ctx.textAlign = 'center';
     ctx.fillStyle = MUTED;
     ctx.font = font(400, 22);
-    ctx.fillText('配信・再生・高評価は YouTube のアーカイブから集計　koinoyamai.love/recap/' + d.year + '/', W / 2, H - 36);
+    ctx.fillText('配信・再生・高評価は YouTube のアーカイブから集計　koinoyamai.love/recap/' + d.year + '/', W / 2, H - 30);
     return c;
   }
 
   /** 画像を作っておく（フォントの読み込みを待ってから描く）。Promise<Blob|null> */
   function prepareImage(d) {
     var ready = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
-    return ready.then(function () {
+    return Promise.all([ready, loadBg()]).then(function (r) {
+      var bg = r[1];
       return new Promise(function (resolve) {
-        try { drawImage(d).toBlob(function (b) { resolve(b || null); }, 'image/png'); } catch (e) { resolve(null); }
+        try { drawImage(d, bg).toBlob(function (b) { resolve(b || null); }, 'image/png'); } catch (e) { resolve(null); }
       });
     });
   }

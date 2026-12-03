@@ -22,6 +22,7 @@ const { EXCLUDE_SQL } = require("./notification-stats");
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MIN_YEAR = 2021; // アーカイブの最も古い年
 const TOP_N = 5;
+const BUZZ_N = 40; // 流行語の数（スナップショットには年ごとに最大 100 語ある）
 
 function all(db, sql, params = []) {
   return new Promise((resolve, reject) => db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows || []))));
@@ -64,7 +65,15 @@ function summarizeVideos(videos, year) {
   const monthly = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, count: 0, sec: 0 }));
   const byDow = new Array(7).fill(0);
   const byHour = new Array(24).fill(0);
+  const byDay = new Map(); // "YYYY-MM-DD" -> { count, sec }（カレンダーのヒートマップ用）
   for (const v of lives) {
+    const day = String(v.stream_date_jst).slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      const e = byDay.get(day) || { date: day, count: 0, sec: 0 };
+      e.count++;
+      e.sec += Number(v.duration_sec) || 0;
+      byDay.set(day, e);
+    }
     const mm = Number(String(v.stream_date_jst).slice(5, 7));
     if (mm >= 1 && mm <= 12) {
       monthly[mm - 1].count++;
@@ -109,6 +118,7 @@ function summarizeVideos(videos, year) {
       monthly,
       byDow,
       byHour,
+      daily: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)),
       categories,
       games,
       collaborators,
@@ -122,7 +132,7 @@ function summarizeVideos(videos, year) {
 }
 
 /**
- * 流行語（スナップショットの年別データ）→ 上位 20 語。
+ * 流行語（スナップショットの年別データ）→ 上位 BUZZ_N 語。
  * nassy が付ける examples（その言葉が出てきた配信）は 3 本まで、URL は https だけにして配信日を足す。
  * @param {any} buzzwords @param {number} year @param {any[]} [videos] 配信日を引くための動画一覧
  */
@@ -130,7 +140,7 @@ function summarizeBuzzwords(buzzwords, year, videos) {
   const y = buzzwords && buzzwords[String(year)];
   const list = y && Array.isArray(y.buzzwords) ? y.buzzwords : [];
   const byId = new Map((Array.isArray(videos) ? videos : []).filter((v) => v && v.video_id).map((v) => [v.video_id, v]));
-  return list.slice(0, 20).map((b) => ({
+  return list.slice(0, BUZZ_N).map((b) => ({
     word: String(b.word || ""),
     count: Number(b.count) || 0,
     videos: (Array.isArray(b.examples) ? b.examples : []).slice(0, 3)
@@ -225,4 +235,4 @@ async function getRecap(db, year, opt = {}) {
 
 function _clearCache() { cache.clear(); inflight.clear(); }
 
-module.exports = { buildRecap, getRecap, summarizeVideos, summarizeBuzzwords, availableYears, jstToday, _clearCache, MIN_YEAR };
+module.exports = { BUZZ_N, buildRecap, getRecap, summarizeVideos, summarizeBuzzwords, availableYears, jstToday, _clearCache, MIN_YEAR };
