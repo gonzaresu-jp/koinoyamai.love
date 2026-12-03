@@ -149,12 +149,14 @@ function summarizeBuzzwords(buzzwords, year, videos) {
 }
 
 /** 通知の記録 → プラットフォームごとの数（その年・JST） */
-async function countPosts(db, year) {
-  const rows = await all(db,
+async function platformRows(db, year) {
+  return all(db,
     `SELECT COALESCE(NULLIF(TRIM(platform), ''), 'unknown') AS platform, COUNT(*) AS n FROM notifications
      WHERE ${EXCLUDE_SQL} AND created_at >= datetime(?, '-9 hours') AND created_at < datetime(?, '-9 hours')
      GROUP BY 1`,
     [`${year}-01-01 00:00:00`, `${year + 1}-01-01 00:00:00`]);
+}
+function postsFrom(rows) {
   const by = Object.fromEntries(rows.map((r) => [r.platform, Number(r.n) || 0]));
   return {
     x: by.twitterMain || 0,
@@ -164,6 +166,91 @@ async function countPosts(db, year) {
     fanbox: by.fanbox || 0,
     bilibili: by.bilibili || 0,
     total: rows.reduce((a, r) => a + (Number(r.n) || 0), 0),
+  };
+}
+
+/** 通知の記録 → 曜日 × 時（JST）ごとの数（いちばん多い曜日・時間帯を出すため） */
+async function countDowHour(db, year) {
+  return all(db,
+    `SELECT CAST(strftime('%w', created_at, '+9 hours') AS INTEGER) AS dow, CAST(strftime('%H', created_at, '+9 hours') AS INTEGER) AS h, COUNT(*) AS n
+     FROM notifications
+     WHERE ${EXCLUDE_SQL} AND created_at >= datetime(?, '-9 hours') AND created_at < datetime(?, '-9 hours')
+     GROUP BY 1, 2`,
+    [`${year}-01-01 00:00:00`, `${year + 1}-01-01 00:00:00`]);
+}
+
+// 通知の種別（通知の統計ページ webui/js/notification-stats.js と同じまとめ方・表示名）
+const NOTIFY_TYPE_LABEL = {
+  twitcasting: "ツイキャス", youtube: "YouTube", "youtube-community": "YTコミュニティ",
+  "twitter-main": "X（メイン）", "twitter-sub": "X（サブ）", fanbox: "FANBOX", twitch: "Twitch",
+  bilibili: "bilibili", schedule: "スケジュール", gipt: "GIPT", unknown: "その他",
+};
+function notifyType(platform) {
+  const s = String(platform || "").toLowerCase().trim();
+  if (!s) return "unknown";
+  if (s.includes("twitcasting") || s.startsWith("c:")) return "twitcasting";
+  if ((s.includes("youtube") && s.includes("community")) || s.includes("ytcommunity")) return "youtube-community";
+  if (s.includes("youtube")) return "youtube";
+  if (s.includes("fanbox") || s.includes("pixiv")) return "fanbox";
+  if (s.includes("twitter") || s.includes("x.com")) return (s.includes("koinoyamai17") || s.includes("sub")) ? "twitter-sub" : "twitter-main";
+  if (s.includes("schedule") || s.includes("スケジュール")) return "schedule";
+  if (s.includes("gipt")) return "gipt";
+  if (s.includes("twitch")) return "twitch";
+  if (s.includes("bilibili")) return "bilibili";
+  return "unknown";
+}
+
+const DAY_MS = 86400000;
+const dayNum = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / DAY_MS;
+
+/**
+ * 通知の 1 年のまとめ（純粋関数）。通知の記録が無い年は null。
+ * @param {{date:string,count:number}[]} daily 日ごとの数（日付順）
+ * @param {{platform:string,n:number}[]} platformRows プラットフォームごとの数
+ * @param {{dow:number,h:number,n:number}[]} dowHourRows 曜日 × 時ごとの数
+ * @param {string} rangeStart @param {string} rangeEnd 集計の期間（1 日平均の分母。年の途中は今日まで）
+ */
+function summarizeNotify(daily, platformRows, dowHourRows, rangeStart, rangeEnd) {
+  const days = Array.isArray(daily) ? daily.filter((d) => d && d.count > 0) : [];
+  if (!days.length) return null;
+  const total = days.reduce((a, d) => a + d.count, 0);
+  // いちばん多い日（同数なら早い日）
+  const maxDay = days.reduce((a, d) => (d.count > a.count ? d : a), days[0]);
+  // 最長の連続日数（通知が 1 件以上あった日が続いた長さ。同じ長さなら早いほう）
+  let best = { days: 1, from: days[0].date, to: days[0].date };
+  let cur = { days: 1, from: days[0].date };
+  for (let i = 1; i < days.length; i++) {
+    if (dayNum(days[i].date) - dayNum(days[i - 1].date) === 1) cur.days++;
+    else cur = { days: 1, from: days[i].date };
+    if (cur.days > best.days) best = { days: cur.days, from: cur.from, to: days[i].date };
+  }
+  // 種別ごと（表記ゆれをまとめてから多い順）
+  const byType = new Map();
+  for (const r of Array.isArray(platformRows) ? platformRows : []) {
+    const k = notifyType(r.platform);
+    byType.set(k, (byType.get(k) || 0) + (Number(r.n) || 0));
+  }
+  const topTypeEntry = [...byType].filter(([k]) => k !== "unknown").sort((a, b) => b[1] - a[1])[0];
+  // 曜日・時間帯
+  const byDow = new Array(7).fill(0);
+  const byHour = new Array(24).fill(0);
+  for (const r of Array.isArray(dowHourRows) ? dowHourRows : []) {
+    const dow = Number(r.dow), h = Number(r.h), n = Number(r.n) || 0;
+    if (dow >= 0 && dow < 7) byDow[dow] += n;
+    if (h >= 0 && h < 24) byHour[h] += n;
+  }
+  const argmax = (arr) => arr.reduce((bi, v, i) => (v > arr[bi] ? i : bi), 0);
+  const elapsed = Math.max(1, dayNum(rangeEnd) - dayNum(rangeStart) + 1);
+  const topDow = argmax(byDow), topHour = argmax(byHour);
+  return {
+    total,
+    days: days.length,
+    perDay: Math.round((total / elapsed) * 100) / 100,
+    longestStreak: best,
+    maxDay: { date: maxDay.date, count: maxDay.count },
+    topType: topTypeEntry ? { key: topTypeEntry[0], label: NOTIFY_TYPE_LABEL[topTypeEntry[0]] || topTypeEntry[0], count: topTypeEntry[1] } : null,
+    topDow: byDow[topDow] ? { dow: topDow, count: byDow[topDow] } : null,
+    topHour: byHour[topHour] ? { hour: topHour, count: byHour[topHour] } : null,
   };
 }
 
@@ -190,16 +277,21 @@ async function buildRecap(db, year, src = {}) {
   const today = jstToday(now);
   const final = today > `${year}-12-31`;
   const v = summarizeVideos(src.videos, year);
-  const [posts, notifyDaily] = db ? await Promise.all([countPosts(db, year), countDaily(db, year)]) : [null, null];
+  const [platRows, notifyDaily, dowHour] = db
+    ? await Promise.all([platformRows(db, year), countDaily(db, year), countDowHour(db, year)])
+    : [null, null, null];
+  const posts = platRows ? postsFrom(platRows) : null;
+  const rangeEnd = final ? `${year}-12-31` : today;
   return {
     year,
     final,
     rangeStart: `${year}-01-01`,
-    rangeEnd: final ? `${year}-12-31` : today,
+    rangeEnd,
     generatedAt: now.toISOString(),
     ...v,
     posts,
     notifyDaily,
+    notify: notifyDaily ? summarizeNotify(notifyDaily, platRows, dowHour, `${year}-01-01`, rangeEnd) : null,
     buzzwords: summarizeBuzzwords(src.buzzwords, year, src.videos),
   };
 }
@@ -243,4 +335,4 @@ async function getRecap(db, year, opt = {}) {
 
 function _clearCache() { cache.clear(); inflight.clear(); }
 
-module.exports = { GAMES_N, GAME_ALIASES, BUZZ_N, buildRecap, getRecap, summarizeVideos, summarizeBuzzwords, availableYears, jstToday, _clearCache, MIN_YEAR };
+module.exports = { summarizeNotify, notifyType, GAMES_N, GAME_ALIASES, BUZZ_N, buildRecap, getRecap, summarizeVideos, summarizeBuzzwords, availableYears, jstToday, _clearCache, MIN_YEAR };

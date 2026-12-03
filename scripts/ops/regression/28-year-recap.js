@@ -35,6 +35,26 @@ module.exports = {
     }
     ok("流行語は上位 40 語", yr.BUZZ_N === 40 && yr.summarizeBuzzwords({ 2026: { buzzwords: Array.from({ length: 60 }, (_, i) => ({ word: `w${i}`, count: i })) } }, 2026).length === 40
       && yr.summarizeBuzzwords({}, 2026).length === 0);
+
+    // 通知の 1 年のまとめ（YouTube 以外の数字。通知の統計ページと同じ種別のまとめ方）
+    const nd = [["2026-01-01", 2], ["2026-01-02", 5], ["2026-01-03", 1], ["2026-01-10", 5], ["2026-01-11", 3]]
+      .map(([date, count]) => ({ date, count }));
+    const ns = yr.summarizeNotify(nd,
+      [{ platform: "twitterMain", n: 6 }, { platform: "twitter", n: 2 }, { platform: "youtube", n: 7 }, { platform: "unknown", n: 99 }],
+      [{ dow: 2, h: 23, n: 9 }, { dow: 2, h: 21, n: 1 }, { dow: 5, h: 12, n: 6 }],
+      "2026-01-01", "2026-01-16");
+    ok("通知のまとめ: 総数・日数・1 日平均（年の途中は今日までの日数で割る）",
+      ns.total === 16 && ns.days === 5 && ns.perDay === 1, JSON.stringify(ns));
+    ok("通知のまとめ: 最長の連続日数と期間（同じ長さなら早いほう）",
+      ns.longestStreak.days === 3 && ns.longestStreak.from === "2026-01-01" && ns.longestStreak.to === "2026-01-03", JSON.stringify(ns.longestStreak));
+    ok("通知のまとめ: いちばん多い日（同数なら早い日）", ns.maxDay.date === "2026-01-02" && ns.maxDay.count === 5);
+    ok("通知のまとめ: いちばん多い種類は表記ゆれをまとめ、その他は除く",
+      ns.topType && ns.topType.key === "twitter-main" && ns.topType.label === "X（メイン）" && ns.topType.count === 8, JSON.stringify(ns.topType));
+    ok("通知のまとめ: いちばん多い曜日・時間帯", ns.topDow.dow === 2 && ns.topDow.count === 10 && ns.topHour.hour === 23 && ns.topHour.count === 9);
+    ok("通知のまとめ: 通知の無い年は null", yr.summarizeNotify([], [], [], "2026-01-01", "2026-12-31") === null
+      && yr.summarizeNotify(null, null, null, "2026-01-01", "2026-12-31") === null);
+    ok("通知の種別は通知の統計ページと同じ", yr.notifyType("koinoyamai17") === "unknown" && yr.notifyType("twitter-sub") === "twitter-sub"
+      && yr.notifyType("youtube community") === "youtube-community" && yr.notifyType("c:mai") === "twitcasting");
     // 画面: ヒートマップの枠・流行語の「もっと見る」・画像にジャンルを描かない
     {
       const fs = require("fs");
@@ -91,13 +111,16 @@ module.exports = {
     ok("日ごとの通知の数（ヒートマップ用）も JST の日付で数える", JSON.stringify(real.notifyDaily) === JSON.stringify([
       { date: "2026-01-01", count: 1 }, { date: "2026-12-31", count: 1 }]), JSON.stringify(real.notifyDaily));
     ok("DB が無いときは通知のヒートマップを出さない", during.notifyDaily === null);
+    ok("実際の SQLite で通知のまとめ（曜日・時間帯も JST）", real.notify && real.notify.total === 2 && real.notify.topType.key === "twitter-main"
+      && real.notify.topDow.dow === 4 && real.notify.topDow.count === 2 && real.notify.topHour.hour === 0, JSON.stringify(real.notify));
+    ok("DB が無いときは通知のまとめを出さない", during.notify === null);
     mem.close();
 
     // キャッシュ: 10 分以内・同じスナップショットなら作り直さない／スナップショットが変われば作り直す／同時アクセスは 1 回にまとめる
     yr._clearCache();
     let builds = 0;
-    // 1 回の集計で通知の問い合わせは 2 本（プラットフォーム別・日別）。プラットフォーム別の 1 本で集計の回数を数える
-    const countingDb = { all: (sql, p, cb) => { if (!/date\(created_at/.test(sql)) builds++; cb(null, []); } };
+    // 1 回の集計で通知の問い合わせは 3 本（プラットフォーム別・日別・曜日×時）。プラットフォーム別の 1 本で集計の回数を数える
+    const countingDb = { all: (sql, p, cb) => { if (/AS platform,/.test(sql)) builds++; cb(null, []); } };
     let snapObj = { generatedAt: "g1", videos, buzzwords: {} };
     const opt = (iso) => ({ getSnapshot: () => snapObj, now: new Date(iso) });
     await Promise.all([yr.getRecap(countingDb, 2026, opt("2026-06-01T00:00:00Z")), yr.getRecap(countingDb, 2026, opt("2026-06-01T00:00:00Z"))]);
