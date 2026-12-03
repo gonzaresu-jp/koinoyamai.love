@@ -1,6 +1,17 @@
-# 開発フロー（staging / 本番）
+# 開発ワークフロー
 
-1台のサーバー（elza）上に本番とテスト（staging）を同居させた運用フローのメモ。
+> AGENTS.md §12〜14 の手順を、最初から最後まで通して書いたもの。
+> 1台のサーバー（elza）上に本番とテスト（staging）を同居させた運用フローのメモ。
+
+## 初回セットアップ（クローンごとに 1 回）
+
+1. `bash scripts/setup.sh` … pre-push フックを有効化し（`core.hooksPath = scripts/hooks`）、スクリプトに実行権限を付与する。
+2. 秘密情報（`.env`）は Git 管理外のためクローンに入らない。サーバー上の正本から必要な範囲で手動配置する
+   （本番の `.env` を作業用 worktree へコピーしないこと。回帰テストは .env 無しで動く）。
+3. ブランチ保護とリモートブランチ自動削除は設定済み（2026-10-19。詳細は下記）:
+   - main: PR 必須（承認数0）・force push 禁止・削除禁止・`enforce_admins=false`（日次 data 自動 push を通すため。
+     人間・エージェントは規約として PR を守る）。
+   - リポジトリ設定の「Automatically delete head branches（`delete_branch_on_merge`）」は ON にする。
 
 ## 環境の関係
 
@@ -14,33 +25,41 @@
 | URL | https://koinoyamai.love | https://test.koinoyamai.love（ログインゲート付き） |
 | pm2 | mai-push-api / mai-push-worker / discord-bot | mai-push-api-test（+ mai-push-worker-test は必要時のみ） |
 
-- staging の `node_modules` と `.env` は**実体**（2026-09-22 に本番への symlink を廃止。AGENTS.md §6.5）。
+- staging の `node_modules` と `.env` は**実体**（2026-09-22 に本番への symlink を廃止。AGENTS.md §7.1）。
   `.env` は本番と別値で、本番の秘密値（`TAILNET_ADMIN_SECRET` 等）は持たない。`vapid.json` は staging に無い。
 - 通知の実送は pm2 の設定（`ecosystem.config.js` の `DISABLE_NOTIFICATIONS: '1'`）でも止めている（dotenv は既存の環境変数を上書きしない）。
   通知以外の外部への影響（スクレイピング等）を持つ `mai-push-worker-test` は必要時のみ起動する。
-- 本番への反映は `scripts/ops/auto-deploy.sh`（main の新コミット → CI 成功を確認 → staging → smoke → 本番。AGENTS.md §7.3.6）。
 - アーカイブ検索APIは別ホスト `192.168.1.70:8766`（api.py）を経由（どちらの環境からも同一）
 
-## 基本フロー（trunk-based）
+## 1 つの変更の流れ
 
 ```
-作業ブランチ（agent/xxx・feature/xxx。AGENTS.md §14 の worktree）で開発
-   ↓
-git push -u origin feature/xxx                  … pre-push の検査（AGENTS.md §13）
-bash scripts/deploy/deploy-staging.sh feature/xxx      … （任意）stagingに展開 + smoke 自動実行
-  （ブラウザで https://test.koinoyamai.love を目視確認）
-   ↓
-gh pr create → CI 通過 →（感度の高い変更は独立レビュー＋承認）→ マージ
-   ↓
-scripts/ops/auto-deploy.sh（cron・5 分ごと）が main の新コミットを検知
-  → CI 成功を確認 → staging → smoke → 本番（ff-only）→ API・ワーカー・discord-bot を再起動 → smoke
+issue（大きめの作業・不具合のみ）
+  → worktree を作る            bash scripts/ops/new-worktree.sh <slug>
+  → 実装・ドキュメント更新     AGENTS.md §12 の表に従う（ユーザーに見える変更は updatelogs.json も）
+  → 検証                       bash scripts/ci/check.sh（AGENTS.md §4）
+  → staging に展開（任意）      bash scripts/deploy/deploy-staging.sh <branch> + smoke 自動実行
+  → PR を作る                  含むべきファイル一覧・検証内容・影響範囲を書く
+  → CI 通過                    .github/workflows/ci.yml（main / staging）
+  → （感度の高い変更のみ）     独立レビュー（docs/REVIEW-GUIDE.md）→ 指摘対応 → PR コメントに転記
+  → マージ                     感度の高い変更はユーザー承認後
+  → 反映・リリース後の確認     scripts/ops/auto-deploy.sh（cron・5 分ごと）が main の新コミットを検知
+                                → CI 成功を確認 → staging → smoke → 本番（ff-only）
+                                → API・ワーカー・discord-bot を再起動 → smoke（AGENTS.md §6.3.6）
+  → worktree とブランチの後始末（担当はマージを確認した側）
 ```
-
-> 旧 `promote.sh`（ブランチを main へ ff マージして直接 push する方式）は、§13 の「すべて PR 経由」・
-> pre-push の main 直接 push 拒否と両立しないため、2026-11-27 に `scripts/archive/promote.sh` へ退役した。
 
 > GitHub 運用（issue / PR / 別エージェント独立レビュー / main ブランチ保護）は `AGENTS.md §13` を参照。
-> 感度の高い変更（DB・認証、依存、通知経路、外部API/インフラ）は PR＋レビュー必須。
+> 感度の高い変更（DB・認証、依存、通知経路、外部API/インフラ・ガード/CI 設定）は PR＋レビュー必須。
+
+## PR 前のセルフチェック
+
+- [ ] `AGENTS.md §12` の表に該当するドキュメントを更新した
+- [ ] ユーザーに見える変更なら `webui/updatelogs.json` を更新し `npm run build` した（下記の更新ルール）
+- [ ] `bash scripts/ci/check.sh` を通した（pre-push でも自動実行）
+- [ ] 本番・外部環境を触る前に `bash scripts/deploy/assert-port.sh prod|staging` を実行した
+- [ ] 感度の高い変更なら独立レビューを通した（`docs/REVIEW-GUIDE.md`）
+- [ ] 秘密情報・DB・`webui/data` を不用意にコミットしていない
 
 ### deploy-staging.sh
 
@@ -53,16 +72,31 @@ bash scripts/deploy/deploy-staging.sh <branch> [--worker] [--sync-db] [--dry-run
 - `--sync-db`：先に本番 `data.db` → `data-test.db` スナップショット
 - `--dry-run`：手順だけ表示
 - 実行後、API（:8081）の smoke（health / archive stats / videos / search）を自動実行。失敗時は exit 1
-- ⚠️ main に新しいコミットが来ると、自動デプロイが 5 分以内に staging を main で上書きする（AGENTS.md §7.3.6）
+- ⚠️ main に新しいコミットが来ると、自動デプロイが 5 分以内に staging を main で上書きする（AGENTS.md §6.3.6）
 
 ### 本番への反映（auto-deploy.sh）
 
-詳細は `AGENTS.md §7.3.6`（`docs/agents/07-automation.md`）。要点:
+詳細は `AGENTS.md §6.3.6`（`docs/agents/06-automation.md`）。要点:
 
 - 対象は **main にマージされたコミットだけ**。CI が成功していなければ配置しない
 - 本番ツリーに未コミットの変更・未 push のコミットがあれば止めて通知する（消さない）。`--ff-only` でのみ進む
 - 本番の API・ワーカー・discord-bot を再起動して smoke。失敗時は前のコミットに戻す
-- 失敗したコミットは新しいコミットが来るまで再試行しない。手動で再試行する方法も §7.3.6
+- 失敗したコミットは新しいコミットが来るまで再試行しない。手動で再試行する方法も §6.3.6
+
+## 積み上げ PR と worktree 後始末の注意
+
+- **積み上げ PR（別 PR の base になっているブランチ）**: 下段をマージする前に、上段の base を
+  `gh pr edit <上段PR> --base main` で付け替える。`--delete-branch` や GitHub の自動削除で
+  base ブランチが消えると上段 PR が自動クローズされ、reopen も base 変更もできなくなるため（実例: #159）。
+- **worktree の後始末**: PR を作ったセッションは通常マージ前に終わるため、**マージを確認した側**が
+  `git worktree remove <path>` と `git branch -D <branch>` を実行する（スカッシュマージ後は
+  `-d` が未マージ扱いで拒否するため、取り込み済みを確認してから `-D` を使う）。
+- **canonical staging ツリーの検査**: `bash scripts/ops/ensure-staging-tree.sh` は手動呼び出し用
+  （deploy / テスト前の安全確認。§14）。cron / pre-push からは呼ばない
+  （作業中ブランチ上だと毎回 fail して cron が死ぬため）。
+- **自動化ツリー・ネットワーク共有ツリー**: `git status` を含め git コマンドを実行しない
+  （index の更新が SSH 側の自動マージと競合して index が巻き戻り、自動デプロイが止まるため。
+  AGENTS.md §14・INCIDENTS 2026-11-29）。
 
 ## 運用ルール
 
@@ -94,7 +128,7 @@ bash scripts/deploy/deploy-staging.sh <branch> [--worker] [--sync-db] [--dry-run
 6. **PHP コア RCE 期間の隔離・復旧も sudo 必須 → 手動で行う**（`AGENTS.md §5.1`）
    - 隔離: `sudo bash scripts/nginx/apply-maintenance.sh --on`（公開 PHP ページを 503 化。解除は `--off`）
    - 復旧: `sudo bash scripts/php/patch-and-resume.sh`（パッチ適用 → 検証 → 解除 → pm2 再開 → 最終確認）
-7. **nginx への新ルート追加も sudo 必須 → 手動で行う**（`AGENTS.md §6.9`）
+7. **nginx への新ルート追加も sudo 必須 → 手動で行う**（`AGENTS.md §7.5`）
    - 旅先ディスプレイ: location は nginx テンプレートに取り込み済み
      （変更はテンプレート編集 → `scripts/nginx/deploy.sh`。資産の配置は
      smart-display リポジトリの `scripts/deploy-display.sh --apply` で行う）
@@ -102,44 +136,41 @@ bash scripts/deploy/deploy-staging.sh <branch> [--worker] [--sync-db] [--dry-run
    - `bash scripts/php/apply-php-security-patch.sh`（dry-run）→ `sudo bash ... --apply` → `bash scripts/php/verify-php-security-patch.sh`
    - 判定は `php -v` ではなく Debian changelog の CVE 記載で行う（Ubuntu は upstream 版番号が変わらない）
    - 緊急 RCE (CVE-2026-109618 / 109619) の詳細は `docs/SECURITY.md`
-8. **PHP の実行時ハードニングも sudo 必須 → 手動で行う**（`AGENTS.md §5.1`・2026-10-21 追加）
+9. **PHP の実行時ハードニングも sudo 必須 → 手動で行う**（`AGENTS.md §5.1`・2026-10-21 追加）
    - `bash scripts/php/apply-php-hardening.sh`（dry-run・事前チェック付き）→
      `sudo bash scripts/php/apply-php-hardening.sh --apply` →
      `bash scripts/php/verify-php-hardening.sh`（実測検証・root 不要）
    - 設定: `disable_functions` / `open_basedir` / `ffi.enable=preload` /
      **`enable_post_data_reading=Off`（multipart パーサ無効）** / `post_max_size` 縮小
    - 前提: `webui/*.php` は POST を読まない・`mb_*` を使わない（**回帰テスト [10] が固定**）
-9. **旧 PHP の nginx 実行ガードも sudo 必須 → 手動で行う**（`AGENTS.md §5.1`・2026-10-21 追加）
-   - ガードは nginx テンプレート（`scripts/nginx/templates/nginx.conf.tmpl`）に取り込み済み
-     （elza vhost の PHP 実行を 404 にする。**本番 :1717 / staging :80 は対象外**）
-10. **Discord 専用メディアの tunnel 限定も sudo 必須 → 手動で行う**（2026-10-22 追加）
+10. **旧 PHP の nginx 実行ガードも sudo 必須 → 手動で行う**（`AGENTS.md §5.1`・2026-10-21 追加）
+    - ガードは nginx テンプレート（`scripts/nginx/templates/nginx.conf.tmpl`）に取り込み済み
+      （elza vhost の PHP 実行を 404 にする。**本番 :1717 / staging :80 は対象外**）
+11. **Discord 専用メディアの tunnel 限定も sudo 必須 → 手動で行う**（2026-10-22 追加）
     - allow/deny は nginx テンプレート（`scripts/nginx/templates/discord.conf.tmpl`）に取り込み済み。
       変更はテンプレート編集 → `bash scripts/nginx/deploy.sh`（dry-run）→ `sudo bash scripts/nginx/deploy.sh --apply`
     - `discord.honna-yuzuki.com/dmedia/` に `allow 127.0.0.1; allow ::1; deny all;` を追加し、
       **cloudflared 経由（127.0.0.1）のみ**許可する（UA 判定は UA を偽装できるため防御にならない）
     - 反映確認が期待値と違えば非 0 終了する（自動ロールバック手順を案内）
 
-## セキュリティ履歴（2026-09-20 実施）
+## updatelogs.json の更新ルール（AGENTS.md §12 の詳細）
 
-- GitHub公開リポジトリの履歴に Twitch Client Secret / App Access Token / Discord Webhook URL が混入していたため：
-  1. 認証情報を `.env` へ移動（community化対応：ecosystem.config.js / healthcheck.sh 直書きを排除）
-  2. Twitch Client Secret・App Access Token・Discord Bot Token を再発行（旧値は無効化済み）
-  3. `git-filter-repo` で全履歴から旧値を除去し force push（SHA変更済み）
-- 作業フォルダ／本番／staging とも `git reset --hard origin/main` 済み
-- 履歴の空き blobs はローカル `git gc --prune=now` で消去済み
+`webui/updatelogs.json` は**ユーザー向けの更新履歴**（2026-11-29 に `updatelogs.php` の PHP 配列から JSON へ移行）。
+ユーザーに見える変更をしたら**必ず**更新する（指示されなくても）。
 
-## ロールバック
-
-main は強制 push 禁止（ブランチ保護・AGENTS.md §13）なので、履歴を巻き戻さず **`git revert` の PR** で戻す:
-
-```bash
-git switch -c fix/revert-xxx origin/main
-git revert <戻したい commit>          # マージコミットなら -m 1
-git push -u origin fix/revert-xxx      # → PR → CI → マージで auto-deploy が配置する
-```
-
-急ぎで本番だけ戻す必要がある場合は、自動デプロイのロールバック（smoke 失敗時に自動）か、
-作業者の承認のうえで本番ツリーを手動で戻す（`AGENTS.md §2.1` の「確認してからやる」）。
+- 配列の**先頭（新しい順）**に当日分のエントリを追加（同日内は既存先頭エントリへ追記）。形式は
+  `{ "date": "YYYY-MM-DD", "lines": "59,112", "details": { "fix": ["…"], "add": ["…"], "change": ["…"] } }`
+  （JSON なので末尾カンマ不可・文字列は `"` で囲む）。
+- 分類キー `fix` / `add` / `change` に、利用者目線の日本語で1行ずつ書く（内部実装の話は書かない）。
+- `lines` は `bash scripts/ops/count-lines.sh` の実測 `SUM code` を**その日の絶対値**として記録する
+  （**集計対象は git 追跡ファイルのみ**なので、新規ファイルを追加した日は `git add` 後＝HEAD の状態で測る。
+  未追跡のままだと過小値になる）（前日に増分を足す等の累積計算は禁止）。
+- **更新したら `npm run build` を実行し、生成物（`webui/logs.html` と、フッターの「Last updated」を含む静的ページ）も
+  一緒にコミットする**。形式の誤り（実在しない日付・新しい順になっていない等）はビルドが止めて教える。
+  忘れると CI の `render-pages.mjs --check` が落ち、**main に入ると直すまで自動デプロイが全て止まる**。
+- 同じ日に複数の PR が更新履歴を触って `webui/*.html`（生成物）が競合したら、生成物はどちらか一方を採り、
+  `updatelogs.json` を正しくマージしてから `npm run build` で作り直す（生成物を手で直さない）。
+- 対象外（更新不要）: 内部リファクタのみ・ドキュメントのみ・テストのみ・データ更新のみ。
 
 ## コード行数集計方法（updateLogs の "lines"）
 
@@ -162,7 +193,7 @@ git push -u origin fix/revert-xxx      # → PR → CI → マージで auto-dep
   - `mai_notification/`（Android アプリ）
   - `Windows/`（デスクトップアプリ）
   - ※ アプリ2種は git 追跡の開始時期が違う（Windows 2026-06-14 /
-    Android 2026-09-27）ため、除外しないとグラフに段差が出る
+    Android 2026-09-27）のため、除外しないとグラフに段差が出る
 - 表示形式: cloc の `SUM` 行 `code` 列（例: `33,924` → "33,924"）
 - updateLogs には**その日の値を絶対値として記録**する（前日値に増分を足す等の累積計算はしない）
 
@@ -182,3 +213,35 @@ git push -u origin fix/revert-xxx      # → PR → CI → マージで auto-dep
   同じ基準に揃えた**（過去ツリー全体を再計算すると古いツリーのノイズを拾って
   458,785 のような誤値になるため、記録値から「その日のアプリ行数」を引く方式）
 - 適用後は 2026-09-05 = 24,825 → 2026-09-28 = 37,761 と単調増加
+
+## セキュリティ履歴（2026-09-20 実施）
+
+- GitHub公開リポジトリの履歴に Twitch Client Secret / App Access Token / Discord Webhook URL が混入していたため：
+  1. 認証情報を `.env` へ移動（community化対応：ecosystem.config.js / healthcheck.sh 直書きを排除）
+  2. Twitch Client Secret・App Access Token・Discord Bot Token を再発行（旧値は無効化済み）
+  3. `git-filter-repo` で全履歴から旧値を除去し force push（SHA変更済み）
+- 作業フォルダ／本番／staging とも `git reset --hard origin/main` 済み
+- 履歴の空き blobs はローカル `git gc --prune=now` で消去済み
+
+## ロールバック
+
+main は強制 push 禁止（ブランチ保護・AGENTS.md §13）なので、履歴を巻き戻さず **`git revert` の PR** で戻す:
+
+```bash
+git switch -c fix/revert-xxx origin/main
+git revert <戻したい commit>          # マージコミットなら -m 1
+git push -u origin fix/revert-xxx      # → PR → CI → マージで auto-deploy が配置する
+```
+
+急ぎで本番だけ戻す必要がある場合は、自動デプロイのロールバック（smoke 失敗時に自動）か、
+作業者の承認のうえで本番ツリーを手動で戻す（`AGENTS.md §2` の「確認してからやる」）。
+
+## 判断に迷ったとき
+
+| 迷い | 決め方 |
+|---|---|
+| 独立レビューが必要か | AGENTS.md §13 の「感度の高い変更」に当たるか。迷ったら必要とみなす |
+| 本番・外部へ反映してよいか | 取り消せない操作（§2）か。取り消せないなら人間の承認を得る |
+| ドキュメントのどこを直すか | AGENTS.md §12 の表 |
+| ルールが矛盾している | 機械的に強制されている方（フック・CI）に合わせ、文書側を直す PR を出す |
+| 事故・ヒヤリハットが起きた | `docs/agents/INCIDENTS.md` に記録し、再発防止を該当 § に追記する |

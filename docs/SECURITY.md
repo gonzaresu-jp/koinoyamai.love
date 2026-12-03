@@ -177,7 +177,7 @@ node scripts/ops/regression-test.js --port 18099
     http フェーズでリクエスト行を debug レベルで記録するため、**http レベルの
     `error_log` を debug 以上にしないことが必須**（2026-10-21 実測・適用済み）。
     漏れた場合は `bash ~/rotate-youtube-webhook-token.sh` でローテーションする
-- **運用**: `AGENTS.md §6.8`（callback は公開 URL 必須・トークン必須・nginx 手順・検証手順）
+- **運用**: `AGENTS.md §7.4`（callback は公開 URL 必須・トークン必須・nginx 手順・検証手順）
 
 ## PHP ランタイム（php-fpm 8.3）— 2026-10-21 の緊急 RCE
 

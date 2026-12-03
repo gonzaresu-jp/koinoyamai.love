@@ -1,11 +1,11 @@
-# AGENTS §7 自動化スクリプト・cron・バックアップ
+# AGENTS §6 自動化スクリプト・cron・バックアップ
 
 > `AGENTS.md` から分割した詳細（§番号は AGENTS.md と共通）。索引と必読ルールは リポジトリ直下の `AGENTS.md`。
 
-## 7. 自動化スクリプト（2026-09-26 追加）— AI はこれを使う
+## 6. 自動化スクリプト（2026-09-26 追加）— AI はこれを使う
 手動でのミスを防ぐため、以下を実装済み。**作業の対応するフェーズで必ず実行すること。**
 
-### 7.1 デプロイ後の検証（必須）
+### 6.1 デプロイ後の検証（必須）
 ```bash
 bash scripts/deploy/verify-deploy.sh webui/<file>          # 静的ファイル
 bash scripts/deploy/verify-deploy.sh webui/<file>.php      # PHP（バイト比較はskip）
@@ -29,7 +29,7 @@ bash scripts/deploy/verify-deploy.sh webui/<file>.php      # PHP（バイト比�
     **書き換え前に `umask 002`**、書き換えた後に `bash scripts/deploy/verify-deploy.sh <file>` で
     「other 読み取り不可」が出ていないことを確認する（verify-deploy は権限を検査して exit 1 する）。
 
-### 7.2 ポート位相の検証（本番操作の**前**に必須）
+### 6.2 ポート位相の検証（本番操作の**前**に必須）
 ```bash
 bash scripts/deploy/assert-port.sh prod        # 8080 が本番ツリーか
 bash scripts/deploy/assert-port.sh staging     # 8081 が staging ツリーか
@@ -37,20 +37,17 @@ bash scripts/deploy/assert-port.sh staging     # 8081 が staging ツリーか
 - ポート → PID → 実行スクリプトパスを照合する。**不一致なら exit 1 で停止**。
 - AGENTS.md §1 の事故（`curl localhost:8081` で本番と誤認）を防ぐ。
 
-### 7.3 push 前の自動検査（pre-push フック、有効化済み）
+### 6.3 push 前の自動検査（pre-push フック、有効化済み）
 `core.hooksPath = scripts/hooks` により、push 時に自動で：
-- `main` / `staging` への直接 push を拒否（**実際の push 先の ref** で判定。例外は cron の `SKIP_PREPUSH=1` のみ。§13・§14.2）
-- ステージ・コミット対象の `.js` に対し `node --check`
-- `.php` に対し `php -l`
-- アプリバージョンの3箇所整合（`scripts/ops/check-app-version.sh`・`SKIP_PREPUSH_VERSION=1` でスキップ可）
+- `main` / `staging` への直接 push を拒否（**実際の push 先の ref** で判定。例外は cron の `SKIP_PREPUSH=1` のみ。§13・§14）
+- `scripts/ci/check.sh`（CI と同じ検査: bash / JS / PHP 構文・アプリバージョン整合・静的ページ生成物の鮮度・ガードと pre-push の判定テスト・回帰テスト。2026-12-03 に検査を check.sh へ集約。push 時は全ファイル秘密スキャンを省略し CI 側で実行）
 - 送信するコミットごとの追加行から秘密値を検出（既存ブランチは `secret-scan.sh --range`、新規ブランチは
-  `--new`＝リモートに無いコミットすべて。2026-11-27 追加。`SKIP_PREPUSH_REGRESSION=1` でも飛ばない）
-- 回帰テスト `npm test`（281項目・2026-11-09 時点、約6秒）
-- 構文エラー・秘密値・保護ブランチへの push があれば拒否。`SKIP_PREPUSH_REGRESSION=1` は回帰テストだけを飛ばす
+  `--new`＝リモートに無いコミットすべて。2026-11-27 追加）
+- 構文エラー・秘密値・保護ブランチへの push があれば拒否。`SKIP_PREPUSH_TESTS=1` は回帰テストだけを飛ばす
   （Windows など回帰テストが動かない環境用。PR の CI で必ず通す）。`git push --no-verify` は人間が判断した場合のみ
-  （エージェントはガードで拒否される。§13）。判定は `scripts/ci/test-pre-push.sh` が CI で検査する。
+  （エージェントはガードで拒否される。§13）。pre-push の保護判定は `scripts/ci/test-pre-push.sh` が、検査全体は `scripts/ci/check.sh` が CI で検査する。
 
-### 7.3.10 Node.js バージョン追従の自動化（2026-10-25 追加）
+### 6.3.10 Node.js バージョン追従の自動化（2026-10-25 追加）
 ```bash
 bash scripts/ops/node-version-check.sh     # nodejs.org から最新 security release を検出 → nvm ダウンロード → dry-run
 ```
@@ -61,13 +58,13 @@ bash scripts/ops/node-version-check.sh     # nodejs.org から最新 security re
 - 実際の移行（--apply）と systemd unit の更新は手動。
 - cron: 毎日 05:00。
 
-### 7.3.9 Android/Windows アプリの CI/CD（2026-10-25 追加）
+### 6.3.9 Android/Windows アプリの CI/CD（2026-10-25 追加）
 - `.github/workflows/build-android.yml`: ubuntu-latest + JDK 21 + Gradle で APK ビルド（通常リリースはローカル Windows ビルド・`scp` 配布のため **手動実行 `workflow_dispatch` 専用**。Secrets 未設定で `main` の自動デプロイを止めない）
 - `.github/workflows/build-windows.yml`: windows-latest + .NET SDK (`dotnet publish`) + Inno Setup でインストーラ生成（`Windows/mai-push-winui/**`・ワークフロー変更の PR / main push で実行）
 - ビルド成果物は GitHub Actions artifacts に 30日間保存
 - Android の手動 CI ビルドを使う場合は GitHub Secrets に `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` / `GOOGLE_SERVICES_JSON_BASE64` の設定が必要
 
-### 7.3.11 外部死活監視（mai-watchdog、2026-11-29 追加）
+### 6.3.11 外部死活監視（mai-watchdog、2026-11-29 追加）
 - `tools/watchdog/`（Go・標準ライブラリのみ）。**本番サーバーとは別のマシン（Pi）**で systemd サービスとして動かし、
   公開ページ（トップ・配信アーカイブ）・`/api/health`（実行時ページの書き出し状態を含む）・TLS 証明書・
   サーバー直結（Tailscale 経由 :1717。任意）を 60 秒ごとに確かめる。
@@ -78,7 +75,7 @@ bash scripts/ops/node-version-check.sh     # nodejs.org から最新 security re
 - **監視対象の目印（`render-pages.mjs` / `id="logs"` / `id="ar-results"` / health の `runtimePages`）を変えたら、
   `tools/watchdog/main.go` の `buildChecks` も合わせて変える**（変えないと誤報になる）。
 
-### 7.3.8 ログ異常検知（2026-10-25 追加）
+### 6.3.8 ログ異常検知（2026-10-25 追加）
 ```bash
 bash scripts/ops/log-anomaly.sh     # pm2 ログのエラー率を監視し、異常があれば Discord 通知
 ```
@@ -87,7 +84,7 @@ bash scripts/ops/log-anomaly.sh     # pm2 ログのエラー率を監視し、�
 - 異常時は Discord 通知。初回実行時はベースライン記録のみ。
 - cron: 毎日 06:00。
 
-### 7.3.7 依存更新の自動 PR 作成（2026-10-25 追加）
+### 6.3.7 依存更新の自動 PR 作成（2026-10-25 追加）
 ```bash
 bash scripts/ops/dep-update-pr.sh     # npm audit fix → npm test → PR 作成 → Discord 通知
 ```
@@ -97,14 +94,14 @@ bash scripts/ops/dep-update-pr.sh     # npm audit fix → npm test → PR 作成
 - 既にオープンな dep-update PR がある場合はスキップ。
 - npm audit fix で変更が無い場合は手動対応が必要と Discord 通知。
 
-### 7.3.6 自動デプロイパイプライン（2026-10-25 追加）
+### 6.3.6 自動デプロイパイプライン（2026-10-25 追加）
 ```bash
 bash scripts/ops/auto-deploy.sh     # main の新コミット → CI 確認 → staging → smoke → 本番（API + ワーカー + discord-bot）
 ```
 - 5分ごとの cron で実行。`flock` で多重起動しない。新コミットが無ければ何もしない（exit 0）。
 - **CI ゲート（2026-11-27）**: そのコミットの check-run を `gh` で確認する。実行中・未登録なら次の回へ、
   失敗なら配置しない。**どのワークフローの失敗でも止まる**（build-android / build-windows を含む。安全側）。
-- staging: **ローカルの `staging` ブランチ**に `origin/main` を配置（`deploy-staging.sh` と同じ。§14.1）。
+- staging: **ローカルの `staging` ブランチ**に `origin/main` を配置（`deploy-staging.sh` と同じ。§14）。
   → smoke test (health/archive/scraper-status/notify)。
   ⚠️ `deploy-staging.sh <feature>` で作業ブランチを staging に出して確かめている間でも、main に新しいコミットが
   来ると 5 分以内に main で上書きされる。長く確かめたいときは、その間 cron 行を止めるか、main への
@@ -155,7 +152,7 @@ bash scripts/ops/auto-deploy.sh     # main の新コミット → CI 確認 → 
   実ファイルが 1 つでも違えば従来どおり止める。reset が index.lock で失敗する場合は、
   git プロセスが無く 10 分以上残ったロックだけを除去して 1 回再試行する。
 
-### 7.3.5 バックアップ復元検証・DB メンテナンス（2026-10-25 追加）
+### 6.3.5 バックアップ復元検証・DB メンテナンス（2026-10-25 追加）
 ```bash
 bash scripts/ops/verify-backup.sh     # 最新バックアップを temp DB に復元し整合性を確認
 bash scripts/ops/db-maintenance.sh   # VACUUM + ANALYZE + 古いデータのクリーンアップ
@@ -164,7 +161,7 @@ bash scripts/ops/db-maintenance.sh   # VACUUM + ANALYZE + 古いデータのク�
 - `db-maintenance.sh`: 30日以上前の `scheduled_notifications` を削除 → `ANALYZE` → `VACUUM`。完了/失敗を Discord 通知。
 - cron: 週次日曜 04:00 (verify) / 04:15 (maintenance)。
 
-### 7.4 staging/本番のドリフト検出
+### 6.4 staging/本番のドリフト検出
 ```bash
 bash scripts/deploy/check-drift.sh            # 乖離の有無と是正コマンドを表示
 bash scripts/deploy/check-drift.sh --quiet    # cron 用（出力最小）
@@ -187,7 +184,7 @@ bash scripts/deploy/check-drift.sh --quiet    # cron 用（出力最小）
   乖離があった場合のみログに記録される（--quiet は出力を stderr に出すため、
   乖離なしは無言で exit 0）。
 
-### 7.5 日次データ更新（cron 実装済み・通常は手動介入不要）
+### 6.5 日次データ更新（cron 実装済み・通常は手動介入不要）
 ```
 5 0 * * * cd /var/www/html/koinoyamai.love && ./scripts/ops/update-subscribers-and-commit.sh >> logs/subscribers.log 2>&1
 ```
@@ -202,7 +199,7 @@ bash scripts/deploy/check-drift.sh --quiet    # cron 用（出力最小）
   未追跡の残骸ファイルのほかに、ビルド済み JS の再生成などで**追跡ファイルの改変**も
   起因しうるため、`git status` で両方を確認すること）。
 
-### 7.6 登録済み cron（実 crontab 相当・2026-10-22 実測）
+### 6.6 登録済み cron（実 crontab 相当・2026-10-22 実測）
 ```
 5 0 * * *   cd /var/www/html/koinoyamai.love && ./scripts/ops/update-subscribers-and-commit.sh >> logs/subscribers.log 2>&1
 30 6 * * *  cd /var/www/html/koinoyamai.love && ./scripts/deploy/check-drift.sh --quiet >> logs/drift.log 2>&1
@@ -218,7 +215,7 @@ bash scripts/deploy/check-drift.sh --quiet    # cron 用（出力最小）
 0 4 * * 0   /var/www/html/koinoyamai.love/scripts/ops/verify-backup.sh >> /var/www/html/koinoyamai.love/logs/verify-backup.log 2>&1
 15 4 * * 0  /var/www/html/koinoyamai.love/scripts/ops/db-maintenance.sh >> /var/www/html/koinoyamai.love/logs/db-maintenance.log 2>&1
 */5 * * * *  mkdir -p /var/www/html/koinoyamai.love/logs && /home/yuzuki/.nvm/versions/node/v24.22.1/bin/node /var/www/html/koinoyamai.love/scripts/security/honeypot-watch.js >> /var/www/html/koinoyamai.love/logs/honeypot-cron.log 2>&1
-# ※ auto-deploy.sh は PR #106 で 100755 になり動いている（安全ガードは 2026-11-27 に追加。§7.3.6）
+# ※ auto-deploy.sh は PR #106 で 100755 になり動いている（安全ガードは 2026-11-27 に追加。§6.3.6）
 */5 * * * *  /var/www/html/koinoyamai.love/scripts/ops/auto-deploy.sh >> /var/www/html/koinoyamai.love/logs/auto-deploy.log 2>&1
 ```
 - いずれも `crontab -l`（yuzuki ユーザー）で確認済み。ログは `logs/`（gitignore 対象）。
@@ -240,7 +237,7 @@ bash scripts/deploy/check-drift.sh --quiet    # cron 用（出力最小）
     `db-maintenance.sh` / `dep-update-pr.sh` / `auto-deploy.sh` の index モードを検査する（6 本）。
   - `auto-deploy.sh` は当初「①dirty な作業ツリーなら中止 ②staging は `staging` ブランチへ反映 のガードを
     入れるまで 100644 で据え置く」方針だったが、PR #106 でガードの無いまま 100755 になり動いていた
-    （`docs/agents/INCIDENTS.md` 2026-11-27）。2026-11-27 に ①②と CI ゲート等を追加済み（§7.3.6）。
+    （`docs/agents/INCIDENTS.md` 2026-11-27）。2026-11-27 に ①②と CI ゲート等を追加済み（§6.3.6）。
   - `node-version-check.sh` はディスク上 755 のため動作しているが index は 100644（既存の不整合。
     別途 `git update-index --chmod=+x` で揃える）。
 - リポジトリ外の job（`/home/yuzuki/temp.sh` の温度ログ等）は本表の対象外。
@@ -249,12 +246,12 @@ bash scripts/deploy/check-drift.sh --quiet    # cron 用（出力最小）
   `security-watch-cron.sh`）は `NODE_BIN` で v24.22.1 を明示指定している（`§5`）。
   cron ジョブを追加するときは node 実行の有無を確認して同じ扱いにする。
 
-### 7.7 改行コード
+### 6.7 改行コード
 `.gitattributes` で `text=auto eol=lf` を設定済み。LF→CRLF 混入で作業ツリーが
 dirty になる事故（2026-09-26、main.js を含む8ファイル）を防止。既存の CRLF ファイルは
 遅延正規化。バイナリ拡張子は `binary` と明示。
 
-### 7.8 バックアップの別ホスト複製（2026-11-09 追加）
+### 6.8 バックアップの別ホスト複製（2026-11-09 追加）
 - `backup.sh`（03:00）の保存先 `/var/lib/mai-push/backups` は**本番マシン内**にあり、
   ディスク故障・侵入・誤削除で「本体」と「バックアップ」が同時に失われる。
   `scripts/ops/backup-offsite.sh` が **nassy の別ディスク**（`/mnt/4TB/mai-push-backups`）へ
@@ -277,7 +274,7 @@ dirty になる事故（2026-09-26、main.js を含む8ファイル）を防止�
   **ファイル名の日付**で整理する（`env-*.env` は `cp -p` で mtime が古いままなので、
   mtime 基準だと新しい複製まで消える）。
 - 転送先には `.env` のバックアップ（秘密情報）を含む。**ディレクトリ 700 / ファイル 600** を維持する。
-- **本番反映後に cron を登録する**（登録したら §7.6 の表にも同じコミットで追記する）:
+- **本番反映後に cron を登録する**（登録したら §6.6 の表にも同じコミットで追記する）:
   ```
   10 3 * * * /var/www/html/koinoyamai.love/scripts/ops/backup-offsite.sh --apply >> /var/www/html/koinoyamai.love/logs/backup-offsite.log 2>&1
   ```

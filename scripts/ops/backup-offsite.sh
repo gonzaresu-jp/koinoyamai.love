@@ -12,7 +12,7 @@
 #   bash scripts/ops/backup-offsite.sh            # dry-run（転送内容を表示するだけ）
 #   bash scripts/ops/backup-offsite.sh --apply    # 転送 + sha256 検証 + リモートの世代整理
 #
-# 本番反映後の cron（AGENTS.md §7.8。登録したら §7.6 の表にも追記する）:
+# 本番反映後の cron（AGENTS.md §6.8。登録したら §6.6 の表にも追記する）:
 #   10 3 * * * /var/www/html/koinoyamai.love/scripts/ops/backup-offsite.sh --apply \
 #     >> /var/www/html/koinoyamai.love/logs/backup-offsite.log 2>&1
 #
