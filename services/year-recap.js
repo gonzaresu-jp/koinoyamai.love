@@ -23,6 +23,9 @@ const { EXCLUDE_SQL } = require("./notification-stats");
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MIN_YEAR = 2021; // アーカイブの最も古い年
 const TOP_N = 5;
+const GAMES_N = 50; // 遊んだゲームは全部出す（上限は念のため）
+// 同じゲームの別名（上流のゲーム名は配信タイトルから取るので略称がまざる）
+const GAME_ALIASES = { "トモコレ": "トモダチコレクション" };
 const BUZZ_N = 40; // 流行語の数（スナップショットには年ごとに最大 100 語ある）
 
 function all(db, sql, params = []) {
@@ -82,7 +85,7 @@ function summarizeVideos(videos, year) {
   // カテゴリは配信の性格を表すものだけ（「お知らせ」「待機」「未分類」は数えない）
   const SKIP_CAT = new Set(["お知らせ", "待機", "未分類"]);
   const categories = topCounts(lives.flatMap((v) => (Array.isArray(v.categories) ? v.categories : []).filter((c) => !SKIP_CAT.has(c))), 8);
-  const games = topCounts(lives.map((v) => v.game_title), TOP_N);
+  const games = topCounts(lives.map((v) => GAME_ALIASES[v.game_title] || v.game_title), GAMES_N);
   const collaborators = topCounts(lives.flatMap((v) => (Array.isArray(v.collaborators) ? v.collaborators : []).map((c) => (typeof c === "string" ? c : c && c.name))), TOP_N);
 
   const byViews = [...lives].sort((a, b) => (Number(b.view_count) || 0) - (Number(a.view_count) || 0));
@@ -240,4 +243,4 @@ async function getRecap(db, year, opt = {}) {
 
 function _clearCache() { cache.clear(); inflight.clear(); }
 
-module.exports = { BUZZ_N, buildRecap, getRecap, summarizeVideos, summarizeBuzzwords, availableYears, jstToday, _clearCache, MIN_YEAR };
+module.exports = { GAMES_N, GAME_ALIASES, BUZZ_N, buildRecap, getRecap, summarizeVideos, summarizeBuzzwords, availableYears, jstToday, _clearCache, MIN_YEAR };
