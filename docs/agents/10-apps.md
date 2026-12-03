@@ -188,7 +188,7 @@
 - ⚠️ **サーバーの `start_time` はタイムゾーン表記が混在している**
   （`"2026-10-18T23:45:51"` = JST naive / `"...Z"` = UTC）。
   **オフセットが無いものは JST（+09:00）として解釈する**（`AlarmScheduler.parseServerTime`）。
-  `§6.9` の smart-display と同じ前提。
+  `§7.5` の smart-display と同じ前提。
 - **設定 UI はサイト側**（`webui/js/stream-alarm.js` → `webui/dist/stream-alarm.min.js`）。
   アプリは WebView ラッパーなので、通知設定と同じ場所に UI を置いている。
   ブラウザ（Web のみ）では `window.MaiApp` が無いので非表示。

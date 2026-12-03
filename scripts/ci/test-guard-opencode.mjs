@@ -9,7 +9,7 @@
 import { copyFileSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
 const tmp = mkdtempSync(join(tmpdir(), "test-guard-opencode-"))
@@ -18,7 +18,9 @@ copyFileSync(join(root, ".opencode", "plugins", "agent-guard.js"), pluginFile)
 
 let mod
 try {
-  mod = await import(pluginFile)
+  // Windows ではドライブレター付きパスを ESM import に直接渡せないため file URL に変換する
+  // （独立レビュー #4 の指摘。これが無いと Windows Git Bash 上で check.sh/test-guard.sh が必ず失敗する）
+  mod = await import(pathToFileURL(pluginFile).href)
 } catch (e) {
   console.error(`  NG: opencode: プラグインを読み込めない: ${e.message}`)
   process.exit(1)

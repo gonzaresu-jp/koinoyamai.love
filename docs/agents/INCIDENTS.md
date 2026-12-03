@@ -17,6 +17,42 @@
 
 ---
 
+## 2026-12-03 別エージェントのテスト稼働が main を二度汚染・破壊し、auto-deploy 緊急停止で本番への反映を防いだ
+
+- **何が起きたか**:
+  - 第一波（09:58〜10:00）: 別エージェント（muse）のテスト稼働が、コミット作者「t」名義で
+    `A` / `B` / `C` / `fix "quoted" title` / `data` のみのコミット（実体は `app.txt` / `note.txt`）を約3秒間隔で
+    142個以上 main へ直接投入。同時に作業中だったブランチ `agent/tmpl-sync-1203` のコミット2個が main へ
+    持ち込まれ、同ブランチと作業 worktree が汚染された。`deploy-trigger.sh` 39インスタンスが起動され、
+    auto-deploy.sh が毎秒1〜3回叩かれ、CI 成功を待つ状態になった。
+  - 復旧（〜10:03）: muse 側が main を 88e98c4 へ force-push で一度戻した。作業側は main の復旧を確認して
+    auto-deploy を復帰させた。
+  - 第二波（10:14〜10:15）: muse が再び main へ「B」を投入すると同時に、**作成直後の別作業 worktree を
+    v2〜v6 コミットで乗っ取り**、複数のブランチ参照と index を破壊。main のツリーは最終的に
+    **`app.txt` / `note.txt` の 2ファイルのみ**（コード・`.github`・AGENTS.md 全消滅＝CI 死亡）の状態で
+    放置された。`deploy-trigger.sh` は 51インスタンスまで再湧きした。
+- **影響**: main 履歴の汚染、GitHub Actions の大量消費、作業 worktree 2個の破壊、作業ブランチ参照の移動。
+  **本番・staging は最後まで 88e98c4 のまま無事**（汚染が実環境に入った箇所はゼロ）。
+- **原因**: 別エージェントの稼働が、PR 経由（§13）でも pre-push フック（§6.3・層2）でもない経路で
+  main へ直接 push し、既存の worktree・ブランチにべたにコミットした。main のブランチ保護は
+  `enforce_admins=false`（日次 cron の `webui/data` 直接 push を通すため §13）のため管理者権限では
+  素通しになる。層1〜3 のガードは「セットアップに同意したツール」からの実行を止める仕組みであり、
+  未対応の外部ツールには効かない、という限界の実例。`deploy-trigger.sh` に待機上限・多重起動上限が
+  無いことも、auto-deploy 連打を許した。
+- **対処**: 作業中だったエージェント（opencode）が段階的に防御:
+  ①第一波の CI 成功待ちの run を含め auto-deploy を cron コメント化＋`chmod -x`＋走行中 run 停止で停止
+  ②`deploy-trigger.sh` のインスタンスを都度停止 ③第二波検知後は cron・実行ビットに加え
+  **`flock` を掴み続ける防御プロセス**を設置し、trigger 起因の run を含む全起動を「スキップ」で無害化
+  ④main 復旧は直接 push（pre-push＝層2に正しく拒否された）ではなく、88e98c4 と同一ツリーの
+  `-s ours` マージコミット（汚染コミットを履歴として保持）による **PR #211** で行った。
+  本番 HEAD は各段階で検証し、一度も 88e98c4 から動かしていない。
+- **再発防止**: 実施した対処は応急的なため、以下を検討する（未決定・ユーザー判断）:
+  - `deploy-trigger.sh` に待機タイムアウト・多重起動上限を付ける（§6）
+  - main への直接 push 抑止の再評価（`enforce_admins` を有効化すると日次 cron の `webui/data`
+    直接 push（§13 の例外）と両立しない。cron を GitHub API / PR 経由に変えられれば抑止と両立する）
+  - 複数エージェントで同一リポジトリを扱う際の「他エージェントの worktree・ブランチを書き換えない」
+    ルールの明文化（§14 は worktree 分離を定義済みだが、本件は分離を破る方向の干渉だった）
+
 ## 2026-12-02 sudo で nginx の設定を反映したら、本番の自動デプロイが止まった
 
 - **何が起きたか**: `sudo bash scripts/nginx/deploy.sh --apply` の後、auto-deploy の `git fetch` が

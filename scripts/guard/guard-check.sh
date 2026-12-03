@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # エージェント用ガードの判定の核（ツール非依存。AGENTS.md §2・§13、docs/GUARD.md）
-#   AI エージェントが実行しようとするシェルコマンドを、ルールファイルと照合して
-#   allow / deny / ask を返す。各ツールへは adapters/ の薄いアダプタが橋渡しする。
+# AI エージェントが実行しようとするシェルコマンドを、ルールファイルと照合して
+# allow / deny / ask を返す。各ツールへは adapters/ の薄いアダプタが橋渡しする。
 #
 # 使い方:
-#   guard-check.sh '<コマンド>'        … 引数でコマンドを渡す
+#   guard-check.sh '<コマンド>'                 … 引数でコマンドを渡す
 #   printf '%s' '<コマンド>' | guard-check.sh   … 標準入力で渡す（プレーンテキスト。JSON ではない）
 #
 # 終了コード:
@@ -13,8 +13,8 @@
 #   3 = ask（理由を標準出力に出す。「ユーザーに確認してから実行」の対象）
 #
 # ルール: 1 行 1 ルール `deny|理由|ERE` / `ask|理由|ERE`（# はコメント）。
-#   既定のルールファイルはこのスクリプトと同じディレクトリの guard-rules.txt。
-#   環境変数 GUARD_RULES で差し替えできる。
+# 既定のルールファイルはこのスクリプトと同じディレクトリの guard-rules.txt。
+# 環境変数 GUARD_RULES で差し替えできる。
 set -uo pipefail
 
 GUARD_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -38,7 +38,13 @@ fi
 cmd="${cmd//$'\\\r\n'/ }"
 cmd="${cmd//$'\\\n'/ }"
 
-ask_reason=""
+# 1 パス目（純 bash・サブプロセスなし）: ルールを検証しながら配列と結合正規表現を構築
+deny_reasons=()
+deny_res=()
+ask_reasons=()
+ask_res=()
+combined_re=""
+
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
   case "$line" in ''|'#'*) continue ;; esac
@@ -49,29 +55,64 @@ while IFS= read -r line || [ -n "$line" ]; do
     fail_closed "ルールの書式が不正（$line）"
   fi
   case "$kind" in
-    deny|ask) ;;
-    *) fail_closed "ルールの種類が不正（$kind）" ;;
-  esac
-  # パイプにすると、長いコマンドで grep -q が先に終わり printf が SIGPIPE（rc=141）になって
-  # 「一致なし」と誤判定する（fail-open）。here-string で渡し、0 / 1 以外はすべて止める。
-  grep -Eq -- "$re" <<<"$cmd"
-  rc=$?
-  case "$rc" in
-    0) ;;
-    1) continue ;;
-    *) fail_closed "ルールの照合に失敗（rc=$rc, $re）" ;;
-  esac
-  case "$kind" in
     deny)
-      printf '%s\n' "$reason"
-      exit 2 ;;
+      deny_reasons+=("$reason")
+      deny_res+=("$re")
+      ;;
     ask)
-      [ -z "$ask_reason" ] && ask_reason="$reason" ;;
+      ask_reasons+=("$reason")
+      ask_res+=("$re")
+      ;;
+    *)
+      fail_closed "ルールの種類が不正（$kind）"
+      ;;
   esac
+  if [ -z "$combined_re" ]; then
+    combined_re="($re)"
+  else
+    combined_re="${combined_re}|($re)"
+  fi
 done < "$RULES"
 
-if [ -n "$ask_reason" ]; then
-  printf '%s\n' "$ask_reason"
-  exit 3
-fi
+# ファイルが存在して空（コメントのみ）ならルール無しとして通す
+[ -z "$combined_re" ] && exit 0
+
+# 2 パス目: 結合正規表現で 1 回だけ照合する（大半の allow コマンドはサブプロセス 1 回で終了）。
+# パイプにすると長いコマンドで SIGPIPE（rc=141）による fail-open が起きるため here-string を使う。
+# 壊れた正規表現もここで rc=2 を返すため必ず fail-closed で止まる。
+grep -Eq -- "$combined_re" <<<"$cmd"
+rc=$?
+case "$rc" in
+  0) ;;
+  1) exit 0 ;;
+  *) fail_closed "ルールの照合に失敗（rc=$rc）" ;;
+esac
+
+# 3 パス目: ヒットしたコマンドのみ、deny 優先で該当ルールを特定する
+for ((i = 0; i < ${#deny_res[@]}; i++)); do
+  grep -Eq -- "${deny_res[$i]}" <<<"$cmd"
+  rc=$?
+  case "$rc" in
+    0)
+      printf '%s\n' "${deny_reasons[$i]}"
+      exit 2
+      ;;
+    1) continue ;;
+    *) fail_closed "ルールの照合に失敗（rc=$rc, ${deny_res[$i]}）" ;;
+  esac
+done
+
+for ((i = 0; i < ${#ask_res[@]}; i++)); do
+  grep -Eq -- "${ask_res[$i]}" <<<"$cmd"
+  rc=$?
+  case "$rc" in
+    0)
+      printf '%s\n' "${ask_reasons[$i]}"
+      exit 3
+      ;;
+    1) continue ;;
+    *) fail_closed "ルールの照合に失敗（rc=$rc, ${ask_res[$i]}）" ;;
+  esac
+done
+
 exit 0

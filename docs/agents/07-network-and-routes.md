@@ -1,8 +1,8 @@
-# AGENTS §6.5〜6.9 反映記録・bind・admin/Tailnet・YouTube Webhook・旅先ディスプレイ
+# AGENTS §7.1〜7.5 反映記録・bind・admin/Tailnet・YouTube Webhook・旅先ディスプレイ
 
 > `AGENTS.md` から分割した詳細（§番号は AGENTS.md と共通）。索引と必読ルールは リポジトリ直下の `AGENTS.md`。
 
-## 6.5 第2ラウンド反映（2026-09-22、本番昇格済み main @ fb4449f）
+## 7.1 第2ラウンド反映（2026-09-22、本番昇格済み main @ fb4449f）
 - **HMAC 送信側は `src/core/notify-sign.js`（`signNotifyPayload`）で統一済み**。`/api/notify` へ送る
   コードを書くなら必ず `X-Notify-Hmac`（生hex）を付けること。`X-Signature` は API 側で読まれない。
   ※ 2026-09 の HMAC 必須化直後は全送信モジュールが未追随で、実は next-new-content で401する状態だった（修正済み）。
@@ -16,7 +16,7 @@
   Web ツリー内の `backups/` は存在しない（退避済み）。
 - `trust proxy` は `"loopback"`、helmet は全 static より前。`.env` は重複キー禁止（先頭勝ちで無効化される罠）。
 
-## 6.6 第3ラウンド反映（2026-09-24、外部評価対応）
+## 7.2 第3ラウンド反映（2026-09-24、外部評価対応）
 - API(8080/8081)・ワーカー内Express(3002/3003) は **`127.0.0.1` にbind**（nginx/cloudflared は loopback 経由）。
   YouTube webhook(3001) のみ外部フックのため 0.0.0.0 のまま。`ss -ltnp` で確認すること。
 - `main.js` の dotenv は **`path.join(__dirname, ".env")`**（固定パスだと staging が本番 .env を読む事故）。
@@ -28,7 +28,7 @@
 - 回帰テストは `npm test`（scripts/ops/regression-test.js、HMAC v2＋timestamp検証＋YouTubeフィード補助ロジック＋webhookトークン検証を含む 281 項目・2026-11-09 時点）に接続済み。
 - pm2-logrotate 導入済み（20M・10世代・圧縮）。
 
-## 6.7 admin は Tailnet 専用（2026-10-10 追加）
+## 7.3 admin は Tailnet 専用（2026-10-10 追加）
 - **管理画面の正規エントリは `https://elza.poitou-mora.ts.net/admin.html`（tailscale serve・tailnet のみ・自動認証）**。
   公開ドメイン `koinoyamai.love` の `/admin`・`/admin.html`・`/admin/login/` は **ts.net へ 302 リダイレクトが仕様**
   （Ctrl+K パレットのショートカット用。`/api/admin` は **403** のまま）。
@@ -69,7 +69,7 @@
   **admin.html の「まいAI チャットを開く」が 404** になっていた（2026-11-06 実測）。
   `/css/chat.css`・fontawesome・`/api/admin/chat/*` は既存の location（`/css/`・fontawesome・`/api/admin`）で配信される。
 
-### 6.8 YouTube Webhook（PubSubHubbub）
+### 7.4 YouTube Webhook（PubSubHubbub）
 
 - **callback URL はインターネットから到達できる公開 URL であること**
   - hub（`pubsubhubbub.appspot.com`）は callback を検証してから購読する。
@@ -143,7 +143,7 @@ pm2 logs mai-push-worker --lines 50 | grep '購読リクエスト成功\|成功 
   - `rotate-youtube-webhook-token.sh` … トークンローテーション（.env 差し替え→再起動→再購読）
   - `fix-nginx-token-leak.sh` … http レベルの error_log を debug→notice ＋ ログローテート（sudo）
 
-### 6.9 旅先ディスプレイ（`/display/`）— 2026-10-21 追加
+### 7.5 旅先ディスプレイ（`/display/`）— 2026-10-21 追加
 
 - **https://koinoyamai.love/display/** = サンフランシスコ旅行中に
   まいちゃんの予定・通知と**現地（America/Los_Angeles）と日本（Asia/Tokyo）の時刻**を

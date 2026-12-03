@@ -85,6 +85,8 @@ core_cases() { # 実行関数名を受け取り、共通のケース一覧を流
   "$ex" ask   "sed -n p .env"
   "$ex" ask   'cat .env|head'
   "$ex" allow 'grep API_KEY .env.example'
+  "$ex" ask   'echo x;cat .env'
+  "$ex" ask   'echo x && cat .env'
 }
 
 core_cases expect_core
@@ -139,7 +141,7 @@ if printf 'not json' | bash "$ADAPTERS/claude-code.sh" >/dev/null 2>&1; then
   ng "claude-code: 壊れた入力で止まらなかった"
 fi
 
-# ---------- koinoyamai.love 固有ルール（AGENTS.md §1・§2・§6） ----------
+# ---------- koinoyamai.love 固有ルール（AGENTS.md §1・§2） ----------
 project_cases() { # 実行関数名を受け取り、固有のケース一覧を流す
   local ex="$1"
   "$ex" deny  'curl -s -X POST http://127.0.0.1:8080/api/notify -d @body.json'
@@ -156,6 +158,8 @@ project_cases() { # 実行関数名を受け取り、固有のケース一覧を
   "$ex" ask   'pm2 gracefulReload mai-push-api'
   "$ex" ask   'pm2 restart mai-push-api-test --update-env'
   "$ex" ask   'kill $(pgrep -f mai-push-api)'
+  "$ex" ask   'echo x;kill node main.js'
+  "$ex" allow 'echo killed node'
   "$ex" allow 'grep -rn "killed" node_modules/x'
   "$ex" allow 'pm2 logs mai-push-api --lines 50'
   "$ex" allow 'pm2 list'
@@ -173,7 +177,7 @@ project_cases() { # 実行関数名を受け取り、固有のケース一覧を
   "$ex" ask   'systemctl --user restart llama-embed.service'
   "$ex" ask   'sudo service nginx restart'
   "$ex" allow 'systemctl --user status pi-vector.service'
-  "$ex" allow 'SKIP_PREPUSH_REGRESSION=1 git push -u origin agent/x'
+  "$ex" allow 'SKIP_PREPUSH_TESTS=1 git push -u origin agent/x'
 }
 project_cases expect_core
 project_cases expect_claude
@@ -334,6 +338,33 @@ n=$((n + 1))
 out="$(printf '{"tool_name":"run_shell_command","tool_input":{"command":%s}}' "$(json_str "$long_allow")" \
   | bash "$ADAPTERS/gemini.sh" 2>/dev/null)"
 printf '%s' "$out" | grep -q '"decision":"allow"' || ng "gemini: 長い allow コマンドが通らない"
+
+
+# ---------- 追加検証（空ルール・deny 優先・Antigravity 相対パス・ファイル読み取り制限） ----------
+tmp_rules="$(mktemp)"
+printf '# コメントのみのルールファイル\n\n' > "$tmp_rules"
+n=$((n + 1))
+GUARD_RULES="$tmp_rules" bash "$CORE" 'git push origin main' >/dev/null 2>&1
+[ "$?" -eq 0 ] || ng "核: コメントのみのルールファイルで allow にならない"
+printf 'ask|ask優先テスト|foo\ndeny|deny優先テスト|foo\n' > "$tmp_rules"
+n=$((n + 1))
+GUARD_RULES="$tmp_rules" bash "$CORE" 'foo' >/dev/null 2>&1
+[ "$?" -eq 2 ] || ng "核: ask より後ろに書かれた deny が優先されない"
+rm -f "$tmp_rules"
+
+# Antigravity の hooks.json は .agents/ からの相対パス（../scripts/...）で起動できること
+if command -v node >/dev/null 2>&1; then
+  n=$((n + 1))
+  out="$(cd .agents && printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"git push origin main","Cwd":"/tmp"}}}' \
+    | node ../scripts/guard/adapters/antigravity.js 2>/dev/null)"
+  printf '%s' "$out" | grep -q '"decision":"deny"' || ng "antigravity: .agents/ からの相対パス起動で deny にならない"
+fi
+
+# Claude Code の Read(.env) 防御と .cursorignore の存在
+n=$((n + 1))
+grep -q '"Read(.env)"' .claude/settings.json || ng ".claude/settings.json に Read(.env) の deny が無い"
+n=$((n + 1))
+[ -f .cursorignore ] && grep -q '^\.env$' .cursorignore || ng ".cursorignore に .env 除外が無い"
 
 if [ "$fail" -ne 0 ]; then echo "[test-guard] 失敗" >&2; exit 1; fi
 echo "[test-guard] OK（${n} 件）"
