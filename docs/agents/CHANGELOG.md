@@ -2,6 +2,12 @@
 
 > `AGENTS.md` 末尾にあった「最終更新」行を移設したもの（新しい順）。§番号は分割前と共通。
 
+最終更新: 2026-12-03（下のテンプレ適用エントリにある「`.env` 表示ルールの回帰」記述を**訂正**。
+テンプレートの新形式 `[;&|[[:space:]]` は実測で機能している（`;`・空白区切りで grep -E 一致、ガード核 end-to-end で
+rc=3 を確認）。「回帰」と判断したのは、検証に使った文字列の閉じ括弧が 1 個多いタイピングミス（3つ版）を検証していた
+ことが原因の誤検出だった。koinoyamai.love 側は旧形式 `[;&|[:space:]]` 維持のまま（両形式とも機能するため変更不要）。
+区切り文字ケースの `test-guard.sh` 追加は有効なのでそのまま維持）
+
 最終更新: 2026-12-03（`INCIDENTS.md` に「別エージェント（muse）のテスト稼働が main を二度汚染・破壊し、
 auto-deploy 緊急停止で本番への反映を防いだ」の記録を追記。第一波・第二波の汚染、worktree 破壊、
 main 復旧を PR 経由で行った手順まで含む。再発防止の検討事項は同記録を参照）
@@ -14,10 +20,10 @@ main 復旧を PR 経由で行った手順まで含む。再発防止の検討�
 レビュー手引き `docs/REVIEW-GUIDE.md` を新設（レビュー前後の fetch / head SHA 照合・報告の必須書式・PR コメント転記ルール）。
 push 前検査を `scripts/ci/check.sh` に集約し、pre-push は「保護ブランチ拒否＋コミットごとの秘密値検査＋check.sh 呼び出し」に統合。
 `SKIP_PREPUSH_REGRESSION` は `SKIP_PREPUSH_TESTS` に改名。CI の check ジョブも check.sh 経由にし、トリガーに staging を追加。
-ガード核 `guard-check.sh` を結合正規表現の 2 段照合へ高速化。テンプレートが `.env` 表示ルールに施した `[;&|[[:space:]]]` 形式は
-取り込まなかった（POSIX ではブラケット内のリテラル直後でも `[:space:]` がクラスとして認識され、原形式 `[;&|[:space:]]` が
-正しく機能するのに対し、テンプレの新形式は `echo x;cat .env` のような区切り文字経由の一致を壊す回帰だったため実測で確認済み。
-区切り文字経由のケースを `test-guard.sh` に追加して再発を防止）。
+ガード核 `guard-check.sh` を結合正規表現の 2 段照合へ高速化。`.env` 表示ルールは旧形式 `[;&|[:space:]]` のまま維持
+（テンプレの新形式 `[;&|[[:space:]]` も POSIX のブラケット内クラスとして正しく機能することを実測確認済み。
+当初「区切り文字一致を壊す回帰」と記載したのは、検証に使った文字列の閉じ括弧が 1 個多かったことが原因の誤検出。
+区切り文字経由のケース `echo x;cat .env` 等を `test-guard.sh` に追加し、ブラケット内クラスの機能を固定）。
 新規追加: `CLAUDE.md` / `GEMINI.md` / `.cursor/rules/agents.mdc` / `.cursorignore` / `.github/copilot-instructions.md` /
 `scripts/ci/check.sh` / `scripts/setup.sh`。`.claude/settings.json` に `Read(.env)` 系 deny を追加（ファイル読み取りツール経由の秘密値閲覧防御）。
 コード・docs 内の § 参照を新番号へ機械更新（本ファイルと `INCIDENTS.md` の履歴記述は当時の番号のまま保存））
