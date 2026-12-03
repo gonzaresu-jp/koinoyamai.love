@@ -1,0 +1,182 @@
+# staging: test.koinoyamai.love
+# 導入: sudo cp /home/yuzuki/koinoyamai.love-test/scripts/nginx/mai-test.conf /etc/nginx/mai-test.conf
+#       sudo sed -i '/^http {/a\    include /etc/nginx/mai-test.conf;' /etc/nginx/nginx.conf
+#       sudo nginx -t && sudo systemctl reload nginx
+# ※ /etc/nginx/nginx.conf は sites-enabled を include しないため http ブロック内へ直接 include する
+server {
+    listen 80;
+    listen [::]:80;
+    server_name test.koinoyamai.love;
+
+    root /home/yuzuki/koinoyamai.love-test/webui;
+    index index.php index.html;
+    port_in_redirect off;
+    absolute_redirect off;
+
+    # Basic認証の代わりに、管理者セッション(adminToken cookie)でゲートをかける
+    auth_request /_gate;
+    error_page 401 =302 /admin/login/;
+
+    # ログイン画面とその補助はゲート対象外（本番と同じ /admin/login/ エイリアス経由）
+    location = /admin/login { return 301 /admin/login/; }
+    location ^~ /admin/login/ {
+        auth_request off;
+        alias /home/yuzuki/koinoyamai.love-test/admin/;
+        index login.html;
+        try_files $uri $uri/ /login.html =404;
+        add_header Cache-Control "no-store, no-cache, must-revalidate, max-age=0" always;
+    include /etc/nginx/snippets/mai-security-headers.conf;
+    }
+    location = /admin/webauthn.js { auth_request off; }
+
+    # ゲート本体（staging APIの /api/admin/verify で cookie認証）
+    location = /_gate {
+        internal;
+        proxy_pass_request_body off;
+        proxy_pass http://127.0.0.1:8081/api/admin/verify;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header Host test.koinoyamai.love;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    add_header X-Robots-Tag "noindex, nofollow" always;
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' https: data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self';" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+
+    # 静的アセット（FA/CSS/画像/スクリプト自体）は認証不要でも可（history.json等は認証のまま）
+    location ~* \.(css|js|mjs|webp|png|jpg|jpeg|gif|svg|ico|woff2|woff|ttf)$ { auth_request off; }
+
+    # API・SSE は staging API (:8081) へ（ゲート対象外: API側で独自にtoken認証）
+    location /api/ {
+        auth_request off;
+        proxy_pass http://127.0.0.1:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;   # CF→nginxはhttpなのでCSRF判定用にhttpsを明示
+        proxy_read_timeout 300s;
+        proxy_buffering off;   # /api/events/stream (SSE) 用
+    }
+
+    # 静的化済み（脱 PHP）: URL は .php のまま（canonical）で、生成物の .html を返す。
+    # 完全一致 location は正規表現の .php location より優先される。
+    location = /wave.php { rewrite ^ /wave.html last; }
+    location = /wiki.php { rewrite ^ /wiki.html last; }
+    # .php の直リンク（旧 URL・ブックマーク）は正規 URL へ 301。.php の stub を消しても 404 にしない
+    location = /info.php { return 301 /info/$is_args$args; }
+    location = /recap.php { return 301 /recap/$is_args$args; }
+    location = /test.php { return 301 /test/$is_args$args; }
+    location = /status.php { return 301 /status/$is_args$args; }
+    location = /future.php { return 301 /future/$is_args$args; }
+    location = /twitter-media.php { return 301 /twitter-media/$is_args$args; }
+    location = /guide.php { return 301 /guide/$is_args$args; }
+    location = /download.php { return 301 /download/$is_args$args; }
+    location = /logs.php { return 301 /logs/$is_args$args; }
+
+	location ~ \.php$ {
+	    # 脱 PHP 完了（2026-11-29）: php-fpm は停止・disable 済み（AGENTS.md §5.1）。公開ページは
+	    # すべて静的配信のため PHP を実行する location はもう要らない。部品（header.php 等）の
+	    # 直接アクセスは 404。緊急時に php-fpm を再稼働させる場合はこの 404 を元の fastcgi 設定へ戻す
+	    # （git 履歴を参照。メンテナンスモードの 503 は include の位置でこの 404 より優先される）
+	    return 404;
+	}
+
+    # 静的化済みページ（webui/*.html）。本番の `location ~* \.(html)$` と同じヘッダにする。
+    # これが無いと location / が返し、server レベルの CSP（script-src 'self' のみ）が掛かって
+    # wave の pixi（cdnjs/unpkg）・test の lottie・Google Fonts がブロックされる。
+    # location 内に add_header を書くと server レベルの add_header は継承されないため X-Robots-Tag を明示する
+    # （auth_request は継承されるのでログインゲートは効いたまま）。
+    location ~* \.html$ {
+        add_header Cache-Control "no-cache, must-revalidate" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+    include /etc/nginx/snippets/mai-security-headers.conf;
+    }
+
+    # 固定ページ（本番 nginx.conf.tmpl と同一の .php 抜き URL ルーティング）
+    location = /info { return 301 /info/; }
+    location /info/ {
+        # 静的化済み（脱 PHP）: webui/info.html（scripts/build/render-pages.mjs が生成）
+        index info.html;
+        try_files $uri $uri/ /info.html;
+    }
+
+    location = /recap { return 301 /recap/; }
+    location /recap/ {
+        # 1 年のまとめ: webui/recap.html（scripts/build/render-pages.mjs が生成）。/recap/2026/ のような年付きの URL も同じページ（年は JS が URL から読む）
+        index recap.html;
+        try_files $uri $uri/ /recap.html;
+    }
+
+    location = /test { return 301 /test/; }
+    location /test/ {
+        # 静的化済み（脱 PHP）: webui/test.html（scripts/build/render-pages.mjs が生成）
+        index test.html;
+        try_files $uri $uri/ /test.html;
+    }
+
+    location = /logs { return 301 /logs/; }
+    location /logs/ {
+        # 静的化済み（脱 PHP）: webui/logs.html（scripts/build/render-pages.mjs が生成。データは updatelogs.json）
+        index logs.html;
+        try_files $uri $uri/ /logs.html;
+    }
+
+    location = /download { return 301 /download/; }
+    location /download/ {
+        # 静的化済み（脱 PHP）: webui/download.html（scripts/build/render-pages.mjs が生成。版・サイズは dl/android.json と dl/desktop.json）
+        index download.html;
+        try_files $uri $uri/ /download.html;
+    }
+
+    location = /status { return 301 /status/; }
+    location /status/ {
+        # 静的化済み（脱 PHP）: webui/status.html（scripts/build/render-pages.mjs が生成）
+        index status.html;
+        try_files $uri $uri/ /status.html;
+    }
+
+    location = /future { return 301 /future/; }
+    location /future/ {
+        # 静的化済み（脱 PHP）: webui/future.html（scripts/build/render-pages.mjs が生成）
+        index future.html;
+        try_files $uri $uri/ /future.html;
+    }
+
+    location = /twitter-media { return 301 /twitter-media/; }
+    location /twitter-media/ {
+        # 静的化済み（脱 PHP）: webui/twitter-media.html（scripts/build/render-pages.mjs が生成）
+        index twitter-media.html;
+        try_files $uri $uri/ /twitter-media.html;
+    }
+
+    location = /archive { return 301 /archive/; }
+    # 実行時ページ（脱 PHP）: Node（services/runtime-pages.js）が最新の JSON から書き出す <name>.html を返し、
+    # 無ければビルド時の控え <name>.fallback.html（データ無し。JS が読み込み後に描画する）を返す
+    location = / {
+        try_files /index.html /index.fallback.html =404;
+        add_header Cache-Control "no-cache, must-revalidate" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        include /etc/nginx/snippets/mai-security-headers.conf;
+    }
+    location /archive/ {
+        try_files /archive.html /archive.fallback.html =404;
+        add_header Cache-Control "no-cache, must-revalidate" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        include /etc/nginx/snippets/mai-security-headers.conf;
+    }
+    location = /index.php { return 301 /$is_args$args; }
+    location = /archive.php { return 301 /archive/$is_args$args; }
+
+    location = /guide { return 301 /guide/; }
+    location /guide/ {
+        # 静的化済み（脱 PHP）: webui/guide.html（scripts/build/render-pages.mjs が生成）
+        index guide.html;
+        try_files $uri $uri/ /guide.html;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+}

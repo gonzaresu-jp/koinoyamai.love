@@ -1,0 +1,54 @@
+body{
+    font-family: system-ui, -apple-system, sans-serif;
+    background:#f5f5f5;
+    padding:20px;
+}
+
+h1{
+    margin-bottom:16px;
+}
+
+input{
+    width:100%;
+    padding:8px;
+    font-size:14px;
+    margin-bottom:12px;
+}
+
+button{
+    padding:8px 16px;
+    margin-bottom:20px;
+}
+
+.item{
+    background:#fff;
+    border-radius:8px;
+    padding:14px;
+    margin-bottom:10px;
+    box-shadow:0 1px 4px rgba(0,0,0,.1);
+}
+
+.title{
+    font-weight:700;
+    font-size:15px;
+}
+
+.date{
+    font-size:12px;
+    color:#666;
+}
+
+img{
+    width:240px;
+    margin-top:8px;
+    border-radius:6px;
+}
+.error{
+    color:red;
+}
+
+/* 説明文に長い URL が入るため、折り返さないとモバイルで横スクロールになる */
+.item .desc {
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+}

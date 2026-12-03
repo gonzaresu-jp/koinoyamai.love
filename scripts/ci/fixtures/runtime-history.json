@@ -1,0 +1,19 @@
+{
+  "_comment": "リンクチェック用の通知履歴（実行時ページ index.html をデータ付きで組み立てるため）。形は history.json と同じ",
+  "logs": [
+    {
+      "title": "【ライブ】",
+      "body": "💗【歌枠/KARAOKE】人生、楽しんだもん勝ち♡【恋乃夜まい/ぶいカノ】",
+      "url": "https://www.youtube.com/watch?v=IJs9ijanfmk",
+      "platform": "youtube",
+      "timestamp": 1792677600
+    },
+    {
+      "title": "【ツイキャス】ライブ開始",
+      "body": "雑談",
+      "url": "https://twitcasting.tv/koinoya_mai",
+      "platform": "twitcasting",
+      "timestamp": 1792591200
+    }
+  ]
+}

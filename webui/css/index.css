@@ -1,0 +1,107 @@
+.media-card-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: #222;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.media-card-thumb::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  background-image: var(--bg-url);
+  background-size: cover;
+  background-position: center;
+  filter: blur(12px) brightness(0.6);
+  opacity: 0.6;
+  z-index: 0;
+}
+.media-card-thumb img, .media-card-thumb video {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+  position: relative;
+  z-index: 1;
+  transition: transform 0.3s ease;
+}
+.media-card-thumb:hover img, .media-card-thumb:hover video {
+  transform: scale(1.05);
+}
+.video-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgba(0,0,0,0.65);
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 6px;
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 画面外の重いセクションは表示されるまでレイアウト/描画を省略（PageSpeed: Style & Layout 削減）
+   ※ .log-section には content-visibility を付けないこと。
+     付けるとペイントコンテナメントでカードがセクション箱（=カードと同幅）に強制切断され、
+     .card:hover の scale(1.01) が左右にはみ出して左の縁取りが消える（2026-09-27 実測で確認）。 */
+#footer-slot {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
+}
+
+/* Android アプリ用「ホームに追加」ボタン（index-dashboard.js が追加） */
+.pin-widget-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+  position: relative;
+  z-index: 2;
+}
+.pin-widget-btn {
+  flex: 0 0 auto;
+  border: 1px solid rgba(177, 30, 124, .35);
+  background: rgba(255, 255, 255, .92);
+  color: #B11E7C;
+  font-size: .72rem;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 4px 10px;
+  cursor: pointer;
+  letter-spacing: 0;
+  position: relative;
+  z-index: 2;
+}
+.pin-widget-btn:active { transform: scale(.96); }
+
+
+/* 予定登録モーダルのサムネピッカー（旧: weekly-schedule.js が <style> を動的挿入していた） */
+.usm-thumb-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.usm-thumb-item {
+  cursor: pointer;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  transition: border-color .15s, box-shadow .15s;
+}
+.usm-thumb-item img {
+  width: 100%;
+  height: 60px;
+  object-fit: cover;
+  display: block;
+}
+.usm-thumb-item.selected {
+  border-color: #B11E7C;
+  box-shadow: 0 0 0 2px #B11E7C33;
+}

@@ -1,0 +1,228 @@
+"use strict";
+/**
+ * services/year-recap.js — 1 年のまとめ（/recap/<年>/ ページ用の集計）
+ *
+ * まいちゃん本人に見せる「その年の活動のまとめ」を、既にあるデータだけから作る。
+ * 年ごとに手で作り直さなくてよいよう、年を渡せばいつでも同じ形で返す:
+ *   - その年が終わるまでは毎回最新のデータで集計し直す（final: false）
+ *   - 年が明けたら数字は動かなくなる（final: true。データ自体がその年で絞られているため）
+ *
+ * 元データ:
+ *   - 配信・動画: アーカイブのスナップショット（services/archive-snapshot.js。nassy の全公開動画）
+ *     配信日は stream_date_jst（JST）。kind = live_archive が配信、upload が動画
+ *   - X・ツイキャス・Fanbox など: 通知の記録（notifications。記念日・テスト等は除く = notification-stats と同じ）
+ *   - 流行語: アーカイブのスナップショットの buzzwords（年別。nassy が字幕から作る）
+ *   ※ 通知を受け取っている端末数（subscriber_daily）は管理画面限定の数字なので、この公開 API には入れない
+ *
+ * 個人を特定する情報は含めない（集計した数と、公開されている動画のタイトル・URL だけ）。
+ */
+
+const { EXCLUDE_SQL } = require("./notification-stats");
+
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const MIN_YEAR = 2021; // アーカイブの最も古い年
+const TOP_N = 5;
+
+function all(db, sql, params = []) {
+  return new Promise((resolve, reject) => db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows || []))));
+}
+
+/** JST の今日 "YYYY-MM-DD"（サーバーの TZ に依存しない） */
+function jstToday(now = new Date()) {
+  return new Date(now.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/** 動画 1 本 → 表示に使う最小限の形 */
+function brief(v) {
+  return {
+    video_id: v.video_id,
+    title: v.title || "",
+    date: v.stream_date_jst || null,
+    sec: Number(v.duration_sec) || 0,
+    views: Number(v.view_count) || 0,
+    likes: Number(v.like_count) || 0,
+    // 上流の URL は https:// のものだけ使う（javascript: などは捨てて動画 ID から作り直す）
+    url: /^https:\/\//.test(String(v.url || "")) ? v.url : (/^[A-Za-z0-9_-]{11}$/.test(String(v.video_id || "")) ? `https://www.youtube.com/watch?v=${v.video_id}` : null),
+  };
+}
+
+function topCounts(values, n = TOP_N) {
+  const m = new Map();
+  for (const v of values) if (v) m.set(v, (m.get(v) || 0) + 1);
+  return [...m].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), "ja")).slice(0, n)
+    .map(([name, count]) => ({ name, count }));
+}
+
+/** その年の動画だけから配信・動画のまとめを作る（純粋関数） */
+function summarizeVideos(videos, year) {
+  const ys = String(year);
+  const inYear = (Array.isArray(videos) ? videos : []).filter((v) => String(v && v.stream_date_jst || "").startsWith(ys));
+  const lives = inYear.filter((v) => v.kind === "live_archive");
+  const uploads = inYear.filter((v) => v.kind !== "live_archive");
+
+  const totalSec = lives.reduce((a, v) => a + (Number(v.duration_sec) || 0), 0);
+  const monthly = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, count: 0, sec: 0 }));
+  const byDow = new Array(7).fill(0);
+  const byHour = new Array(24).fill(0);
+  for (const v of lives) {
+    const mm = Number(String(v.stream_date_jst).slice(5, 7));
+    if (mm >= 1 && mm <= 12) {
+      monthly[mm - 1].count++;
+      monthly[mm - 1].sec += Number(v.duration_sec) || 0;
+    }
+    const d = String(v.stream_date_jst);
+    const dow = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))).getUTCDay();
+    if (dow >= 0) byDow[dow]++;
+    const h = Number(String(v.stream_at_jst || "").slice(11, 13));
+    if (Number.isInteger(h) && h >= 0 && h < 24 && /\d{2}:\d{2}/.test(String(v.stream_at_jst || ""))) byHour[h]++;
+  }
+
+  // カテゴリは配信の性格を表すものだけ（「お知らせ」「待機」「未分類」は数えない）
+  const SKIP_CAT = new Set(["お知らせ", "待機", "未分類"]);
+  const categories = topCounts(lives.flatMap((v) => (Array.isArray(v.categories) ? v.categories : []).filter((c) => !SKIP_CAT.has(c))), 8);
+  const games = topCounts(lives.map((v) => v.game_title), TOP_N);
+  const collaborators = topCounts(lives.flatMap((v) => (Array.isArray(v.collaborators) ? v.collaborators : []).map((c) => (typeof c === "string" ? c : c && c.name))), TOP_N);
+
+  const byViews = [...lives].sort((a, b) => (Number(b.view_count) || 0) - (Number(a.view_count) || 0));
+  const longest = lives.reduce((a, v) => ((Number(v.duration_sec) || 0) > (Number(a && a.duration_sec) || 0) ? v : a), null);
+  const dates = [...new Set(lives.map((v) => v.stream_date_jst))].sort();
+  // コラボ配信: 上流の collaborators は付いていない配信が多いので、カテゴリ「コラボ」の配信も数える（日付順）
+  const collabNames = (v) => (Array.isArray(v.collaborators) ? v.collaborators : []).map((c) => (typeof c === "string" ? c : c && c.name)).filter(Boolean);
+  const collabStreams = lives
+    .filter((v) => (Array.isArray(v.categories) && v.categories.includes("コラボ")) || collabNames(v).length)
+    .sort((a, b) => String(a.stream_at_jst || a.stream_date_jst).localeCompare(String(b.stream_at_jst || b.stream_date_jst)))
+    .map((v) => ({ ...brief(v), with: collabNames(v) }));
+
+  return {
+    streams: {
+      count: lives.length,
+      days: dates.length,
+      totalSec,
+      avgSec: lives.length ? Math.round(totalSec / lives.length) : 0,
+      totalViews: lives.reduce((a, v) => a + (Number(v.view_count) || 0), 0),
+      totalLikes: lives.reduce((a, v) => a + (Number(v.like_count) || 0), 0),
+      membersOnly: lives.filter((v) => v.availability === "members_only").length,
+      first: dates[0] || null,
+      last: dates[dates.length - 1] || null,
+      longest: longest ? brief(longest) : null,
+      topViewed: byViews.slice(0, 3).filter((v) => Number(v.view_count) > 0).map(brief),
+      monthly,
+      byDow,
+      byHour,
+      categories,
+      games,
+      collaborators,
+      collabStreams,
+    },
+    uploads: {
+      count: uploads.length,
+      shorts: uploads.filter((v) => Array.isArray(v.categories) && v.categories.includes("Shorts")).length,
+    },
+  };
+}
+
+/**
+ * 流行語（スナップショットの年別データ）→ 上位 20 語。
+ * nassy が付ける examples（その言葉が出てきた配信）は 3 本まで、URL は https だけにして配信日を足す。
+ * @param {any} buzzwords @param {number} year @param {any[]} [videos] 配信日を引くための動画一覧
+ */
+function summarizeBuzzwords(buzzwords, year, videos) {
+  const y = buzzwords && buzzwords[String(year)];
+  const list = y && Array.isArray(y.buzzwords) ? y.buzzwords : [];
+  const byId = new Map((Array.isArray(videos) ? videos : []).filter((v) => v && v.video_id).map((v) => [v.video_id, v]));
+  return list.slice(0, 20).map((b) => ({
+    word: String(b.word || ""),
+    count: Number(b.count) || 0,
+    videos: (Array.isArray(b.examples) ? b.examples : []).slice(0, 3)
+      .map((e) => {
+        const known = byId.get(e && e.video_id);
+        const x = brief({ ...(known || {}), ...e });
+        return { video_id: x.video_id, title: x.title || (known && known.title) || "", date: known ? known.stream_date_jst || null : null, url: x.url };
+      })
+      .filter((x) => x.url),
+  })).filter((b) => b.word);
+}
+
+/** 通知の記録 → プラットフォームごとの数（その年・JST） */
+async function countPosts(db, year) {
+  const rows = await all(db,
+    `SELECT COALESCE(NULLIF(TRIM(platform), ''), 'unknown') AS platform, COUNT(*) AS n FROM notifications
+     WHERE ${EXCLUDE_SQL} AND created_at >= datetime(?, '-9 hours') AND created_at < datetime(?, '-9 hours')
+     GROUP BY 1`,
+    [`${year}-01-01 00:00:00`, `${year + 1}-01-01 00:00:00`]);
+  const by = Object.fromEntries(rows.map((r) => [r.platform, Number(r.n) || 0]));
+  return {
+    x: by.twitterMain || 0,
+    xSub: by.twitterSub || 0,
+    twitcasting: by.twitcasting || 0,
+    twitch: by.twitch || 0,
+    fanbox: by.fanbox || 0,
+    bilibili: by.bilibili || 0,
+    total: rows.reduce((a, r) => a + (Number(r.n) || 0), 0),
+  };
+}
+
+/**
+ * 1 年のまとめを組み立てる。
+ * @param {any} db
+ * @param {number} year
+ * @param {{videos?:any[], buzzwords?:any, now?:Date}} src
+ */
+async function buildRecap(db, year, src = {}) {
+  const now = src.now || new Date();
+  const today = jstToday(now);
+  const final = today > `${year}-12-31`;
+  const v = summarizeVideos(src.videos, year);
+  const posts = db ? await countPosts(db, year) : null;
+  return {
+    year,
+    final,
+    rangeStart: `${year}-01-01`,
+    rangeEnd: final ? `${year}-12-31` : today,
+    generatedAt: now.toISOString(),
+    ...v,
+    posts,
+    buzzwords: summarizeBuzzwords(src.buzzwords, year, src.videos),
+  };
+}
+
+/** まとめを作れる年（アーカイブの最も古い年〜今年） */
+function availableYears(now = new Date()) {
+  const cur = Number(jstToday(now).slice(0, 4));
+  const out = [];
+  for (let y = cur; y >= MIN_YEAR; y--) out.push(y);
+  return out;
+}
+
+const cache = new Map(); // year -> { at, key, data }
+const inflight = new Map(); // year -> Promise（キャッシュが切れた瞬間の同時アクセスを 1 回の集計にまとめる）
+
+/**
+ * キャッシュ付きで返す。10 分たつか、アーカイブのスナップショットが更新されたら作り直す。
+ * 年が明けた後も再生数・高評価・流行語はスナップショットの更新で少しずつ動くので、確定した年も同じ扱い。
+ * @param {any} db @param {number} year @param {{getSnapshot?:() => any, now?:Date}} [opt]
+ */
+async function getRecap(db, year, opt = {}) {
+  const snap = (opt.getSnapshot || (() => require("./archive-snapshot").getArchiveSnapshot()))() || {};
+  const key = String(snap.generatedAt || "");
+  const nowMs = (opt.now || new Date()).getTime();
+  const hit = cache.get(year);
+  let data;
+  if (hit && hit.key === key && nowMs - hit.at < CACHE_TTL_MS) {
+    data = hit.data;
+  } else {
+    if (!inflight.has(year)) {
+      const p = buildRecap(db, year, { videos: snap.videos, buzzwords: snap.buzzwords, now: opt.now })
+        .then((d) => { cache.set(year, { at: nowMs, key, data: d }); return d; })
+        .finally(() => inflight.delete(year));
+      inflight.set(year, p);
+    }
+    data = await inflight.get(year);
+  }
+  // 選べる年は毎回その時点で作る（年明け直後に前の年のページへ新しい年が出ない、を防ぐ）
+  return { ...data, availableYears: availableYears(opt.now) };
+}
+
+function _clearCache() { cache.clear(); inflight.clear(); }
+
+module.exports = { buildRecap, getRecap, summarizeVideos, summarizeBuzzwords, availableYears, jstToday, _clearCache, MIN_YEAR };

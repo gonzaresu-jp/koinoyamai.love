@@ -1,0 +1,94 @@
+name: build-windows
+
+# Windows アプリのビルド（docs/agents/10-apps.md §10.1）
+# 手動トリガー、または Windows/ / 本ワークフローの変更時（push / pull_request）に自動実行
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'バージョン (例: 1.8.8)'
+        required: true
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - 'Windows/mai-push-winui/**'
+      - '.github/workflows/build-windows.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Windows/mai-push-winui/**'
+      - '.github/workflows/build-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows インストーラ ビルド
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: .NET SDK セットアップ
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Inno Setup インストール
+        run: choco install innosetup -y
+
+      - name: dotnet publish で自己完結ビルド
+        working-directory: Windows/mai-push-winui
+        shell: pwsh
+        run: |
+          # 旧版 DLL の混入を防ぐため publish 先を空にしてから出力（docs/agents/10-apps.md §10.1）
+          $publishDir = Join-Path $env:LOCALAPPDATA "MaiPushWinUI\publish"
+          if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
+          dotnet publish MaiPushWinUI.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:EnableSourceControlManagerQueries=false
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Inno Setup でインストーラ生成
+        working-directory: Windows/mai-push-winui
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not (Test-Path $iscc)) {
+            Write-Error "ISCC.exe not found"
+            exit 1
+          }
+          & $iscc installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: インストーラをアップロード
+        uses: actions/upload-artifact@v4
+        with:
+          name: mai-push-installer
+          path: Windows/mai-push-winui/installer/*.exe
+          retention-days: 30
+
+  release:
+    name: GitHub Release 作成
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: インストーラを取得
+        uses: actions/download-artifact@v4
+        with:
+          name: mai-push-installer
+          path: dist
+
+      - name: GitHub Release を作成（タグ付きの場合）
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe

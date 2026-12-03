@@ -1,0 +1,57 @@
+{
+  "name": "mai-push",
+  "version": "1.0.0",
+  "description": "",
+  "main": "main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node scripts/ops/regression-test.js",
+    "restart": "bash scripts/deploy/restart.sh",
+    "restart:worker": "bash scripts/deploy/restart.sh worker",
+    "restart:api": "bash scripts/deploy/restart.sh api",
+    "restart:all": "bash scripts/deploy/restart.sh all",
+    "restart:staging": "bash scripts/deploy/restart.sh staging",
+    "health": "node scripts/ops/health-check.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=24.22.0"
+  },
+  "dependencies": {
+    "@img/sharp-linux-x64": "^0.35.4",
+    "@simplewebauthn/server": "^14.1.0",
+    "axios": "^1.13.2",
+    "bcrypt": "^6.0.0",
+    "bilibili-live-ws": "^6.3.1",
+    "cheerio": "^1.1.2",
+    "cookie-parser": "^1.4.7",
+    "discord.js": "^14.26.3",
+    "dotenv": "^17.2.3",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.2.1",
+    "firebase-admin": "^14.5.0",
+    "google-auth-library": "^10.6.1",
+    "googleapis": "^165.0.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.3",
+    "kuromoji": "^0.1.2",
+    "node-cron": "^4.2.1",
+    "puppeteer": "^25.16.0",
+    "sharp": "^0.35.4",
+    "web-push": "^3.6.7",
+    "xml2js": "^0.6.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0"
+  },
+  "allowScripts": {
+    "bcrypt@6.0.0": true,
+    "protobufjs@7.6.6": true,
+    "esbuild@0.28.2": true,
+    "@firebase/util@1.15.3": true,
+    "puppeteer@25.16.0": true
+  }
+}

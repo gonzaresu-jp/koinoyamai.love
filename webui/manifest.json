@@ -1,0 +1,24 @@
+{
+  "name": "まいちゃん通知ダッシュボード",
+  "short_name": "まいちゃん通知",
+  "description": "まいちゃんの配信・投稿通知を受け取るアプリ",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#B11E7C",
+  "theme_color": "#B11E7C",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon-192.webp",
+      "sizes": "192x192",
+      "type": "image/webp",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any maskable"
+    }
+  ]
+}

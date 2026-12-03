@@ -1,0 +1,121 @@
+name: build-android
+
+# Android APK のビルド（docs/agents/10-apps.md §10.1）
+# 通常リリースはローカル Windows 機で署名ビルド・scp 配布するため、本ワークフローは手動実行（workflow_dispatch）専用。
+# main push で自動発火すると Secrets 未設定環境で失敗して auto-deploy を止めるため push トリガーは置かない。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'バージョン (例: 1.7.5)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Android APK ビルド
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 必須 Secrets の確認
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          missing=()
+          [ -n "$KEYSTORE_B64" ] || missing+=(ANDROID_KEYSTORE_BASE64)
+          [ -n "$KEYSTORE_PW" ] || missing+=(ANDROID_KEYSTORE_PASSWORD)
+          [ -n "$KEY_ALIAS" ] || missing+=(ANDROID_KEY_ALIAS)
+          [ -n "$KEY_PW" ] || missing+=(ANDROID_KEY_PASSWORD)
+          [ -n "$GOOGLE_SERVICES_B64" ] || missing+=(GOOGLE_SERVICES_JSON_BASE64)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::必要な GitHub Secrets が未設定です: ${missing[*]}"
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Android SDK セットアップ
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Gradle キャッシュ
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('mai_notification/**/*.gradle*', 'mai_notification/**/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+
+      - name: 署名・Firebase 設定ファイルを生成
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          umask 077
+          echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > mai_notification/local.properties
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > /tmp/keystore.jks
+          {
+            echo "storeFile=/tmp/keystore.jks"
+            echo "storePassword=$KEYSTORE_PW"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PW"
+          } > mai_notification/keystore.properties
+          printf '%s' "$GOOGLE_SERVICES_B64" | tr -d '\r\n ' | base64 -d > mai_notification/app/google-services.json
+
+      - name: Gradle ビルド
+        working-directory: mai_notification
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease testReleaseUnitTest --no-daemon
+
+      - name: APK をアップロード
+        uses: actions/upload-artifact@v4
+        with:
+          name: mai-notification-apk
+          path: mai_notification/app/build/outputs/apk/release/*.apk
+          retention-days: 30
+
+  release:
+    name: GitHub Release 作成
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: APK を取得
+        uses: actions/download-artifact@v4
+        with:
+          name: mai-notification-apk
+          path: dist
+
+      - name: GitHub Release を作成（タグ付きの場合）
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk

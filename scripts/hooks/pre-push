@@ -1,0 +1,184 @@
+#!/bin/bash
+# git pre-push フック（共有可能版）
+#
+# 有効化（リポジトリに 1 度だけ）:
+#   git config core.hooksPath scripts/hooks
+#
+# なぜ必要か:
+#   構文エラーや回帰テストの失敗が_remote_ に到達してから気づくのは遅い。
+#   このフックは push 直前に機械検査し、CI 等に頼らずにミスを塞ぐ。
+#
+# 実行内容:
+#   1. 送信コミット差分の .js に対し構文検査（CJS/ESM 両対応）
+#   2. 送信コミット差分の .php に対し php -l
+#   3. アプリバージョンの整合、送信するコミットごとの秘密値検出（scripts/ci/secret-scan.sh --range）
+#   4. 回帰テスト（npm test / scripts/ops/regression-test.js）
+#
+# 回避:
+#   git push --no-verify        … フック全体をスキップ（人間が判断した場合のみ。エージェントはガードで拒否される）
+#   SKIP_PREPUSH_REGRESSION=1   … 回帰テストのみスキップ（構文検査は実行）
+#   SKIP_PREPUSH=1              … フック全体をスキップ（cron の自動 push 用）
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
+
+# --- 0a. 保護ブランチへの直接 push を拒否 ---
+#   main / staging は PR 経由でのみ変更する（AGENTS.md §13）。
+#   例外: 日次 cron の自動 push（SKIP_PREPUSH=1）のみ。
+#   判定は「今いるブランチ名」ではなく、git が標準入力で渡す**実際の push 先の ref** で行う
+#   （ブランチ名だと `git push origin agent/x:main` や他ブランチからの `git push origin main` を通してしまう）。
+#   標準入力の各行: <local ref> <local sha> <remote ref> <remote sha>
+ZERO_SHA="0000000000000000000000000000000000000000"
+PROTECTED_REFS="refs/heads/main refs/heads/staging"
+blocked_ref=""
+SECRET_RANGES=()
+# 最終行に改行が無くても読む（|| [ -n ... ]）
+while read -r _local_ref local_sha remote_ref remote_sha || [ -n "${remote_ref:-}" ]; do
+  [ -z "${remote_ref:-}" ] && continue
+  for p in $PROTECTED_REFS; do
+    [ "$remote_ref" = "$p" ] && blocked_ref="$remote_ref"
+  done
+  # 秘密値の検査対象（この push で新しく送るコミット）。削除 push は対象外。
+  # 要素は secret-scan.sh の引数（"--range A..B" / "--new TIP"。SHA なので空白で分けてよい）
+  if [ "$local_sha" != "$ZERO_SHA" ]; then
+    if [ "$remote_sha" != "$ZERO_SHA" ] && git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+      SECRET_RANGES+=("--range $remote_sha..$local_sha")
+    else
+      # 新規 ref・リモートの sha が手元に無い強制 push: リモートに無いコミットをすべて見る
+      # （merge-base..tip だと、共通祖先が無いときにルートコミットが漏れる）
+      SECRET_RANGES+=("--new $local_sha")
+    fi
+  fi
+  remote_ref=""
+done
+
+if [ -n "$blocked_ref" ] && [ "${SKIP_PREPUSH:-0}" != "1" ]; then
+  echo "[pre-push] ${blocked_ref#refs/heads/} への直接 push は禁止されています（ブランチを切って PR を作ってください。AGENTS.md §13）" >&2
+  exit 1
+fi
+
+if [ "${SKIP_PREPUSH:-0}" = "1" ]; then
+  echo "[pre-push] SKIP_PREPUSH=1 によりスキップ"
+  exit 0
+fi
+
+RED=$'\033[31m'; GRN=$'\033[32m'; YLW=$'\033[33m'; RST=$'\033[0m'
+fail=0
+
+# --- 0. 検査対象ファイル（重要） ---
+#   git diff --cached は「未コミットのステージ」を見るため、コミット済の
+#   push 時は常に空になる。検査するのは **この push で送信されるコミット差分**。
+#   push 時点で remote の到達点と local HEAD を比較して範囲を算出する。
+#   pre-push フックは引数として <remote name> <remote URL> を受け取る。
+REMOTE_NAME="${1:-origin}"
+REMOTE_URL="${2:-}"
+
+# 送信されるコミットの範囲（remote が未取得なら origin/main との差）
+if BASE=$(git rev-parse --verify --quiet "@{upstream}" 2>/dev/null); then
+  RANGE="$BASE..HEAD"
+else
+  RANGE="origin/main..HEAD"
+fi
+
+echo "[pre-push] 検査範囲: $RANGE  (remote: $REMOTE_NAME)"
+
+# 検査対象のファイル一覧（追加・変更・コピー。削除は対象外）
+changed_files() {
+  git diff --name-only --diff-filter=ACM $RANGE 2>/dev/null
+}
+
+ALL_CHANGED=$(changed_files)
+if [ -z "$ALL_CHANGED" ]; then
+  echo "[pre-push] 送信対象のファイル変更なし。構文検査をスキップ"
+fi
+
+# --- 1. ステージ済み .js の構文検査 ---
+JS_FILES=$(printf '%s\n' "$ALL_CHANGED" | grep '\.js$' || true)
+if [ -n "$JS_FILES" ]; then
+  echo "[pre-push] JS 構文検査: $(echo "$JS_FILES" | wc -l) ファイル"
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    # package.json は commonjs のため node --check は ESM を弾く。
+    # CJS として検査し、失敗したら ES module として再検査する
+    # （webui/js/main.js や historyService.js は import/export を持つ）。
+    if out=$(node --check "$f" 2>&1) || out=$(node --input-type=module --check < "$f" 2>&1); then
+      :
+    else
+      echo "${RED}[pre-push] ✗ 構文エラー: $f${RST}"
+      echo "$out" | head -3 | sed 's/^/         /'
+      fail=1
+    fi
+  done <<< "$JS_FILES"
+  [ $fail -eq 0 ] && echo "${GRN}[pre-push] ✓ JS 構文 OK${RST}"
+fi
+
+# --- 2. ステージ済み .php の構文検査 ---
+PHP_FILES=$(printf '%s\n' "$ALL_CHANGED" | grep '\.php$' || true)
+if [ -n "$PHP_FILES" ] && command -v php >/dev/null 2>&1; then
+  echo "[pre-push] PHP 構文検査: $(echo "$PHP_FILES" | wc -l) ファイル"
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    if ! out=$(php -l "$f" 2>&1); then
+      echo "${RED}[pre-push] ✗ 構文エラー: $f${RST}"
+      echo "$out" | head -3 | sed 's/^/         /'
+      fail=1
+    fi
+  done <<< "$PHP_FILES"
+  [ $fail -eq 0 ] && echo "${GRN}[pre-push] ✓ PHP 構文 OK${RST}"
+elif [ -n "$PHP_FILES" ]; then
+  echo "${YLW}[pre-push] php コマンドが無いので .php は検査スキップ${RST}"
+fi
+
+# 構文エラーがあれば回帰テストを浪費せず打ち切る
+if [ $fail -ne 0 ]; then
+  echo "${RED}[pre-push] 構文エラーのため中断（--no-verify は人間が判断した場合のみ。AGENTS.md §13）${RST}"
+  exit 1
+fi
+
+# --- 3. アプリバージョンの3箇所整合（AGENTS.md §10.1） ---
+# 1箇所だけ更新すると「最新版なのに更新通知が出ない/出る」事故になる。
+if [ "${SKIP_PREPUSH_VERSION:-0}" != "1" ]; then
+  echo "[pre-push] アプリバージョンの整合を確認"
+  if bash scripts/ops/check-app-version.sh; then
+    echo "${GRN}[pre-push] ✓ バージョン整合 pass${RST}"
+  else
+    echo "${RED}[pre-push] ✗ バージョン整合 failed${RST}"
+    fail=1
+  fi
+else
+  echo "${YLW}[pre-push] SKIP_PREPUSH_VERSION=1 によりバージョン整合をスキップ${RST}"
+fi
+
+# --- 3b. 秘密値（トークン・鍵）の検出（AGENTS.md §3） ---
+#   送信するコミットごとの追加行を見る（途中で入れて後で消したものも履歴に残るため止める）。
+#   SKIP_PREPUSH_REGRESSION より前に置き、回帰テストを飛ばしても必ず実行する。
+#   範囲は 0a で標準入力（実際に push する ref）から求めたもの。
+for sr in "${SECRET_RANGES[@]+"${SECRET_RANGES[@]}"}"; do
+  echo "[pre-push] 秘密値の検出（$sr）"
+  # shellcheck disable=SC2086  # "--range A..B" / "--new SHA" を引数に分ける
+  if bash scripts/ci/secret-scan.sh $sr; then
+    echo "${GRN}[pre-push] ✓ 秘密値なし${RST}"
+  else
+    echo "${RED}[pre-push] ✗ 送信するコミットに秘密値らしき文字列があります${RST}"
+    exit 1
+  fi
+done
+
+# --- 4. 回帰テスト ---
+if [ "${SKIP_PREPUSH_REGRESSION:-0}" = "1" ]; then
+  echo "${YLW}[pre-push] SKIP_PREPUSH_REGRESSION=1 により回帰テストをスキップ${RST}"
+  # バージョン整合の失敗を握り潰さない（この exit で push まで通さない）
+  exit $fail
+fi
+
+echo "[pre-push] 回帰テストを実行 (npm test)"
+if npm test; then
+  echo "${GRN}[pre-push] ✓ 回帰テスト pass${RST}"
+else
+  echo "${RED}[pre-push] ✗ 回帰テスト failed${RST}"
+  echo "          原因を直してから push してください（--no-verify は人間が判断した場合のみ。AGENTS.md §13）"
+  fail=1
+fi
+
+exit $fail

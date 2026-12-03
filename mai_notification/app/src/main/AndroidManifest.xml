@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- アプリ内アップデートのインストール起動に必要（Android 8.0+） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 配信開始アラーム（正確な時刻に鳴らす）:
+         API 33+ は USE_EXACT_ALARM（インストール時に自動付与・取り消し不可）、
+         API 31/32 は SCHEDULE_EXACT_ALARM（インストール時に付与）を使う。
+         このアプリは Play ではなく APK 直配布なので exact alarm の用途制限に該当しない。 -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- 再起動後にアラームを予約し直すため -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 画面が消えていてもアラームを全画面表示する（Android 10+） -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- アラーム音をループ再生するフォアグラウンドサービス用（Android 9+） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Android 14+ の FGS タイプ別権限（mediaPlayback = 音源の再生） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- アラームのバイブ -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:name=".MaiApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MaiNotification"
+        tools:targetApi="36">
+
+        <activity
+            android:name=".MainActivity"
+            android:hardwareAccelerated="true"
+            android:exported="true"
+            android:theme="@style/Theme.MaiNotification.Splash"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:launchMode="singleTask">
+            <!-- ★ Activityにスプラッシュテーマを指定。コード側でonCreate冒頭に通常テーマへ切り替えます -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- アプリ内アップデートの APK をインストーラへ渡すための FileProvider -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- ホーム画面ウィジェット -->
+        <receiver
+            android:name=".widget.CountWidgetProvider"
+            android:exported="false"
+            android:label="まいちゃんカウント">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_count_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.ScheduleWidgetProvider"
+            android:exported="false"
+            android:label="まいちゃんの予定">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_schedule_info" />
+        </receiver>
+
+        <service
+            android:name=".MyFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- 配信アラームの音をループ再生するフォアグラウンドサービス。
+             通知チャネル音は 1 回鳴るだけなので、アラームとして起きれるように
+             ユーザーが止めるまで鳴らす（2026-10-22 ユーザー報告）。
+             exact alarm からの起動はバックグラウンド起動制限の免除対象。 -->
+        <service
+            android:name=".AlarmSoundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- 配信開始アラームの発火 -->
+        <receiver
+            android:name=".AlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.yuzuki.mai_notification.STREAM_ALARM" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 再起動・アプリ更新後にアラームを予約し直す -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Remove Firebase's auto-registered default service to prevent intent conflict -->
+        <service
+            android:name="com.google.firebase.messaging.FirebaseMessagingService"
+            tools:node="remove" />
+
+        <!-- WebView 主体アプリのため、AppCompat 経由で自動起動する EmojiCompat の初期化を除外 -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="mai_default" />
+
+        <!-- Android 14+ の通知委譲（既定で有効）。プレフィックスを付けるとSDKに読まれないため付けない -->
+        <meta-data
+            android:name="firebase_messaging_notification_delegation_enabled"
+            android:value="true" />
+    </application>
+
+</manifest>

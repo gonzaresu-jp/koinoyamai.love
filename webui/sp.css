@@ -1,0 +1,304 @@
+/* =========================
+   スマホ用特化スタイル (sp.css)
+   <link media="screen and (max-width: 800px)"> で読み込まれる前提
+   ========================= */
+
+/* =========== 全体 / 共通 =========== */
+
+
+/* =========== download.php =========== */
+/* downloadページは css/download.css に一元化済み */
+
+/* =========== logs.php =========== */
+.log-date {
+  font-size: 18px;
+  padding-bottom: 5px;
+}
+
+.log-bg {
+  display: none;
+}
+
+.log-card {
+  display: block;
+}
+
+.log-content {
+  padding-top: 5px;
+  padding-left: 15px;
+  padding-right: 15px;
+}
+
+.log-content ul {
+  padding-left: 18px;
+}
+
+.log-image {
+  max-width: 80vw !important;
+  margin: 10px auto 0;
+}
+
+/* =========== header.php =========== */
+/* ここは更に細かく400px以下で適用したいため、入れ子のメディアクエリを使用 */
+@media (max-width: 400px) {
+  .auth-display-name {
+    max-width: 60px;
+  }
+
+  .auth-login-btn {
+    padding: 6px 10px;
+    font-size: 0.72rem;
+  }
+}
+
+/* =========== top-card.v2.58.css =========== */
+@media (max-width: 768px) {
+  .count-bg-mai {
+    left: 10px;
+    top: -100px;
+    width: min(330px, 74vw);
+  }
+
+  .count-page .stats-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .weekly-list {
+    flex-direction: column;
+  }
+
+  .week-row {
+    flex-direction: row;
+    align-items: center;
+    border-right: none;
+    border-bottom: 1px solid #f0f0f0;
+  }
+
+  .week-header {
+    width: 65px;
+    padding: 15px 0;
+    margin-bottom: 0;
+    border-bottom: none;
+    border-right: 2px solid #f8f8f8;
+    /* スマホ時は右側に線 */
+  }
+
+  .week-events {
+    flex: 1;
+    min-height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding-left: 15px;
+    display: flex;
+    flex-direction: column;
+    /* スマホでも1日複数あれば縦に並べる */
+    gap: 8px;
+  }
+
+  .event {
+    display: flex;
+    /* スマホではサムネイルと文字を横並びに */
+    align-items: center;
+    width: 100%;
+  }
+
+  .event-thumb {
+    width: 80px;
+    /* スマホではサムネイルを左側に固定 */
+    height: 45px;
+    aspect-ratio: auto;
+    flex-shrink: 0;
+  }
+
+  .event-info {
+    padding: 2px 10px;
+  }
+
+  .event-title {
+    font-size: 0.85rem;
+    /* スマホでは少し文字を大きく */
+  }
+
+  .week-add-btn {
+    top: 8px;
+    right: 8px !important;
+  }
+
+  /* 週間/月間タブ: 後ろのまいちゃんイラストに重なっても文字が読める白フロスト背景 */
+  .view-mode-tabs {
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-color: rgba(177, 30, 124, 0.22);
+    box-shadow: 0 4px 14px -4px rgba(44, 24, 52, 0.22);
+  }
+
+  .view-mode-btn:not(.is-active) {
+    color: #4a2d40;
+  }
+
+  .user-schedule-modal {
+    padding: 12px;
+    align-items: center;
+  }
+
+  .user-schedule-modal .content {
+    width: 100%;
+    padding: 14px;
+    border-radius: 14px;
+    max-height: calc(100% - 24px);
+  }
+
+  .user-schedule-modal .grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding-bottom: 8px;
+  }
+
+  .month-day-cell {
+    min-height: 44px;
+  }
+
+  .month-week-row {
+    gap: 2px;
+    padding: 0 2px;
+  }
+
+  .month-dow-header {
+    gap: 2px;
+    padding: 0 2px;
+  }
+
+  /* スマホ月間: コンパクトなテキスト詳細表示 */
+  .monthly-grid .month-day-cell .week-events {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 1px 2px 2px;
+    align-items: stretch;
+  }
+
+  .monthly-grid .month-day-cell .event {
+    width: 100%;
+    min-height: unset;
+    border-radius: 2px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+  }
+
+  /* サムネイルは非表示（スペース節約） */
+  .monthly-grid .month-day-cell .event-thumb {
+    display: none !important;
+  }
+
+  .monthly-grid .month-day-cell .event-info {
+    padding: 1px 2px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .monthly-grid .month-day-cell .event-time {
+    font-size: 0.48rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .monthly-grid .month-day-cell .event-title {
+    font-size: 0.45rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .monthly-grid .month-day-cell .event-status-badge {
+    font-size: 0.42rem;
+    padding: 0 2px;
+  }
+
+  .monthly-grid .month-day-cell .event.none {
+    display: none;
+  }
+
+  /* メモも小さめに */
+  .monthly-grid .month-day-cell .event.memo .event-info div {
+    font-size: 0.45rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .monthly-grid .month-day-cell .schedule-note {
+    font-size: 0.42rem;
+  }
+
+  .monthly-grid .month-day-cell .unconfirmed-badge {
+    font-size: 0.4rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .sub-tab {
+    padding: 5px 8px;
+    gap: 5px;
+  }
+
+  .sub-tab-count {
+    font-size: 0.82rem;
+  }
+
+  #sub-main-canvas {
+    height: 130px;
+  }
+
+  .sub-rec-value {
+    font-size: 1.1rem;
+  }
+}
+
+/* モバイル タップ領域改善 (Lighthouse おすすめの方法 / 44px+ 確保) */
+.hamburger-menu,
+.hamburger-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.auth-login-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 14px;
+}
+
+.stat-copy-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.view-mode-btn,
+.hist-tab,
+.sub-range-btn,
+.sub-tab {
+  min-height: 44px;
+}
+
+.week-add-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.platform-setting-button,
+.platform-name-input {
+  min-height: 44px;
+}
+
+#logs .sns-open-link {
+  min-height: 44px;
+  padding: 6px 12px;
+}
