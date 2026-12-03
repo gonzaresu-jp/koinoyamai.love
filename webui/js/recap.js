@@ -282,7 +282,7 @@
   // 画像の背景イラスト（同じサイトのファイル。読めなければ背景なしで描く）
   var BG_SRC = '/recap-illust.webp';
   // イラストの置き方: 高さ(px)・上端(px)・右端から見せる幅の割合（1 で全部見える）・濃さ（0〜1）
-  var ILLUST = { height: 1300, top: 24, visible: 0.72, alpha: 0.3 };
+  var ILLUST = { height: 1500, top: 20, visible: 0.72, alpha: 0.45 };
   function loadBg() {
     return new Promise(function (resolve) {
       var img = new Image();
