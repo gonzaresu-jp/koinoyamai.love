@@ -329,6 +329,58 @@ body.recap-page::after {
 .recap-empty { color: var(--rc-muted); font-size: 0.9rem; }
 .recap-tags li.recap-empty { background: none; padding: 0; }
 
+/* 配信カレンダー（ヒートマップ）。列 = 週、行 = 曜日。狭い画面では横にスクロールする */
+.recap-heat-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 4px;
+}
+.recap-heat {
+  display: grid;
+  grid-template-columns: 1.4em repeat(var(--cols, 53), minmax(10px, 1fr));
+  grid-template-rows: auto repeat(7, auto);
+  gap: 3px;
+  min-width: max-content;
+  width: 100%;
+}
+.recap-heat-month {
+  grid-row: 1;
+  font-size: 0.7rem;
+  color: var(--rc-muted);
+  white-space: nowrap;
+  overflow: visible;
+  width: 0; /* 隣の列にはみ出して表示する（列の幅を広げない） */
+}
+.recap-heat-dow {
+  grid-column: 1;
+  font-size: 0.65rem;
+  line-height: 1;
+  color: var(--rc-muted);
+  align-self: center;
+}
+.recap-heat-cell {
+  display: block;
+  aspect-ratio: 1;
+  min-width: 10px;
+  border-radius: 2px;
+  background: var(--rc-line);
+}
+.recap-heat-cell.lv1 { background: #f4cfe5; }
+.recap-heat-cell.lv2 { background: #e58cc2; }
+.recap-heat-cell.lv3 { background: #c94a99; }
+.recap-heat-cell.lv4 { background: var(--rc-accent); }
+.recap-heat-cell.is-future { background: transparent; box-shadow: inset 0 0 0 1px var(--rc-line); }
+.recap-heat-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 0.7rem;
+  color: var(--rc-muted);
+}
+.recap-heat-legend .recap-heat-cell { width: 12px; min-width: 12px; }
+
 /* 流行語 */
 .recap-buzz {
   list-style: none;
@@ -394,6 +446,21 @@ body.recap-page::after {
   color: var(--rc-accent);
 }
 .recap-buzz-date { color: var(--rc-muted); font-size: 0.75rem; }
+.recap-buzz > li[hidden] { display: none; }
+.recap-more {
+  display: block;
+  margin: 12px auto 0;
+  padding: 8px 20px;
+  border: 1px solid var(--rc-accent-mid);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--rc-accent);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.recap-more:focus-visible { outline: 3px solid var(--rc-accent-mid); outline-offset: 2px; }
 .recap-buzz-n { margin-left: auto; color: var(--rc-muted); font-size: 0.8rem; white-space: nowrap; }
 
 .recap-footer-note {

@@ -11,6 +11,7 @@
  *   - 配信・動画: アーカイブのスナップショット（services/archive-snapshot.js。nassy の全公開動画）
  *     配信日は stream_date_jst（JST）。kind = live_archive が配信、upload が動画
  *   - X・ツイキャス・Fanbox など: 通知の記録（notifications。記念日・テスト等は除く = notification-stats と同じ）
+ *     日ごとの通知の数（notifyDaily）は通知量のヒートマップに使う
  *   - 流行語: アーカイブのスナップショットの buzzwords（年別。nassy が字幕から作る）
  *   ※ 通知を受け取っている端末数（subscriber_daily）は管理画面限定の数字なので、この公開 API には入れない
  *
@@ -22,6 +23,7 @@ const { EXCLUDE_SQL } = require("./notification-stats");
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MIN_YEAR = 2021; // アーカイブの最も古い年
 const TOP_N = 5;
+const BUZZ_N = 40; // 流行語の数（スナップショットには年ごとに最大 100 語ある）
 
 function all(db, sql, params = []) {
   return new Promise((resolve, reject) => db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows || []))));
@@ -122,7 +124,7 @@ function summarizeVideos(videos, year) {
 }
 
 /**
- * 流行語（スナップショットの年別データ）→ 上位 20 語。
+ * 流行語（スナップショットの年別データ）→ 上位 BUZZ_N 語。
  * nassy が付ける examples（その言葉が出てきた配信）は 3 本まで、URL は https だけにして配信日を足す。
  * @param {any} buzzwords @param {number} year @param {any[]} [videos] 配信日を引くための動画一覧
  */
@@ -130,7 +132,7 @@ function summarizeBuzzwords(buzzwords, year, videos) {
   const y = buzzwords && buzzwords[String(year)];
   const list = y && Array.isArray(y.buzzwords) ? y.buzzwords : [];
   const byId = new Map((Array.isArray(videos) ? videos : []).filter((v) => v && v.video_id).map((v) => [v.video_id, v]));
-  return list.slice(0, 20).map((b) => ({
+  return list.slice(0, BUZZ_N).map((b) => ({
     word: String(b.word || ""),
     count: Number(b.count) || 0,
     videos: (Array.isArray(b.examples) ? b.examples : []).slice(0, 3)
@@ -162,6 +164,18 @@ async function countPosts(db, year) {
   };
 }
 
+/** 通知の記録 → 日ごとの数（その年・JST。ヒートマップ用）。通知の無い日は入れない */
+async function countDaily(db, year) {
+  const rows = await all(db,
+    `SELECT date(created_at, '+9 hours') AS d, COUNT(*) AS n FROM notifications
+     WHERE ${EXCLUDE_SQL} AND created_at >= datetime(?, '-9 hours') AND created_at < datetime(?, '-9 hours')
+     GROUP BY 1 ORDER BY 1`,
+    [`${year}-01-01 00:00:00`, `${year + 1}-01-01 00:00:00`]);
+  return rows
+    .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(String(r.d || "")) && String(r.d).startsWith(String(year)))
+    .map((r) => ({ date: r.d, count: Number(r.n) || 0 }));
+}
+
 /**
  * 1 年のまとめを組み立てる。
  * @param {any} db
@@ -173,7 +187,7 @@ async function buildRecap(db, year, src = {}) {
   const today = jstToday(now);
   const final = today > `${year}-12-31`;
   const v = summarizeVideos(src.videos, year);
-  const posts = db ? await countPosts(db, year) : null;
+  const [posts, notifyDaily] = db ? await Promise.all([countPosts(db, year), countDaily(db, year)]) : [null, null];
   return {
     year,
     final,
@@ -182,6 +196,7 @@ async function buildRecap(db, year, src = {}) {
     generatedAt: now.toISOString(),
     ...v,
     posts,
+    notifyDaily,
     buzzwords: summarizeBuzzwords(src.buzzwords, year, src.videos),
   };
 }
@@ -225,4 +240,4 @@ async function getRecap(db, year, opt = {}) {
 
 function _clearCache() { cache.clear(); inflight.clear(); }
 
-module.exports = { buildRecap, getRecap, summarizeVideos, summarizeBuzzwords, availableYears, jstToday, _clearCache, MIN_YEAR };
+module.exports = { BUZZ_N, buildRecap, getRecap, summarizeVideos, summarizeBuzzwords, availableYears, jstToday, _clearCache, MIN_YEAR };
