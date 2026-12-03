@@ -1,6 +1,6 @@
 // 1 年のまとめ（/recap/<年>/）。データは GET /api/recap/<年>（services/year-recap.js）
 // 年は URL の /recap/2026/ か ?year=2026。無ければ今年（JST）。
-// 「画像で保存」は Canvas に 1080×1380 のまとめ画像を描いて保存する（外部ライブラリなし。
+// 「画像で保存」は Canvas に 1080×1320 のまとめ画像を描いて保存する（外部ライブラリなし。
 //  描く画像は同じサイトのイラスト（/recap-illust.webp）だけなので Canvas が汚染されず、どのブラウザでも書き出せる）。
 (function () {
   'use strict';
@@ -294,7 +294,7 @@
 
   function drawImage(d, bg) {
     var heat = hasHeat(d);
-    var W = 1080, H = heat ? 1380 : 1120, ACC = '#B11E7C', TEXT = '#2c2c3e', MUTED = '#6b6b7b', SOFT = '#fbf6fa', LINE = '#ececf2';
+    var W = 1080, H = heat ? 1320 : 1060, ACC = '#B11E7C', TEXT = '#2c2c3e', MUTED = '#6b6b7b', SOFT = '#fbf6fa', LINE = '#ececf2';
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
     var ctx = c.getContext('2d');
@@ -415,41 +415,21 @@
     ctx.fillText('少ない', lx - 4, ly2);
     }
 
-    // 今年の流行語（チップを横に並べ、3 行に収まるだけ）
+    // 今年の流行語（順位つきの一覧。3 列 × 4 行、列ごとに上から 1〜4・5〜8・9〜12）
     if (d.buzzwords.length) {
       var by = heat ? 1050 : 790;
       heading('今年の流行語', by);
-      var x0 = 60, xr = W - 60, rowH = 56, rowGap = 18, maxRows = 3;
-      var bx = x0, row = 0;
-      for (var i = 0; i < d.buzzwords.length; i++) {
-        var top3 = i < 3;
-        // 順位（小さめの数字）＋言葉
-        var rank = String(i + 1);
-        ctx.font = font(800, top3 ? 22 : 20);
-        var rw = ctx.measureText(rank).width + 10;
-        ctx.font = font(700, top3 ? 28 : 24);
-        var label = fit(ctx, d.buzzwords[i].word, 360);
-        var lw = ctx.measureText(label).width;
-        var cw = rw + lw + 40;
-        if (bx + cw > xr) {
-          row++;
-          bx = x0;
-          if (row >= maxRows) break;
-        }
-        var y = by + 40 + row * (rowH + rowGap);
-        ctx.fillStyle = top3 ? ACC : (bg ? 'rgba(247,224,239,0.92)' : '#f7e0ef');
-        roundRect(ctx, bx, y, cw, rowH, rowH / 2);
-        ctx.fill();
-        var base = y + rowH / 2 + (top3 ? 10 : 9);
+      var COLS = 3, ROWS = 4, colW = (W - 120) / COLS;
+      d.buzzwords.slice(0, COLS * ROWS).forEach(function (b, i) {
+        var x = 60 + Math.floor(i / ROWS) * colW, y = by + 52 + (i % ROWS) * 44;
         ctx.textAlign = 'left';
-        ctx.font = font(800, top3 ? 22 : 20);
-        ctx.fillStyle = top3 ? 'rgba(255,255,255,0.85)' : ACC;
-        ctx.fillText(rank, bx + 20, base - 1);
-        ctx.font = font(700, top3 ? 28 : 24);
-        ctx.fillStyle = top3 ? '#fff' : TEXT;
-        ctx.fillText(label, bx + 20 + rw, base);
-        bx += cw + 14;
-      }
+        ctx.fillStyle = ACC;
+        ctx.font = font(800, 26);
+        ctx.fillText(String(i + 1), x + 4, y);
+        ctx.fillStyle = TEXT;
+        ctx.font = font(700, 26);
+        ctx.fillText(fit(ctx, b.word, colW - 64), x + 44, y);
+      });
     }
 
     ctx.textAlign = 'center';
