@@ -4,6 +4,10 @@
 #   「自動デプロイが済んだコミットだけ / 差分があるときだけ配置 / 失敗は再試行しない / メンテナンス中は保留」を確かめる。
 #   本物の nginx・/etc には一切触れない。
 set -uo pipefail
+# 呼び出し元から GIT_DIR などを引き継ぐと、git -C で指したリポジトリではなく別の（本物の）リポジトリを操作してしまう。
+# 2026-12-03 実事故: GIT_DIR が設定された環境でauto-deploy の判定テストが動き、使い捨てのつもりの init --bare・コミット・push が
+#   本物のリポジトリに入った（main へ A / B / 「fix "quoted" title」 を push した。本番の .git/config が core.bare=true になったのも同じ経路と推定）。
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APPLY="$ROOT/scripts/nginx/auto-apply.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/nginx-auto-apply-test.XXXXXX")"
