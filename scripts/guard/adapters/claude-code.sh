@@ -4,7 +4,7 @@
 #   deny … 理由を stderr に出して exit 2（実行を止め、理由がエージェントに返る）
 #   ask  … {"hookSpecificOutput": {"permissionDecision": "ask", ...}} を標準出力に出す
 #   allow / 空コマンド … 何も出さず exit 0
-#   判定できない場合（JSON を読めない等）は止める（fail-closed）。
+# 判定できない場合（JSON を読めない等）は止める（fail-closed）。
 set -uo pipefail
 
 ADAPTER_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -31,6 +31,6 @@ case "$rc" in
     exit 0 ;;
   *)
     echo "[guard] このコマンドは実行できません: $reason" >&2
-    echo "        必要なら、理由を添えてユーザーに手動での実行を依頼してください。" >&2
+    echo "  必要なら、理由を添えてユーザーに手動での実行を依頼してください。" >&2
     exit 2 ;;
 esac

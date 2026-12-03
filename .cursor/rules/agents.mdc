@@ -1,0 +1,7 @@
+---
+description: リポジトリ共通の AI エージェント運用安全規則（AGENTS.md）を常に適用する
+alwaysApply: true
+---
+
+このリポジトリで作業するときは、必ずリポジトリ直下の `AGENTS.md`（正本）を読み、すべての規則（§1〜§14）に従うこと。
+コード全体像は `docs/ARCHITECTURE.md` を参照し、該当領域を触る前に `docs/agents/` 配下の詳細ルールを読むこと。

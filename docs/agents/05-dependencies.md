@@ -488,7 +488,7 @@
   - 入口は**管理画面のみ**（`https://elza.poitou-mora.ts.net/admin.html` → 「ハニーポット」タブ）。
     API は `GET /api/admin/honeypot?days=N`（`requireAuth`。N は 1〜90・既定 7。UI は 24時間/7日/30日/90日）。
   - **公開エンドポイントには IP・UA・国を出さない**（本節冒頭の原則）。`/api/admin/` 配下は
-    公開ドメインで nginx が 403（§6.7）なので、tailnet 以外からは取得できない。
+    公開ドメインで nginx が 403（§7.3）なので、tailnet 以外からは取得できない。
   - データ源は **`/var/log/nginx/honey.log` を直接解析**（`services/honeypot-report.js`）。
     ハニー location 専用ログなので、ここにある行はすべてハニーへのアクセス。
     自機テスト（`ip=127.0.0.1` かつ `cf=-` かつ `xff=-`）は除外（watcher と同じ規則）。

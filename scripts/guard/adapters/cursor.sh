@@ -3,7 +3,7 @@
 # 核（scripts/guard/guard-check.sh）の判定を Cursor の形式で返す（docs/GUARD.md）。
 #   出力は {"permission": "allow|deny|ask", "user_message": ..., "agent_message": ...} の JSON。
 #   Cursor は標準出力を JSON として読むため、標準出力には JSON 以外を出さない。
-#   判定できない場合は deny を返す（fail-closed。.cursor/hooks.json 側でも failClosed: true）。
+# 判定できない場合は deny を返す（fail-closed。.cursor/hooks.json 側でも failClosed: true）。
 set -uo pipefail
 
 ADAPTER_DIR="$(cd "$(dirname "$0")" && pwd)"

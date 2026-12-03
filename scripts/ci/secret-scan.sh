@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # 秘密値（トークン・鍵）らしき文字列の検出（AGENTS.md §3）
-#   bash scripts/ci/secret-scan.sh                 … Git 管理下の全ファイルを検査
-#   bash scripts/ci/secret-scan.sh --range A..B    … A..B の各コミットで「追加された行」を検査（pre-push 用。
-#                                                    途中で追加して後で消したものも見つける）
-#   bash scripts/ci/secret-scan.sh --new TIP       … TIP から辿れてリモートに無いコミットをすべて検査
-#                                                    （新規ブランチの push 用。ルートコミットも含む）
+#   bash scripts/ci/secret-scan.sh              … Git 管理下の全ファイルを検査
+#   bash scripts/ci/secret-scan.sh --range A..B … A..B の各コミットで「追加された行」を検査（pre-push 用。
+#                                                  途中で追加して後で消したものも見つける）
+#   bash scripts/ci/secret-scan.sh --new TIP    … TIP から辿れてリモートに無いコミットをすべて検査
+#                                                  （新規ブランチの push 用。ルートコミットも含む）
 #
 # 見つけた値そのものは表示しない（先頭 4 文字だけ）。誤検出は次のどちらかで除外する:
 #   - 行に `secret-scan: allow` と書く（ダミー値の行など）
@@ -42,7 +42,7 @@ mask() { local s="$1"; printf '%s…(%d文字)' "${s:0:4}" "${#s}"; }
 
 found=0
 report() { # path line name match
-  echo "  $1:$2  [$3]  $(mask "$4")"
+  echo "  $1:$2 [$3] $(mask "$4")"
   found=1
 }
 
@@ -76,49 +76,39 @@ if [ "${1:-}" = "--range" ] || [ "${1:-}" = "--new" ]; then
     verify_rev "$from"; verify_rev "${to:-HEAD}"
     log_revs=("$range")
   else
-    # --new TIP: TIP から辿れて、どのリモート追跡ブランチにも無いコミットをすべて見る（新規ブランチの push 用）。
-    # A..B は A 自身を含まないため、origin/main との共通祖先が無い（orphan・浅いクローン）ときに
-    # 最初のコミットが漏れる。こちらはルートコミット（浅いクローンでは境界のコミット）も含めて見る。
     tip="${2:?--new にはコミットを指定してください}"
     verify_rev "$tip"
     range="$tip（リモートに無いコミット）"
     log_revs=("$tip" --not --remotes)
   fi
   echo "[secret-scan] 追加行を検査（コミットごと）: $range"
-  # 範囲の両端の差分だと「途中で追加して後で消した」秘密値が打ち消し合って見えない。
-  # git log -p でコミットごとの追加行を出し、awk で「パス<TAB>行番号<TAB>本文」に整形してから
-  # まとめた正規表現で候補行だけに絞る（1 行ずつ grep を起動すると大きなコミットで極端に遅い）。
-  #   - ファイル境界は diff --git 行、追加行は hunk ヘッダの行数で数える
-  #     （本文が "++ " で始まる行を "+++ " ヘッダと取り違えないため）
-  #   - core.quotePath=false で日本語のパスを引用符なしで出す（引用符付きでも外して読む）
-  #   - --diff-merges=first-parent でマージコミットで持ち込まれた内容も見る
   while IFS=$'\t' read -r path ln text; do
     ignored_path "$path" && continue
     check_line "$path" "$ln" "$text"
   done < <(git -c core.quotePath=false log -p -U0 --no-color --no-ext-diff --diff-merges=first-parent --format= "${log_revs[@]}" -- \
     | awk '
-        /^diff --git / { path = ""; rem = 0; next }
-        rem > 0 {
-          c = substr($0, 1, 1)
-          if (c == "+") { if (path != "") print path "\t" ln "\t" substr($0, 2); ln++; rem-- }
-          next
+      /^diff --git / { path = ""; rem = 0; next }
+      rem > 0 {
+        c = substr($0, 1, 1)
+        if (c == "+") { if (path != "") print path "\t" ln "\t" substr($0, 2); ln++; rem-- }
+        next
+      }
+      /^\+\+\+ / {
+        p = substr($0, 5)
+        if (p ~ /^".*"$/) p = substr(p, 2, length(p) - 2)
+        path = (p ~ /^b\//) ? substr(p, 3) : ""
+        next
+      }
+      /^@@ / {
+        if (match($0, /\+[0-9]+(,[0-9]+)?/)) {
+          s = substr($0, RSTART + 1, RLENGTH - 1)
+          n = split(s, a, ",")
+          ln = a[1] + 0
+          rem = (n > 1) ? a[2] + 0 : 1
         }
-        /^\+\+\+ / {
-          p = substr($0, 5)
-          if (p ~ /^".*"$/) p = substr(p, 2, length(p) - 2)
-          path = (p ~ /^b\//) ? substr(p, 3) : ""
-          next
-        }
-        /^@@ / {
-          if (match($0, /\+[0-9]+(,[0-9]+)?/)) {
-            s = substr($0, RSTART + 1, RLENGTH - 1)
-            n = split(s, a, ",")
-            ln = a[1] + 0
-            rem = (n > 1) ? a[2] + 0 : 1
-          }
-          next
-        }
-      ' \
+        next
+      }
+    ' \
     | grep -E -- "$all_re" || true)
 else
   echo "[secret-scan] Git 管理下の全ファイルを検査"
@@ -131,7 +121,7 @@ fi
 
 if [ "$found" -ne 0 ]; then
   echo "[secret-scan] 秘密値らしき文字列が見つかりました。本物なら直ちに無効化（ローテーション）し、コミットから除いてください。" >&2
-  echo "             誤検出なら行に 'secret-scan: allow' を書くか、$IGNORE_FILE にパスを追加してください。" >&2
+  echo "  誤検出なら行に 'secret-scan: allow' を書くか、$IGNORE_FILE にパスを追加してください。" >&2
   exit 1
 fi
 echo "[secret-scan] OK"

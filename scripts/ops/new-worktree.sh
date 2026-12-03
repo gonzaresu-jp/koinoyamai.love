@@ -48,5 +48,9 @@ cd "$WT"
 EOF
 echo "[new-worktree] 作成しました: $WT"
 echo "  ブランチ: agent/$SLUG (base: $BASE)"
+if [ -f "$ROOT/.env" ]; then
+  echo "  注意: .env は Git 管理外のため worktree には複製されません。回帰テスト（npm test）は"
+  echo "        .env 無しで動く（一時DB・実push抑止）。本番の .env を worktree へコピーしないこと。"
+fi
 echo "  使う前に: source /tmp/opencode/$SLUG/env.sh"
 echo "  後始末: git -C $ROOT worktree remove $WT"
