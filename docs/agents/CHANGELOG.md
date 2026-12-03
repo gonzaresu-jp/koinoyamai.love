@@ -2,6 +2,22 @@
 
 > `AGENTS.md` 末尾にあった「最終更新」行を移設したもの（新しい順）。§番号は分割前と共通。
 
+最終更新: 2026-12-03（`agents-template` の 2026-12-03 改訂（テンプレ #10・#11）を適用し、AGENTS.md を新テンプレ構成へ再編:
+§1 実行環境・ターゲット（旧§1＋旧§4 StartGuard）／§2 操作の3段区分（旧§2.1＋旧§2 通知APIの禁止）／
+§3 秘密情報と認証（旧§3。詳細は docs/SECURITY.md へ）／§4 検証の作法（旧§6）／
+§6 自動化（旧§7 → `docs/agents/06-automation.md`）／§7 ネットワーク・ルート（旧§6.5〜6.9 → `docs/agents/07-network-and-routes.md`）。
+§12〜14 の詳細手順を `docs/DEVELOPMENT-WORKFLOW.md`・`docs/REVIEW-GUIDE.md`・`docs/GUARD.md` へ分離して AGENTS.md をスリム化。
+レビュー手引き `docs/REVIEW-GUIDE.md` を新設（レビュー前後の fetch / head SHA 照合・報告の必須書式・PR コメント転記ルール）。
+push 前検査を `scripts/ci/check.sh` に集約し、pre-push は「保護ブランチ拒否＋コミットごとの秘密値検査＋check.sh 呼び出し」に統合。
+`SKIP_PREPUSH_REGRESSION` は `SKIP_PREPUSH_TESTS` に改名。CI の check ジョブも check.sh 経由にし、トリガーに staging を追加。
+ガード核 `guard-check.sh` を結合正規表現の 2 段照合へ高速化。テンプレートが `.env` 表示ルールに施した `[;&|[[:space:]]]` 形式は
+取り込まなかった（POSIX ではブラケット内のリテラル直後でも `[:space:]` がクラスとして認識され、原形式 `[;&|[:space:]]` が
+正しく機能するのに対し、テンプレの新形式は `echo x;cat .env` のような区切り文字経由の一致を壊す回帰だったため実測で確認済み。
+区切り文字経由のケースを `test-guard.sh` に追加して再発を防止）。
+新規追加: `CLAUDE.md` / `GEMINI.md` / `.cursor/rules/agents.mdc` / `.cursorignore` / `.github/copilot-instructions.md` /
+`scripts/ci/check.sh` / `scripts/setup.sh`。`.claude/settings.json` に `Read(.env)` 系 deny を追加（ファイル読み取りツール経由の秘密値閲覧防御）。
+コード・docs 内の § 参照を新番号へ機械更新（本ファイルと `INCIDENTS.md` の履歴記述は当時の番号のまま保存））
+
 最終更新: 2026-11-29（§14.1 に「本番ツリー（Q:／UNC＝SMB 共有）では git を実行しない（status 含む）」を追加。SMB 経由の git と SSH 側の auto-deploy マージが index 更新で競合して本番 index が古い tree へ巻き戻り、自動デプロイが停止したため（INCIDENTS 2026-11-29 に記録。復旧は `git reset`（mixed）・内容の喪失なし）。同ルールは agents-template PR #9 にも一般化して反映）
 
 最終更新: 2026-11-29（§13 に「マージでブランチを削除するとき、そのブランチが別 PR の base になっていないか確認する」ルールを追加（#159 自動クローズの実例。積み上げ PR は `gh pr edit --base main` で付け替え）。§14.4 の「mai-push-api-test は手動再起動」の記述を auto-deploy が再起動する実態に修正。`INCIDENTS.md` に 2026-11-29 の 3 件（main CI 落下・#159 自動クローズ・nginx 適用の反映漏れ）とヒヤリハット 1 件（テンプレート二重エスケープを [11] が捕捉）を記録。`docs/DEVELOPMENT-WORKFLOW.md` の nginx 適用手順に「最新性確認 → 適用」の順序と `--allow-stale` を明記）

@@ -18,7 +18,7 @@ module.exports = {
     // （logs/*.log）。core.fileMode=false の環境では作業ツリーの chmod が index に
     // 反映されないため、**git の index モード**を検査する。
     // scripts/ops/auto-deploy.sh は PR #106 で 100755 になり cron で動いている。dirty ツリーの拒否・
-    // staging ブランチへの反映・本番の ff-only 等のガードは 2026-11-27 に追加済み（§7.3.6）なので検査対象に含める。
+    // staging ブランチへの反映・本番の ff-only 等のガードは 2026-11-27 に追加済み（§6.3.6）なので検査対象に含める。
     // 対象外（意図的）:
     //   - scripts/ops/node-version-check.sh … ディスク上は 755 で動作しているが index は
     //     100644（既存の不整合。別途修正する）。

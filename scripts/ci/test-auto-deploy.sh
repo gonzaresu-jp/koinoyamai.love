@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ops/auto-deploy.sh の判定テスト（AGENTS.md §7.3.6）
+# scripts/ops/auto-deploy.sh の判定テスト（AGENTS.md §6.3.6）
 #   使い捨ての git リポジトリ（リモート・本番ツリー・staging ツリー）と、pm2 / gh / curl / sleep の代役で
 #   各場面を再現する。本物の本番・pm2・GitHub・Discord には一切触れない。
 set -uo pipefail

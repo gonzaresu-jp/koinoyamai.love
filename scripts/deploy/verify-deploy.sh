@@ -25,7 +25,7 @@
 #   ORIGIN_BASE  (既定 http://127.0.0.1:1717)  … Cloudflare を経由しない配信元
 #                 ※ 旧既定は :1700（mai.honna-yuzuki.com）だったが、2026-10-19 に
 #                   全パス301化されたため、切詰めではなく 301 本文と比較して誤検知していた。
-#                 koinoyamai.love の vhost は :1717（AGENTS.md §6.7）。
+#                 koinoyamai.love の vhost は :1717（AGENTS.md §7.3）。
 #   PUBLIC_BASE  (既定 https://koinoyamai.love — 2026-10-11 フェーズ2反映)
 #   RETRIES      (既定 3)  … 切詰め検出時の再試行回数
 #   RETRY_WAIT   (既定 12) … 再試行までの秒数（nginx open_file_cache_valid の 10s + 余裕）
@@ -59,7 +59,7 @@ if [ "$PERM" = "-" ]; then
   echo "[verify-deploy] パーミッション検査: skip（stat で mode を取得できません）"
 elif [ $(( 8#$PERM & 8#004 )) -eq 0 ]; then
   echo "[verify-deploy] ✗ $LOCAL は mode $PERM（other 読み取り不可）＝php-fpm/nginx から読めません" >&2
-  echo "              chmod 664 $LOCAL で復旧してください（AGENTS.md §7.1）" >&2
+  echo "              chmod 664 $LOCAL で復旧してください（AGENTS.md §6.1）" >&2
   exit 1
 else
   echo "[verify-deploy] パーミッション: mode $PERM ✓"

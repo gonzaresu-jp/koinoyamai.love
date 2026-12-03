@@ -9,7 +9,7 @@
 #   - pm2 で mai-push-api / mai-push-worker / discord-bot / mai-push-api-test が稼働中
 #   - gh がログイン済み（CI の結果を参照する）
 #
-# 安全弁（AGENTS.md §7.3.6）:
+# 安全弁（AGENTS.md §6.3.6）:
 #   - 多重起動しない（flock）。新コミットが無ければ何もしない
 #   - そのコミットの CI が成功していなければ配置しない（実行中なら次の回へ、失敗なら止めて通知）
 #   - staging / 本番の作業ツリーに未コミットの変更があれば止める（reset --hard で消さない）
@@ -107,7 +107,7 @@ print(json.dumps({"embeds": [{
 #   lastDeployedCommit … 最後に本番へ出したコミット
 #   failedCommit       … コミット自体が悪くて失敗したもの（CI 失敗・smoke 失敗・ロールバック）。
 #                        同じコミットは再試行しない（新しいコミットが来たら再開）。手動で再試行するには
-#                        状態ファイルの failedCommit を空にする（docs/agents/07-automation.md §7.3.6）
+#                        状態ファイルの failedCommit を空にする（docs/agents/06-automation.md §6.3.6）
 #   blockedCommit / status … 環境の都合で保留したもの（CI 結果を取れない・ツリーが dirty・未 push のコミット）。
 #                        毎回再試行し、通知は「コミットと理由」が変わったときだけ出す
 STATE_JSON=""
@@ -361,8 +361,8 @@ if tree_dirty "$STG_DIR"; then
 fi
 git fetch origin main --quiet 2>&1
 STG_PREV="$(git rev-parse --abbrev-ref HEAD 2>/dev/null) @ $(git rev-parse --short HEAD 2>/dev/null)"
-# deploy-staging.sh と同じく、ローカルの staging ブランチに配置する（§14.1。今いるブランチを上書きしない）。
-# umask 002: 書き換わる webui/*.php が php-fpm から読めなくなる事故を防ぐ（§7.1）
+# deploy-staging.sh と同じく、ローカルの staging ブランチに配置する（§14。今いるブランチを上書きしない）。
+# umask 002: 書き換わる webui/*.php が php-fpm から読めなくなる事故を防ぐ（§6.1）
 ( umask 002; git checkout -q -B staging origin/main ) 2>&1 | tail -1
 if [ "$(git rev-parse HEAD 2>/dev/null)" != "$REMOTE_HEAD" ] || [ "$(git branch --show-current)" != "staging" ]; then
     block_commit "staging-checkout-failed" "Auto-Deploy: staging の切り替えに失敗" "staging ブランチを $REMOTE_HEAD にできませんでした（$STG_DIR）"

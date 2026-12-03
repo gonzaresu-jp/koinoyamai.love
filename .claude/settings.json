@@ -14,7 +14,17 @@
   },
   "permissions": {
     "deny": [
-      "Bash(git push --no-verify:*)"
+      "Bash(git push --no-verify:*)",
+      "Read(.env)",
+      "Read(.env.local)",
+      "Read(.env.production)",
+      "Read(.env.prod)",
+      "Read(.env.development)",
+      "Read(.env.dev)",
+      "Read(.env.staging)",
+      "Read(.env.test)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)"
     ]
   }
 }
