@@ -111,7 +111,7 @@ setup() { # 新しいリモート・本番・staging を作る（main に A、�
   : > "$TEST_LOG"
   g init -q --bare -b main "$W/remote.git"
   g clone -q "$W/remote.git" "$W/dev" 2>/dev/null
-  echo A > "$W/dev/app.txt"; echo K > "$W/dev/keep.txt"; g -C "$W/dev" add -A; g -C "$W/dev" commit -q -m A; g -C "$W/dev" push -q origin HEAD:main
+  echo A > "$W/dev/app.txt"; echo K > "$W/dev/keep.txt"; echo S > "$W/dev/my file.txt"; g -C "$W/dev" add -A; g -C "$W/dev" commit -q -m A; g -C "$W/dev" push -q origin HEAD:main
   g clone -q "$W/remote.git" "$W/prod"
   g clone -q "$W/remote.git" "$W/stg"; g -C "$W/stg" checkout -q -b docs/other
   # 念のため: 本番役・staging 役・リモート役が使い捨てのディレクトリの中のリポジトリであること（外に触れていたら即中止）
@@ -355,6 +355,32 @@ check "Windows の値はログに毎回残す" "$(t test "$(grep -c 'Windows の
 g -C "$W/prod" config --unset core.symlinks; g -C "$W/prod" config core.ignorecase false
 D="$(add_commit D)"; CI_STATE=success run
 check "Windows の値を戻せば警告の記録を消す" "$(t test ! -e "$W/state.gitcfg-warned")"
+
+# 18. 実行権限の変更が index に登録されている（共有フォルダ越しの git add）→ 戻して配置（レビュー指摘）
+setup; g -C "$W/prod" config core.fileMode true
+chmod +x "$W/prod/keep.txt" "$W/prod/my file.txt"; g -C "$W/prod" add keep.txt "my file.txt"; CI_STATE=success run
+check "staged の実行権限だけなら配置する" "$(t test "$(prod_head)" = "$B")"
+check "staged の実行権限も HEAD に戻る" "$(t test ! -x "$W/prod/keep.txt")"
+check "空白を含むパスも戻す" "$(t test ! -x "$W/prod/my file.txt")"
+
+# 19. 作業ツリーは HEAD と同じだが別の中身が staged され、実行権限も変わっている → 止めて staged を消さない
+setup; g -C "$W/prod" config core.fileMode true
+echo staged-edit > "$W/prod/keep.txt"; g -C "$W/prod" add keep.txt; echo K > "$W/prod/keep.txt"; chmod +x "$W/prod/keep.txt"
+CI_STATE=success run
+check "staged の中身があれば本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+check "staged の中身を消さない" "$(t test "$(g -C "$W/prod" show :keep.txt)" = "staged-edit")"
+
+# 20. ファイルがシンボリックリンクに変わった → 止める
+setup; g -C "$W/prod" config core.fileMode true
+rm -f "$W/prod/keep.txt"; ln -s app.txt "$W/prod/keep.txt"; CI_STATE=success run
+check "シンボリックリンクへの変化では本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+
+# 21. 設定値の表記ゆれ（core.bare=1）も止める。core.worktree が本番自身を指すだけなら止めない
+setup; g -C "$W/prod" config core.bare 1; CI_STATE=success run
+check "core.bare=1 でも git-config を記録" "$(t test "$(state status)" = "git-config")"
+check "core.bare=1 の理由をログに書く" "$(t grep -q '止める: core.bare=true' "$W/out")"
+setup; g -C "$W/prod" config core.worktree "$W/prod"; CI_STATE=success run
+check "core.worktree が本番自身なら配置する" "$(t test "$(prod_head)" = "$B")"
 
 if [ "$fail" -ne 0 ]; then
   echo "[test-auto-deploy] 失敗（出力の末尾）:" >&2; tail -20 "$W/out" >&2

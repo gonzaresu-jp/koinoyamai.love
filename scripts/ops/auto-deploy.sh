@@ -310,33 +310,52 @@ recover_phantom_index() { # dir
 #   （100644 → 100755）ことがある。core.fileMode=true なのでこれも変更として数えられ、
 #   staging・本番の配置が止まり続けた（10:35〜12:15、21 回）。
 #   戻すのは次の条件をすべて満たすときだけ:
-#     - 実行権限を無視すると HEAD と完全に一致する（中身の変更が 1 つも無い）
+#     - 変わったファイルの中身が HEAD の blob と同じ（hash-object で確かめる）
+#     - index に中身の変更が staged されていない（実行権限だけの登録は可）
 #     - 違いは通常ファイルの 100644 / 100755 の入れ替わりだけ（シンボリックリンク等は扱わない）
 #   HEAD の権限に chmod で戻し、index も HEAD に合わせる（中身は触らない）。
 #   戻したファイルはログに残す。1 つでも条件を外れれば何も変えない（呼び出し側が従来どおり止める）。
 recover_mode_only() { # dir
-    local dir="$1" raw line meta p old new n=0 names=""
-    git -C "$dir" -c core.fileMode=false diff --quiet HEAD -- . 2>/dev/null || return 1
-    raw="$(git -C "$dir" -c core.quotePath=false diff --raw HEAD -- . 2>/dev/null)" || return 1
+    local dir="$1" raw craw line meta p old new osha nsha n=0 names="" done_list=""
+    raw="$(git -C "$dir" -c core.quotePath=false diff --raw --no-abbrev HEAD -- . 2>/dev/null)" || return 1
+    craw="$(git -C "$dir" -c core.quotePath=false diff --cached --raw --no-abbrev HEAD -- . 2>/dev/null)" || return 1
     [ -n "$raw" ] || return 1
-    # 先に全部を確かめてから直す（途中で条件外が見つかったら何も変えない）
+    # index 側（staged）: 実行権限だけの登録なら戻してよい。中身が staged されていれば止める（消さない）
+    if [ -n "$craw" ]; then
+        while IFS= read -r line; do
+            meta="${line%%$'\t'*}"; p="${line#*$'\t'}"
+            read -r old new osha nsha _ <<< "${meta#:}"
+            case "$old:$new" in 100644:100755|100755:100644|100644:100644|100755:100755) ;; *) return 1 ;; esac
+            [ "$osha" = "$nsha" ] || return 1
+        done <<< "$craw"
+    fi
+    # 作業ツリー側: 先に全部を確かめてから直す（途中で条件外が見つかったら何も変えない）
     while IFS= read -r line; do
         meta="${line%%$'\t'*}"; p="${line#*$'\t'}"
-        old="$(echo "$meta" | cut -d' ' -f1 | tr -d ':')"; new="$(echo "$meta" | cut -d' ' -f2)"
+        read -r old new osha nsha _ <<< "${meta#:}"
         case "$old:$new" in 100644:100755|100755:100644) ;; *) return 1 ;; esac
         # 引用符付きのパス（改行など特殊な文字を含む）は扱わない
         case "$p" in \"*) return 1 ;; esac
         if [ ! -f "$dir/$p" ] || [ -L "$dir/$p" ]; then return 1; fi
+        # 中身が HEAD の blob と同じこと（index の状態や core.fileMode に左右されないよう、ファイルそのものを見る）
+        [ "$(git -C "$dir" hash-object -- "$p" 2>/dev/null)" = "$osha" ] || return 1
     done <<< "$raw"
     while IFS= read -r line; do
         meta="${line%%$'\t'*}"; p="${line#*$'\t'}"
-        old="$(echo "$meta" | cut -d' ' -f1 | tr -d ':')"
-        if [ "$old" = "100755" ]; then chmod +x "$dir/$p" || return 1; else chmod -x "$dir/$p" || return 1; fi
+        old="${meta#:}"; old="${old%% *}"
+        if [ "$old" = "100755" ]; then chmod +x "$dir/$p"; else chmod -x "$dir/$p"; fi || {
+            log "実行権限の復旧が途中で失敗（$p）。ここまでに HEAD の権限へ戻したもの:${done_list:- なし}"
+            return 1
+        }
+        done_list="$done_list $p"
         n=$((n + 1))
         if [ "$n" -le 5 ]; then names="$names $p"; fi
     done <<< "$raw"
     git -C "$dir" reset -q 2>/dev/null || return 1
-    if tree_dirty "$dir"; then return 1; fi
+    if tree_dirty "$dir"; then
+        log "実行権限を戻したが dirty が残った。HEAD の権限へ戻したもの:$names$([ "$n" -gt 5 ] && echo ' ほか')"
+        return 1
+    fi
     if [ "$n" -gt 5 ]; then names="$names ほか"; fi
     log "実行権限だけ変わっていた ${n} 件を HEAD の権限に戻して続行:$names"
     return 0
@@ -360,21 +379,22 @@ recover_tree() { # dir label
 GITCFG_WARNED_FILE="${STATE_FILE%.json}.gitcfg-warned"
 check_git_config() {
     local dir="$PROD_DIR" bad="" warn="" v
-    v="$(git -C "$dir" config --get core.bare 2>/dev/null)"
+    v="$(git -C "$dir" config --local --type=bool --get core.bare 2>/dev/null)"
     if [ "$v" = "true" ]; then bad="$bad core.bare=true"; fi
-    v="$(git -C "$dir" config --get core.worktree 2>/dev/null)"
-    if [ -n "$v" ]; then bad="$bad core.worktree=$v"; fi
+    v="$(git -C "$dir" config --local --get core.worktree 2>/dev/null)"
+    # 本番ディレクトリ自身を指すだけなら無害（git が解決した作業ツリーの最上位で比べる）
+    if [ -n "$v" ] && [ "$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" != "$(cd "$dir" && pwd -P)" ]; then bad="$bad core.worktree=$v"; fi
     if [ -z "$bad" ] && [ "$(git -C "$dir" rev-parse --is-inside-work-tree 2>/dev/null)" != "true" ]; then
         bad="$bad 作業ツリーとして認識されない"
     fi
-    v="$(git -C "$dir" config --get core.symlinks 2>/dev/null)"
+    v="$(git -C "$dir" config --local --type=bool --get core.symlinks 2>/dev/null)"
     if [ "$v" = "false" ]; then warn="$warn core.symlinks=false"; fi
-    v="$(git -C "$dir" config --get core.ignorecase 2>/dev/null)"
+    v="$(git -C "$dir" config --local --type=bool --get core.ignorecase 2>/dev/null)"
     if [ "$v" = "true" ]; then warn="$warn core.ignorecase=true"; fi
     if [ -n "$warn" ]; then
         log "WARNING: 本番の git 設定に Windows の git が書く値があります:$warn"
         if [ "$(cat "$GITCFG_WARNED_FILE" 2>/dev/null)" != "$warn" ]; then
-            printf '%s' "$warn" > "$GITCFG_WARNED_FILE" 2>/dev/null
+            { printf '%s' "$warn" > "$GITCFG_WARNED_FILE"; } 2>/dev/null || log "WARNING: $GITCFG_WARNED_FILE に書けない（警告の通知が繰り返される）"
             send_alert "WARN" "Auto-Deploy: 本番の git 設定に Windows の値" "$PROD_DIR/.git/config:$warn\\n配置は続けます。別の環境から本番リポジトリを git で触った跡です。\\n戻す: git -C $PROD_DIR config --unset core.symlinks; git -C $PROD_DIR config core.ignorecase false"
         fi
     else
