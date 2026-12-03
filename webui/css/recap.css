@@ -156,6 +156,7 @@ body.recap-page::after {
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
 }
+.recap-sub { margin: 20px 0 8px; font-size: 0.95rem; color: var(--rc-muted); font-weight: 700; }
 @media (max-width: 640px) {
   .recap-numbers { grid-template-columns: repeat(2, 1fr); }
 }

@@ -111,6 +111,21 @@
     return { cols: cells[cells.length - 1].col + 1, cells: cells, months: months, max: max };
   }
 
+  /** 通知で見る 1 年（通知の記録がある年だけ。総数・最長の連続は「数字で見る 1 年」に出す） */
+  function renderNotify(n) {
+    if (!n) return;
+    // 「X（メイン）」のような表示名は、括弧の中を下の行へ（大きな文字で折り返さないように）
+    var tl = n.topType ? n.topType.label.match(/^(.+?)（(.+)）$/) : null;
+    $('recap-notify').innerHTML = [
+      numTile('通知のあった日', fmt(n.days), '日', ''),
+      numTile('1 日平均', String(n.perDay), '件', ''),
+      numTile('いちばん多い日', fmt(n.maxDay.count), '件', jpDate(n.maxDay.date)),
+      n.topType ? numTile('いちばん多い種類', tl ? tl[1] : n.topType.label, '', (tl ? tl[2] + ' ' : '') + fmt(n.topType.count) + '件') : '',
+      n.topDow ? numTile('いちばん多い曜日', DOW[n.topDow.dow] + '曜', '', fmt(n.topDow.count) + '件') : '',
+      n.topHour ? numTile('いちばん多い時間', n.topHour.hour + '時台', '', fmt(n.topHour.count) + '件') : ''
+    ].join('');
+  }
+
   function renderHeat(d) {
     $('recap-heat-wrap').hidden = !hasHeat(d);
     if (!hasHeat(d)) return;
@@ -168,14 +183,18 @@
     }).join('');
 
     var views = short(s.totalViews), likes = short(s.totalLikes);
+    var n = d.notify || null;
+    var md = function (x) { return Number(x.slice(5, 7)) + '/' + Number(x.slice(8, 10)); };
     $('recap-numbers').innerHTML = [
       numTile('YouTube の配信', fmt(s.count), '回', s.days ? s.days + '日 配信した' : ''),
       numTile('YouTube の配信時間', fmt(hours(s.totalSec)), '時間', s.count ? '1回 平均 ' + hm(s.avgSec) : ''),
-      numTile('YouTube の再生', views.v, views.u + '回', 'アーカイブの再生数'),
-      numTile('YouTube の高評価', likes.v, likes.u, ''),
-      numTile('X のポスト', d.posts ? fmt(d.posts.x) : '—', d.posts ? '件' : '', ''),
-      numTile('YouTube の動画', fmt(d.uploads.count), '本', d.uploads.shorts ? 'うちショート ' + d.uploads.shorts + '本' : '')
+      numTile('YouTube の再生', views.v, views.u + '回', n ? '高評価 ' + likes.v + likes.u : 'アーカイブの再生数'),
+      // YouTube だけに偏らないよう、通知の数字も並べる（通知の記録が無い年は YouTube の動画・X のポスト）
+      n ? numTile('通知の総数', fmt(n.total), '件', n.days + '日 通知があった') : numTile('YouTube の動画', fmt(d.uploads.count), '本', d.uploads.shorts ? 'うちショート ' + d.uploads.shorts + '本' : ''),
+      n ? numTile('最長の連続', fmt(n.longestStreak.days), '日', '毎日通知 ' + md(n.longestStreak.from) + '〜' + md(n.longestStreak.to)) : numTile('YouTube の高評価', likes.v, likes.u, ''),
+      numTile('X のポスト', d.posts ? fmt(d.posts.x) : '—', d.posts ? '件' : '', n && d.uploads.count ? 'YouTube の動画 ' + d.uploads.count + '本' : '')
     ].join('');
+    renderNotify(n);
 
     bars($('recap-monthly'), s.monthly.map(function (m) {
       return { label: m.month + '月', value: m.count, sub: m.sec ? hours(m.sec) + 'h' : '', title: m.month + '月 ' + m.count + '回 ' + hours(m.sec) + '時間' };
@@ -330,14 +349,20 @@
 
     // 数字のタイル（3 × 2）
     var views = short(s.totalViews), likes = short(s.totalLikes);
+    var nt = d.notify || null;
     var tiles = [
       ['YouTube の配信', fmt(s.count), '回'],
       ['YouTube の配信時間', fmt(hours(s.totalSec)), '時間'],
-      ['YouTube の再生', views.v, views.u + '回'],
+      ['YouTube の再生', views.v, views.u + '回']
+    ].concat(nt ? [
+      ['通知の総数', fmt(nt.total), '件'],
+      ['通知のあった日', fmt(nt.days), '日'],
+      ['最長の連続', fmt(nt.longestStreak.days), '日']
+    ] : [
       ['YouTube の高評価', likes.v, likes.u],
       ['X のポスト', d.posts ? fmt(d.posts.x) : '—', d.posts ? '件' : ''],
       ['YouTube で配信した日', fmt(s.days), '日']
-    ];
+    ]);
     var tx = 60, ty = 390, tw = 304, th = 150, gap = 24;
     tiles.forEach(function (t, i) {
       var x = tx + (i % 3) * (tw + gap), y = ty + Math.floor(i / 3) * (th + gap);
