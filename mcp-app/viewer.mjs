@@ -182,6 +182,9 @@ function renderLoading(info) {
 
 function renderError(msg) {
   el.badge.textContent = 'エラー';
+  el.searchbar.hidden = true;
+  el.metaBar.hidden = true;
+  renderBackButton();
   clearNode(el.main);
   el.main.appendChild(makeEl('div', 'mv-error', msg || 'データの取得に失敗しました'));
 }
@@ -250,7 +253,7 @@ function renderSearchView(data) {
 
     const actions = makeEl('div', 'mv-actions');
     const tsLabel = typeof h.timestamp_sec === 'number'
-      ? `▶ ${formatDuration(h.timestamp_sec)} から再生`
+      ? `▶ ${formatDuration(h.timestamp_sec) || '0:00'} から再生`
       : 'YouTube で開く';
     const openBtn = makeLinkBtn(tsLabel, h.url, true, true);
     if (openBtn) actions.appendChild(openBtn);
