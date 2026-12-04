@@ -101,6 +101,10 @@
   | fast-xml-builder | 1.3.1 → 1.3.2 | `fast-xml-parser@5.12.1` の依存（`^1.3.2`）に伴う更新 |
   - 監査結果: **total 3 → 0**（critical 1 → 0 / high 1 → 0 / moderate 1 → 0）。Windows 環境上では `@img/sharp-linux-x64` の `EBADPLATFORM` により `npm audit fix --package-lock-only` が走らないため、公式 npm registry メタデータを用いて `package-lock.json` の該当 5 ノードのみを更新し、CI（Linux / `npm ci` + `npm audit --audit-level=high` + `npm test` + smoke）で整合を検証。
   - **マージ後の反映**: `git pull` だけでは `node_modules` が旧版のまま残るため、サーバー側で `bash scripts/deploy/npm-deploy.sh` → `--apply` を実行して実体 `node_modules` を更新すること。
+- **2026-12-04 の依存追加（リモート MCP サーバー Phase 2b）**:
+  - `@modelcontextprotocol/sdk`（`^1.32.2`）を追加（`routes/mcp.js` の `McpServer` / `StreamableHTTPServerTransport` および推移依存 `zod` を使用）。
+  - `npm audit --audit-level=high` は **0 vulnerabilities**、`npm install-scripts ls` も新規未レビュー script なし。
+  - **マージ後の反映**: `git pull` だけでは `node_modules` に入らないため、サーバー側で `bash scripts/deploy/npm-deploy.sh` → `--apply` を実行して実体 `node_modules` を更新すること。
 - **`npm audit fix --force` は禁止**。npm の `fixAvailable` は信用せず、
   ダウングレード提案（例: `firebase` → 9.14.0）はセキュリティ後退なので却下する。
 - **Node.js は v24.22.1 に統一（2026-10-21 反映）**。全プロセスで同じ版を使う。

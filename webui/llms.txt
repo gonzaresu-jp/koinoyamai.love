@@ -4,6 +4,11 @@
 > YouTube・TwitCasting・Twitch・X (Twitter)・Pixiv Fanbox 等の配信・投稿リアルタイム通知、YouTube 配信アーカイブの字幕・コメント・ライブチャット全文検索、配信スケジュールを提供する。
 > このファイルは AI エージェントおよび外部開発者向けに、認証不要の公開読み取り専用エンドポイントと主要ページを案内する。
 
+## リモート MCP サーバー（Model Context Protocol / 読み取り専用）
+
+- [リモート MCP エンドポイント](https://koinoyamai.love/api/mcp): Streamable HTTP（ステートレス、`POST /api/mcp`）。提供ツール: `search_archive`, `get_schedule`, `get_recent_streams`, `get_stream_info`
+- [MCP 接続ガイド](https://koinoyamai.love/guide/#mcp): Claude / ChatGPT / Cursor からの接続設定手順
+
 ## 機械可読 API（読み取り専用・認証不要）
 
 - [OpenAPI 3.1.1 仕様](https://koinoyamai.love/api/openapi.json): 公開読み取り専用 API のエンドポイント・パラメータ・レスポンススキーマ定義
