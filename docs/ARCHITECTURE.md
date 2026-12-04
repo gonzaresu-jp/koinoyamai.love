@@ -190,6 +190,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `history.js` | `history.json` 更新（アトミック書き出し） |
 | `atomic-write.js` | JSON ファイルと事前圧縮 `.json.gz` のアトミック書き出し（一時ファイル→rename）と安全な同期読み込み |
 | `notification-stats.js` | 通知統計スナップショット（`webui/notification-stats.json`）生成・キャッシュ・日替わり更新 |
+| `archive-client.js` | nassy 上流 API 向け共有クライアント（LRU キャッシュ・同時実行合流・サーキットブレーカー） |
 | `archive-snapshot.js` | アーカイブ一覧・統計・流行語・バッジ有無スナップショット（`webui/archive-snapshot.json`）同期・絞込/ソート |
 | `events-snapshot.js` | 週間・月間スケジュールスナップショット（`webui/events-snapshot.json`）生成・キャッシュ・日替わり更新 |
 | `scheduler.js` | 定期タスク（`startPeriodicTasks`） |
