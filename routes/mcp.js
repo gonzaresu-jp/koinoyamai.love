@@ -7,8 +7,10 @@
  * - 公開ツールはすべて読み取り専用・公開データのみ（search_archive / get_schedule / get_recent_streams / get_stream_info）。
  * - search_archive は services/hybrid-search.js（全文×ベクトル RRF 統合）を利用する。
  * - 全 4 ツールに outputSchema / structuredContent および MCP Apps リソース（ui://koinoyamai/viewer.html）を付与する。
+ * - MCP_API_KEY（任意）を設定すると Bearer API キー認証が有効になる（ヘッダーなしの公開アクセスは維持）。
  */
 
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
@@ -86,6 +88,39 @@ function checkSearchRateLimit(ipKey, now = Date.now(), buckets = searchRateBucke
   }
   bucket.count += 1;
   return { allowed: true, retryAfterSec: 0 };
+}
+
+/** 設定済みの MCP_API_KEY（未設定・空なら ""）。リクエストごとに読む */
+function getConfiguredMcpApiKey(env = process.env) {
+  const raw = env ? env.MCP_API_KEY : undefined;
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+/** timingSafeEqual による一定時間比較（長さ違いは即不一致。例外を投げない） */
+function safeEqualStrings(actual, expected) {
+  const a = Buffer.from(String(actual), "utf8");
+  const b = Buffer.from(String(expected), "utf8");
+  if (a.length === 0 || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * POST /api/mcp の任意 Bearer API キー認証（AGENTS.md §3 流儀: 比較は timingSafeEqual）。
+ * 1. MCP_API_KEY 未設定・空            → 全リクエスト許可（従来どおり公開）
+ * 2. 設定済み + Authorization なし・空  → 許可（公開アクセス維持）
+ * 3. 設定済み + Bearer キー一致        → 許可
+ * 4. 設定済み + 不一致・非 Bearer 形式 → 拒否（401 + WWW-Authenticate: Bearer）
+ */
+function checkMcpBearerAuth(authHeader, configuredKey) {
+  const key = typeof configuredKey === "string" ? configuredKey.trim() : "";
+  if (!key) return { allowed: true };
+  const raw = typeof authHeader === "string" ? authHeader.trim() : "";
+  if (!raw) return { allowed: true };
+  const m = /^Bearer[ \t]+(.+)$/i.exec(raw);
+  if (!m) return { allowed: false, reason: "scheme" };
+  const presented = m[1].trim();
+  if (!presented || !safeEqualStrings(presented, key)) return { allowed: false, reason: "key" };
+  return { allowed: true };
 }
 
 function toJstIso(raw) {
@@ -548,6 +583,16 @@ function register(app, db, opts = {}) {
   const skipSnapshots = Boolean(opts && opts.skipSnapshots);
 
   app.post("/api/mcp", async (req, res) => {
+    const auth = checkMcpBearerAuth(req.headers.authorization, getConfiguredMcpApiKey());
+    if (!auth.allowed) {
+      // 誤った Bearer キーの提示のみ拒否（ヘッダーなしの公開アクセスは上で許可済み）
+      return res.status(401).set("WWW-Authenticate", 'Bearer realm="koinoyamai", error="invalid_token"').json({
+        jsonrpc: "2.0",
+        error: { code: -32000, message: "Unauthorized: invalid Bearer API key" },
+        id: null,
+      });
+    }
+
     const clientIp = extractClientIp(req);
     const server = createMcpServer({ db, client, hybridSearch, clientIp, searchRateBuckets: buckets, skipSnapshots });
     const transport = new StreamableHTTPServerTransport({
@@ -592,6 +637,9 @@ module.exports = {
   truncateExcerpt,
   createMcpServer,
   checkSearchRateLimit,
+  checkMcpBearerAuth,
+  getConfiguredMcpApiKey,
+  safeEqualStrings,
   MCP_APP_URI,
   MCP_APP_MIME,
   loadMcpAppHtml,

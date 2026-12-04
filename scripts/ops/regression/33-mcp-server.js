@@ -1,5 +1,6 @@
 "use strict";
 // 回帰テスト [33] Phase 2b リモート MCP サーバー（POST /api/mcp）
+const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
@@ -49,9 +50,11 @@ module.exports = {
       headers: { Origin: "https://claude.ai" },
     });
     ok(
-      "OPTIONS /api/mcp が外部 Origin でも 204 と ACAO:* を返す",
-      opt.status === 204 && opt.headers["access-control-allow-origin"] === "*",
-      `status=${opt.status}, acao=${opt.headers["access-control-allow-origin"]}`
+      "OPTIONS /api/mcp が外部 Origin でも 204 と ACAO:* を返す（Authorization 許可ヘッダー付き）",
+      opt.status === 204
+        && opt.headers["access-control-allow-origin"] === "*"
+        && String(opt.headers["access-control-allow-headers"] || "").split(",").map((s) => s.trim().toLowerCase()).includes("authorization"),
+      `status=${opt.status}, acao=${opt.headers["access-control-allow-origin"]}, allow-headers=${opt.headers["access-control-allow-headers"]}`
     );
 
     // 3. DNS Rebinding 対策: 不正 Host ヘッダー拒否
@@ -210,6 +213,102 @@ module.exports = {
         if (r.status === 429) { got429 = true; break; }
       }
       ok("POST /api/mcp の連続アクセスが mcpLimiter (30 req/min/IP) で 429 を返す", got429);
+    }
+
+    // 7d. MCP_API_KEY（任意 Bearer API キー認証）: 未設定は全許可、設定時は誤提示のみ 401
+    {
+      const KEY = "regression-mcp-key-" + crypto.randomBytes(8).toString("hex");
+
+      // 7d-1. 純粋ヘルパー: checkMcpBearerAuth の判定表
+      ok(
+        "checkMcpBearerAuth が仕様どおり判定する（未設定=全許可 / ヘッダなし=許可 / 一致=許可 / 不一致・非Bearer=拒否）",
+        mcp.checkMcpBearerAuth("Bearer anything", "").allowed === true
+          && mcp.checkMcpBearerAuth("Bearer anything", undefined).allowed === true
+          && mcp.checkMcpBearerAuth(undefined, KEY).allowed === true
+          && mcp.checkMcpBearerAuth("", KEY).allowed === true
+          && mcp.checkMcpBearerAuth("Bearer " + KEY, KEY).allowed === true
+          && mcp.checkMcpBearerAuth("bearer " + KEY, KEY).allowed === true
+          && mcp.checkMcpBearerAuth("Bearer wrong-" + KEY, KEY).allowed === false
+          && mcp.checkMcpBearerAuth("Bearer", KEY).allowed === false
+          && mcp.checkMcpBearerAuth("Bearer ", KEY).allowed === false
+          && mcp.checkMcpBearerAuth("Basic dXNlcjpwYXNz", KEY).allowed === false,
+        JSON.stringify({
+          unset: mcp.checkMcpBearerAuth("Bearer x", "").allowed,
+          none: mcp.checkMcpBearerAuth(undefined, KEY).allowed,
+          match: mcp.checkMcpBearerAuth("Bearer " + KEY, KEY).allowed,
+          wrong: mcp.checkMcpBearerAuth("Bearer wrong", KEY),
+          basic: mcp.checkMcpBearerAuth("Basic dXNlcjpwYXNz", KEY),
+        })
+      );
+
+      // 長さ違い比較が例外を投げない（timingSafeEqual の長さチェック回帰）
+      let noThrow = true;
+      try { mcp.checkMcpBearerAuth("Bearer x", KEY); } catch { noThrow = false; }
+      ok("キー長が違っても比較は例外を投げない", noThrow);
+
+      // 7d-2. HTTP 経由（分離アプリ）: env を切り替えて公開維持と 401 を確認
+      const express = require(path.join(projectDir, "node_modules", "express"));
+      const app3 = express();
+      app3.use(express.json());
+      mcp.register(app3, null, {
+        client: {
+          searchTimeoutMs: 1000,
+          fetchJson: async () => ({ ok: true, status: 200, body: { total_hits: 0, videos: {} } }),
+        },
+      });
+      const srv3 = http.createServer(app3);
+      const port3 = await new Promise((r) => srv3.listen(0, "127.0.0.1", () => r(srv3.address().port)));
+      const savedKey = process.env.MCP_API_KEY;
+      const listPost = (authorization) =>
+        fetch(`http://127.0.0.1:${port3}/api/mcp`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+            ...(authorization !== undefined ? { Authorization: authorization } : {}),
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+        }).then(async (r) => ({ status: r.status, headers: r.headers, body: await r.json() }));
+      const hasTools = (j) => Array.isArray(j?.result?.tools) && j.result.tools.some((t) => t.name === "search_archive");
+
+      try {
+        // 未設定 → 全リクエスト許可（ヘッダがあっても従来どおり）
+        delete process.env.MCP_API_KEY;
+        const unsetNoAuth = await listPost(undefined);
+        ok("MCP_API_KEY 未設定時: ヘッダなしの tools/list が 200 で返る", unsetNoAuth.status === 200 && hasTools(unsetNoAuth.body), `status=${unsetNoAuth.status}`);
+        const unsetWithAuth = await listPost("Bearer totally-wrong");
+        ok("MCP_API_KEY 未設定時: 不正 Bearer 付きでも許可される（全許可）", unsetWithAuth.status === 200 && hasTools(unsetWithAuth.body), `status=${unsetWithAuth.status}`);
+
+        // 設定済み
+        process.env.MCP_API_KEY = KEY;
+        const noAuth = await listPost(undefined);
+        ok("MCP_API_KEY 設定時・Authorization ヘッダーなし: tools/list が 200 で返る（公開維持）", noAuth.status === 200 && hasTools(noAuth.body), `status=${noAuth.status}`);
+
+        const goodAuth = await listPost("Bearer " + KEY);
+        ok("MCP_API_KEY 設定時・正しい Bearer: tools/list が 200 で返る", goodAuth.status === 200 && hasTools(goodAuth.body), `status=${goodAuth.status}`);
+
+        const badAuth = await listPost("Bearer wrong-" + crypto.randomBytes(4).toString("hex"));
+        ok(
+          "MCP_API_KEY 設定時・誤った Bearer: 401 + WWW-Authenticate: Bearer + JSON-RPC エラー",
+          badAuth.status === 401
+            && String(badAuth.headers.get("www-authenticate") || "").startsWith("Bearer")
+            && badAuth.body?.error?.code === -32000,
+          `status=${badAuth.status}, www-auth=${badAuth.headers.get("www-authenticate")}`
+        );
+
+        const basicAuth = await listPost("Basic dXNlcjpwYXNz");
+        ok(
+          "MCP_API_KEY 設定時・Bearer 以外のスキーム（Basic）: 401",
+          basicAuth.status === 401 && String(basicAuth.headers.get("www-authenticate") || "").startsWith("Bearer"),
+          `status=${basicAuth.status}`
+        );
+
+        // 誤 401 がトランスポート起動前に完結すること（上流スタブが呼ばれないのはステータスで担保済み）
+      } finally {
+        if (savedKey === undefined) delete process.env.MCP_API_KEY;
+        else process.env.MCP_API_KEY = savedKey;
+        await new Promise((r) => srv3.close(r));
+      }
     }
 
     // 8. llms.txt & guide.html 導線確認
