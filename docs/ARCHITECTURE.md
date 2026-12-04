@@ -162,6 +162,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `ai-usage.js` | `/api/ai-usage` |
 | `android.js` | `/api/android/register|send-test|settings` |
 | `events.js` | `/api/events*`, `/api/admin/events*`, `/api/admin/weekly-message` |
+| `feeds.js` | `GET /api/schedule.ics`（iCalendar）, `GET /api/feed.xml`（通知履歴 RSS 2.0） |
 | `history.js` | `/api/history`, `/api/notifications/stats*` |
 | `rag.js` | `/api/ask`, `/api/search`, `/api/admin/ask`, `/api/admin/chat/*`（TTS含） |
 | `scraper-status.js` | `/api/scraper-status`, `/api/internal/scraper-status` |

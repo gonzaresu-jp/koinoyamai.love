@@ -677,6 +677,7 @@ ${breadcrumbJsonLd ? `<script type="application/ld+json">${breadcrumbJsonLd}</sc
 <!-- canonical：重複URLペナルティ防止 -->
 <link rel="canonical" href="${h(currentUrl)}" />
 <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
+<link rel="alternate" type="application/rss+xml" href="/api/feed.xml" title="まいちゃん通知 RSS" />
 
 <meta name="robots" content="${noindex ? "noindex, follow" : "index, follow"}" />
 
