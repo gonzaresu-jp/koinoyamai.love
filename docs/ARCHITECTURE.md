@@ -163,6 +163,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `android.js` | `/api/android/register|send-test|settings` |
 | `events.js` | `/api/events*`, `/api/admin/events*`, `/api/admin/weekly-message` |
 | `feeds.js` | `GET /api/schedule.ics`（iCalendar）, `GET /api/feed.xml`（通知履歴 RSS 2.0） |
+| `shortcut.js` | `GET /api/shortcut`（iOS ショートカット・Siri 向け読み上げ API。認証不要の text/plain で次の配信予定と最新配信を返す。`?q=` でアーカイブのハイブリッド検索結果を読み上げる。予定は events スナップショット→DB・最新配信はアーカイブスナップショット→nassy・検索は `services/hybrid-search.js` と、いずれも既存の取得経路を再利用） |
 | `history.js` | `/api/history`, `/api/notifications/stats*` |
 | `mcp.js` | `POST /api/mcp`（リモート MCP サーバー。ステートレス Streamable HTTP・読み取り専用 4 ツール、`outputSchema`/`structuredContent`・MCP Apps リソース `ui://koinoyamai/viewer.html` 対応。任意の Bearer API キー: `MCP_API_KEY` または発行済みキー（`api_keys` テーブル・`POST /api/keys` で発行）。未設定・ヘッダーなしは公開維持、誤ったキー提示のみ 401 で拒否） |
 | `keys.js` | `POST /api/keys`（MCP 接続用 API キーの発行。ログイン不要・同一 IP 5件/時で超過 429。生キーは発行時のみ応答に載り、DB には SHA-256 ハッシュのみ。実体は `services/api-keys.js`） |

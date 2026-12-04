@@ -19,6 +19,7 @@
 - [配信予定 RSS 2.0](https://koinoyamai.love/api/events/rss): 配信予定の RSS 2.0 フィード
 - [配信予定 iCalendar (.ics)](https://koinoyamai.love/api/schedule.ics): RFC 5545 準拠の配信予定カレンダーフィード（webcal:// 購読対応）
 - [通知履歴 RSS 2.0](https://koinoyamai.love/api/feed.xml): 全プラットフォーム統合の通知履歴 RSS 2.0 フィード（?platform= で絞り込み可）
+- [iOS ショートカット用読み上げ API](https://koinoyamai.love/api/shortcut): 次の配信予定と最新の配信を読み上げ向きの短い日本語テキスト（text/plain）で返す（`?q=` 指定時はアーカイブのハイブリッド検索結果を読み上げる）
 - [最新通知履歴](https://koinoyamai.love/api/history): 各プラットフォームから検知した最新の通知履歴
 - [年別流行語](https://koinoyamai.love/api/buzzwords): 配信アーカイブ文字起こしに基づく年別流行語ランキング
 - [年別まとめ統計](https://koinoyamai.love/api/recap/2026): 年ごとの配信・アーカイブ・通知統計

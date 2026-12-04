@@ -142,6 +142,23 @@
                 <li><strong>通知履歴 RSS 2.0 フィード</strong>: <a href="/api/feed.xml">https://koinoyamai.love/api/feed.xml</a>（例: <a href="/api/feed.xml?platform=youtube,twitcasting">YouTube / TwitCasting のみ</a>）</li>
             </ul>
 
+            <h2 id="ios-shortcut">iPhone のショートカットで聞く（Siri）</h2>
+            <p>
+                iPhone 標準の「ショートカット」アプリを使うと、Siri に話しかけて
+                まいちゃんの次の配信予定と最新の配信を読み上げてもらえます。通知の設定は不要です。
+            </p>
+            <ol>
+                <li>「ショートカット」アプリで新しいショートカットを作成する</li>
+                <li>アクション「URL の内容を取得」を追加し、URL に <code>https://koinoyamai.love/api/shortcut</code> を設定する</li>
+                <li>アクション「結果を表示」または「テキストを読み上げる」を追加する</li>
+                <li>ショートカットに「まいちゃん」と名前を付けて保存すると、Siri に「まいちゃん」と話しかけて起動できます</li>
+            </ol>
+            <p>
+                アーカイブを音声で検索したいときは、先頭にアクション「音声入力」を追加し、
+                「URL の内容を取得」の URL を <code>https://koinoyamai.love/api/shortcut?q=（音声入力の結果）</code> に変更します。
+                「まいちゃん、歌枠」のように話しかけると、聞き取った言葉で配信アーカイブを検索して結果を読み上げます。
+            </p>
+
             <h2 id="mcp">AI（Claude / ChatGPT / Cursor）からまいちゃんを検索する（MCP）</h2>
             <p>
                 お使いの AI クライアントにリモート MCP サーバーを接続すると、チャット欄から直接
