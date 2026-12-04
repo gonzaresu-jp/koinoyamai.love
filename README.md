@@ -228,3 +228,9 @@ WHERE id IN (32, 35, 36, 37, 38);
 firefox --no-remote -profile /var/lib/mai-push/puppeteer-profile
 
 ```
+
+---
+
+## ライセンス
+
+MIT License（[LICENSE](LICENSE) を参照）
