@@ -130,8 +130,9 @@
     var id = hit.video_id;
     var url;
     var label;
+    var safeHitUrl = (typeof hit.url === 'string' && /^https?:\/\//i.test(hit.url)) ? hit.url : '';
     if (hit.kind === 'transcript' || hit.kind === 'minutes') {
-      url = hit.url || timeUrl(id, hit.start_ms);
+      url = safeHitUrl || timeUrl(id, hit.start_ms);
       label = timeLabel(hit.start_ms);
     } else if (hit.kind === 'chat') {
       url = timeUrl(id, hit.offset_ms);

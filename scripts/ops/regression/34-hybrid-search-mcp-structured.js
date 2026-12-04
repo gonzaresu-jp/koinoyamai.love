@@ -348,6 +348,55 @@ module.exports = {
       await new Promise((r) => srvMcp.close(r));
     }
 
+    // 5b. opts.hybridSearch / opts.client 未指定の本番経路で getHybridSearch() シングルトンが共有されること
+    {
+      const singleton = hsMod.getHybridSearch();
+      const origSearch = singleton.search;
+      let sharedSearchCalls = 0;
+      singleton.search = async () => {
+        sharedSearchCalls++;
+        return {
+          ok: true,
+          status: 200,
+          mode: "hybrid",
+          effective_mode: "hybrid",
+          fallback: false,
+          semantic_status: "ok",
+          rrf_k: 60,
+          total: 0,
+          returned: 0,
+          hits: [],
+        };
+      };
+      const appDefault = express();
+      appDefault.use(express.json());
+      mcp.register(appDefault, null, { searchRateBuckets: new Map() });
+      const srvDefault = http.createServer(appDefault);
+      const portDefault = await new Promise((r) => srvDefault.listen(0, "127.0.0.1", () => r(srvDefault.address().port)));
+      try {
+        for (let i = 0; i < 2; i++) {
+          await fetch(`http://127.0.0.1:${portDefault}/api/mcp`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: i + 1,
+              method: "tools/call",
+              params: { name: "search_archive", arguments: { q: "シングルトン" } },
+            }),
+          }).then((r) => r.json());
+        }
+        ok(
+          "MCP register() の標準経路で getHybridSearch() シングルトンがリクエスト間で共有される",
+          sharedSearchCalls === 2,
+          `sharedSearchCalls=${sharedSearchCalls}`
+        );
+      } finally {
+        singleton.search = origSearch;
+        await new Promise((r) => srvDefault.close(r));
+      }
+    }
+
     // 6. OpenAPI・ドキュメント・UI 生成物確認
     const spec = openapi.buildOpenApiSpec();
     const searchParams = spec?.paths?.["/api/archive/search"]?.get?.parameters || [];

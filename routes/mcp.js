@@ -20,13 +20,14 @@ const {
   createHybridSearch,
   getHybridSearch,
   truncateExcerpt,
+  safeYoutubeVideoUrl,
+  thumbnailUrlFor,
 } = require("../services/hybrid-search");
 
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const ALLOWED_HOST_RE = /^(?:koinoyamai\.love|test\.koinoyamai\.love|localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/;
 const SEARCH_RATE_WINDOW_MS = 60 * 1000;
 const SEARCH_RATE_MAX = 10;
-const THUMBNAIL_BASE_URL = "https://koinoyamai.love/api/archive/thumbnail";
 
 const searchRateBuckets = new Map();
 
@@ -56,22 +57,6 @@ function checkSearchRateLimit(ipKey, now = Date.now(), buckets = searchRateBucke
   }
   bucket.count += 1;
   return { allowed: true, retryAfterSec: 0 };
-}
-
-function safeYoutubeVideoUrl(videoId, fallbackUrl) {
-  if (typeof videoId === "string" && VIDEO_ID_RE.test(videoId)) {
-    return `https://www.youtube.com/watch?v=${videoId}`;
-  }
-  if (typeof fallbackUrl === "string" && /^https?:\/\//i.test(fallbackUrl.trim())) {
-    return fallbackUrl.trim();
-  }
-  return null;
-}
-
-function safeThumbnailUrl(videoId) {
-  return typeof videoId === "string" && VIDEO_ID_RE.test(videoId)
-    ? `${THUMBNAIL_BASE_URL}/${videoId}`
-    : null;
 }
 
 function toJstIso(raw) {
@@ -121,7 +106,7 @@ function formatSearchHits(data, limit = 10) {
       stream_date_jst: meta.stream_date_jst || hit.stream_date_jst || null,
       excerpt: truncateExcerpt(hit.snippet || hit.text || hit.title || "", 200),
       url,
-      thumbnail_url: safeThumbnailUrl(vid),
+      thumbnail_url: thumbnailUrlFor(vid),
     };
     if (timestampSec !== null) entry.timestamp_sec = timestampSec;
     if (kind === "chat" && hit.author) entry.author = String(hit.author);
@@ -407,7 +392,7 @@ function createMcpServer({
         duration_sec: typeof v.duration_sec === "number" ? v.duration_sec : null,
         categories: Array.isArray(v.categories) ? v.categories : [],
         url: safeYoutubeVideoUrl(v.video_id, v.url),
-        thumbnail_url: safeThumbnailUrl(v.video_id),
+        thumbnail_url: thumbnailUrlFor(v.video_id),
         has_transcript: Boolean(v.has_transcript),
         has_chapters: Boolean(v.has_chapters),
         has_minutes: Boolean(v.has_minutes),
@@ -477,7 +462,7 @@ function createMcpServer({
         like_count: typeof v.like_count === "number" ? v.like_count : null,
         categories: Array.isArray(v.categories) ? v.categories : [],
         url: safeYoutubeVideoUrl(id, v.url),
-        thumbnail_url: safeThumbnailUrl(id),
+        thumbnail_url: thumbnailUrlFor(id),
         chapters,
         minutes_count: minuteRows.length,
         minutes: minuteRows.map((r) => ({
@@ -499,8 +484,10 @@ function extractClientIp(req) {
 }
 
 function register(app, db, opts = {}) {
-  const client = (opts && opts.client) || getArchiveClient();
-  const hybridSearch = (opts && opts.hybridSearch) || (opts && opts.client ? createHybridSearch({ archiveClient: client }) : null);
+  const hasCustomClient = Boolean(opts && opts.client);
+  const client = hasCustomClient ? opts.client : getArchiveClient();
+  const hybridSearch = (opts && opts.hybridSearch)
+    || (hasCustomClient ? createHybridSearch({ archiveClient: client }) : getHybridSearch());
   const buckets = (opts && opts.searchRateBuckets) || searchRateBuckets;
   const skipSnapshots = Boolean(opts && opts.skipSnapshots);
 

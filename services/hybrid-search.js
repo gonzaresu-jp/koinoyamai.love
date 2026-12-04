@@ -21,7 +21,6 @@ const DEFAULT_VECTOR_TIMEOUT_MS = Number(process.env.HYBRID_VECTOR_TIMEOUT_MS) |
 const DEFAULT_CACHE_TTL_MS = 3 * 60 * 1000;
 const DEFAULT_CACHE_MAX_ENTRIES = 200;
 const DEFAULT_MIN_SEMANTIC_SCORE = 0.30;
-const DEFAULT_VECTOR_COLLECTION = process.env.VECTOR_DB_COLLECTION || "mai";
 const THUMBNAIL_BASE_URL = "https://koinoyamai.love/api/archive/thumbnail";
 
 function truncateExcerpt(text, maxLen = 200) {
@@ -258,6 +257,58 @@ function buildSemanticMetaVideos(semHits, existingVideos) {
   return out;
 }
 
+function formatSemanticSegments(semHits) {
+  return semHits.map((h) => ({
+    video_id: h.video_id,
+    title: h.title,
+    kind: "minutes",
+    start_ms: h.start_ms,
+    end_ms: h.end_ms,
+    topic: h.topic,
+    snippet: h.snippet,
+    url: h.url,
+    score: h.semantic_score,
+    stream_date_jst: h.stream_date_jst,
+  }));
+}
+
+function buildSemanticOnlyResult({ semHits, mode, fallback, rrfK, limit, offset }) {
+  const fused = fuseRrf([], semHits, { rrfK, limit, offset });
+  const hitVideoIds = new Set(fused.hits.map((h) => h.video_id).filter(Boolean));
+  const matchedSegments = semHits.filter((h) => hitVideoIds.has(h.video_id));
+  const videos = buildSemanticMetaVideos(matchedSegments, {});
+  const semanticPayload = formatSemanticSegments(matchedSegments);
+  return {
+    ok: true,
+    status: 200,
+    mode,
+    effective_mode: "semantic",
+    fallback,
+    semantic_status: "ok",
+    rrf_k: rrfK,
+    total: fused.total,
+    returned: fused.returned,
+    hits: fused.hits,
+    body: {
+      mode,
+      effective_mode: "semantic",
+      fallback,
+      semantic_status: "ok",
+      rrf_k: rrfK,
+      total_hits: fused.total,
+      total: fused.total,
+      returned: fused.returned,
+      videos,
+      title: [],
+      transcript: [],
+      comment: [],
+      chat: [],
+      semantic: semanticPayload,
+      hits: fused.hits,
+    },
+  };
+}
+
 function createHybridSearch(options = {}) {
   const archiveClient = options.archiveClient || getArchiveClient();
   const embeddings = options.embeddings || defaultEmbeddings;
@@ -352,7 +403,6 @@ function createHybridSearch(options = {}) {
         pending,
         new Promise((resolve) => {
           timer = setTimeout(() => resolve(timeoutMarker), vectorTimeoutMs);
-          if (timer.unref) timer.unref();
         }),
       ]);
       if (result === timeoutMarker) {
@@ -424,62 +474,14 @@ function createHybridSearch(options = {}) {
           body: { error: "意味検索が現在利用できません", semantic_status: semRes.status },
         };
       }
-      const sliced = semRes.hits.slice(safeOffset, safeOffset + safeLimit);
-      const hits = sliced.map((h, idx) => ({
-        video_id: h.video_id,
-        title: h.title,
-        kind: h.kind,
-        stream_date_jst: h.stream_date_jst,
-        excerpt: h.excerpt,
-        url: h.url,
-        thumbnail_url: h.thumbnail_url,
-        ...(h.timestamp_sec !== null ? { timestamp_sec: h.timestamp_sec } : {}),
-        ...(h.topic ? { topic: h.topic } : {}),
-        sources: ["semantic"],
-        rrf_score: Number((1 / (rrfK + safeOffset + idx + 1)).toFixed(6)),
-      }));
-      const semanticPayload = sliced.map((h) => ({
-        video_id: h.video_id,
-        title: h.title,
-        kind: "minutes",
-        start_ms: h.start_ms,
-        end_ms: h.end_ms,
-        topic: h.topic,
-        snippet: h.snippet,
-        url: h.url,
-        score: h.semantic_score,
-        stream_date_jst: h.stream_date_jst,
-      }));
-      const videos = buildSemanticMetaVideos(sliced, {});
-      return {
-        ok: true,
-        status: 200,
+      return buildSemanticOnlyResult({
+        semHits: semRes.hits,
         mode: "semantic",
-        effective_mode: "semantic",
         fallback: false,
-        semantic_status: "ok",
-        rrf_k: rrfK,
-        total: semRes.hits.length,
-        returned: hits.length,
-        hits,
-        body: {
-          mode: "semantic",
-          effective_mode: "semantic",
-          fallback: false,
-          semantic_status: "ok",
-          rrf_k: rrfK,
-          total_hits: semRes.hits.length,
-          total: semRes.hits.length,
-          returned: hits.length,
-          videos,
-          title: [],
-          transcript: [],
-          comment: [],
-          chat: [],
-          semantic: semanticPayload,
-          hits,
-        },
-      };
+        rrfK,
+        limit: safeLimit,
+        offset: safeOffset,
+      });
     }
 
     // keyword のみ、または hybrid だが構造上キーワード検索のみへバイパスすべきケース
@@ -547,50 +549,14 @@ function createHybridSearch(options = {}) {
     }
 
     if (!kwRes.ok && semRes.status === "ok") {
-      const sliced = semRes.hits.slice(safeOffset, safeOffset + safeLimit);
-      const fused = fuseRrf([], sliced, { rrfK, limit: safeLimit, offset: 0 });
-      const videos = buildSemanticMetaVideos(sliced, {});
-      const semanticPayload = sliced.map((h) => ({
-        video_id: h.video_id,
-        title: h.title,
-        kind: "minutes",
-        start_ms: h.start_ms,
-        end_ms: h.end_ms,
-        topic: h.topic,
-        snippet: h.snippet,
-        url: h.url,
-        score: h.semantic_score,
-        stream_date_jst: h.stream_date_jst,
-      }));
-      return {
-        ok: true,
-        status: 200,
+      return buildSemanticOnlyResult({
+        semHits: semRes.hits,
         mode: "hybrid",
-        effective_mode: "semantic",
         fallback: true,
-        semantic_status: "ok",
-        rrf_k: rrfK,
-        total: semRes.hits.length,
-        returned: fused.returned,
-        hits: fused.hits,
-        body: {
-          mode: "hybrid",
-          effective_mode: "semantic",
-          fallback: true,
-          semantic_status: "ok",
-          rrf_k: rrfK,
-          total_hits: semRes.hits.length,
-          total: semRes.hits.length,
-          returned: fused.returned,
-          videos,
-          title: [],
-          transcript: [],
-          comment: [],
-          chat: [],
-          semantic: semanticPayload,
-          hits: fused.hits,
-        },
-      };
+        rrfK,
+        limit: safeLimit,
+        offset: safeOffset,
+      });
     }
 
     const kwNorm = normalizeKeywordHits(kwRes.body);
@@ -623,19 +589,9 @@ function createHybridSearch(options = {}) {
     // 両方成功: RRF で統合（2 ページ目以降はページ範囲分の semantic ヒットを切り出して補足）
     const semWindow = semRes.hits.slice(safeOffset, safeOffset + safeLimit * 2);
     const fused = fuseRrf(kwNorm.hits, semWindow, { rrfK, limit: safeLimit, offset: 0 });
-    const semanticPayload = semRes.hits.slice(safeOffset, safeOffset + safeLimit).map((h) => ({
-      video_id: h.video_id,
-      title: h.title,
-      kind: "minutes",
-      start_ms: h.start_ms,
-      end_ms: h.end_ms,
-      topic: h.topic,
-      snippet: h.snippet,
-      url: h.url,
-      score: h.semantic_score,
-      stream_date_jst: h.stream_date_jst,
-    }));
-    const mergedVideos = buildSemanticMetaVideos(semRes.hits.slice(safeOffset, safeOffset + safeLimit), kwNorm.videos);
+    const semanticSlice = semRes.hits.slice(safeOffset, safeOffset + safeLimit);
+    const semanticPayload = formatSemanticSegments(semanticSlice);
+    const mergedVideos = buildSemanticMetaVideos(semanticSlice, kwNorm.videos);
     const totalEstimate = Math.max(kwNorm.total, fused.total);
 
     return {
@@ -684,6 +640,8 @@ module.exports = {
   normalizeKeywordHits,
   normalizeSemanticHits,
   truncateExcerpt,
+  safeYoutubeVideoUrl,
+  thumbnailUrlFor,
   VALID_MODES,
   DEFAULT_RRF_K,
 };
