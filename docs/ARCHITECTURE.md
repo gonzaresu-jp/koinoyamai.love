@@ -164,7 +164,8 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `events.js` | `/api/events*`, `/api/admin/events*`, `/api/admin/weekly-message` |
 | `feeds.js` | `GET /api/schedule.ics`（iCalendar）, `GET /api/feed.xml`（通知履歴 RSS 2.0） |
 | `history.js` | `/api/history`, `/api/notifications/stats*` |
-| `mcp.js` | `POST /api/mcp`（リモート MCP サーバー。ステートレス Streamable HTTP・読み取り専用 4 ツール、`outputSchema`/`structuredContent`・MCP Apps リソース `ui://koinoyamai/viewer.html` 対応。任意の Bearer API キー `MCP_API_KEY`（未設定・ヘッダーなしは公開維持、誤ったキー提示のみ 401 で拒否）） |
+| `mcp.js` | `POST /api/mcp`（リモート MCP サーバー。ステートレス Streamable HTTP・読み取り専用 4 ツール、`outputSchema`/`structuredContent`・MCP Apps リソース `ui://koinoyamai/viewer.html` 対応。任意の Bearer API キー: `MCP_API_KEY` または発行済みキー（`api_keys` テーブル・`POST /api/keys` で発行）。未設定・ヘッダーなしは公開維持、誤ったキー提示のみ 401 で拒否） |
+| `keys.js` | `POST /api/keys`（MCP 接続用 API キーの発行。ログイン不要・同一 IP 5件/時で超過 429。生キーは発行時のみ応答に載り、DB には SHA-256 ハッシュのみ。実体は `services/api-keys.js`） |
 | `rag.js` | `/api/ask`, `/api/search`, `/api/admin/ask`, `/api/admin/chat/*`（TTS含） |
 | `scraper-status.js` | `/api/scraper-status`, `/api/internal/scraper-status` |
 | `subscriptions.js` | プラットフォーム購読設定、VAPID 公開鍵、テスト送信 |
@@ -208,6 +209,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `system-cpu.js` | CPU/リソース計測 |
 | `ai-quota.js` | AI 呼び出しのクォータ/使用量 |
 | `sqlite-compat.js` | Node v24 標準 `node:sqlite` の `node-sqlite3` 互換ラッパー（コールバック未指定エラーもログ記録で吸収） |
+| `api-keys.js` | MCP 接続用 API キーの発行・検証（`api_keys` テーブル。生キーは保存せず SHA-256 ハッシュのみ・`last_used_at` は 1 時間に 1 回更新） |
 | `honeypot-report.js` | ハニーポットの集計（`honey.log` → 国/パス/日別/直近イベント。HTTP 非依存＝テスト可能） |
 | `geoip.js` | IP → 国/ASN/組織名（Team Cymru の DNS + JSON キャッシュ。mmdb・CLI・外部 HTTP API 不要） |
 
@@ -329,7 +331,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 > 旧 `src/core/migrate.js`（CLI・サンプルデータ投入付き）は 2026-10-20 に削除。
 > 主要テーブルは `initDatabase()` が作成する（管理系の `admin_passkeys` / `admin_sessions` だけは
 > `lib/webauthn.js` / `lib/admin.js` が作成）。本番 DB にサンプルデータが入る危険も解消。
-`notifications` / `subscriptions` / `android_devices` / `scraper_status` / `scheduled_notifications` / `events` / `weekly_messages` / `video_transcripts` / `yearly_buzzwords` / `vector_sync_state` / `video_minutes` / `chat_sessions` / `chat_prefs` / `chat_messages`
+`notifications` / `subscriptions` / `android_devices` / `scraper_status` / `scheduled_notifications` / `events` / `weekly_messages` / `video_transcripts` / `yearly_buzzwords` / `vector_sync_state` / `video_minutes` / `chat_sessions` / `chat_prefs` / `chat_messages` / `api_keys`（MCP 接続用 API キー。SHA-256 ハッシュのみ・生キー非保存）
 管理系: `admin_passkeys` / `admin_sessions` / `twitter_media`
 > アーカイブ（動画/字幕/チャプター）の本体 DB は nassy 側（`AGENTS.md §8`, `docs/ARCHIVE-ADMIN-SPEC.md`）。
 

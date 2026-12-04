@@ -292,6 +292,8 @@ const mcpLimiter = rateLimit({
 });
 app.use("/api/mcp", mcpLimiter);
 require("./routes/mcp").register(app, db);
+// MCP 接続用 API キーの発行（公開・同一 IP 5件/時。使用判定は routes/mcp.js）
+require("./routes/keys").register(app, db);
 // --- テスト環境フラグ（staging: NODE_ENV=development で定期タスク等を停止） ---
 const isTestInstance = process.env.NODE_ENV === "development";
 

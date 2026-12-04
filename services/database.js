@@ -2,6 +2,7 @@ const ctx = require("./context");
 const visitorStats = require("./visitor-stats");
 const notifyLatency = require("./notify-latency");
 const webVitals = require("./web-vitals");
+const apiKeys = require("./api-keys");
 
 function initDatabase() {
   const db = ctx.db;
@@ -79,6 +80,8 @@ function initDatabase() {
     visitorStats.createTables(db);
     notifyLatency.createTables(db);
     webVitals.createTables(db);
+    // MCP 接続用 API キー（services/api-keys.js。生キーは保存しない・SHA-256 ハッシュのみ）
+    apiKeys.createTables(db);
 
     db.run(`CREATE TABLE IF NOT EXISTS weekly_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
