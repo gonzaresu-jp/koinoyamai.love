@@ -17,6 +17,7 @@
 const crypto = require("crypto");
 const ctx = require("../services/context");
 const { getArchiveClient } = require("../services/archive-client");
+const { getHybridSearch, VALID_MODES } = require("../services/hybrid-search");
 const {
   getArchiveSnapshot,
   querySnapshotVideos,
@@ -47,7 +48,7 @@ function pickQuery(req, keys) {
 
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
-function register(app) {
+function register(app, opts = {}) {
   app.get("/api/archive/health", async (req, res) => {
     await client.refreshHealth();
     const state = client.getHealthState();
@@ -99,12 +100,34 @@ function register(app) {
   app.get("/api/archive/search", async (req, res) => {
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const author = typeof req.query.author === "string" ? req.query.author.trim() : "";
+    const rawMode = typeof req.query.mode === "string" ? req.query.mode.trim().toLowerCase() : "";
     if (!q && !author) return res.status(400).json({ error: "検索キーワード (q) がありません (author でも可)" });
     if (q.length > 100) return res.status(400).json({ error: "検索キーワードが長すぎます" });
     if (author.length > 200) return res.status(400).json({ error: "ユーザー名が長すぎます" });
-    await proxyJson(res, "/api/search" + pickQuery(req, ["q", "author", "kind", "category", "limit", "offset"]), {
-      timeoutMs: client.searchTimeoutMs,
+    if (rawMode && !VALID_MODES.has(rawMode)) {
+      return res.status(400).json({ error: "無効な検索モードです (keyword / semantic / hybrid)" });
+    }
+    if (!rawMode || rawMode === "keyword") {
+      await proxyJson(res, "/api/search" + pickQuery(req, ["q", "author", "kind", "category", "limit", "offset"]), {
+        timeoutMs: client.searchTimeoutMs,
+      });
+      return;
+    }
+
+    const hs = (opts && opts.hybridSearch) || getHybridSearch();
+    const result = await hs.search({
+      q,
+      author,
+      kind: typeof req.query.kind === "string" ? req.query.kind : "all",
+      category: typeof req.query.category === "string" ? req.query.category : "",
+      limit: req.query.limit,
+      offset: req.query.offset,
+      mode: rawMode,
     });
+    if (!result.ok) {
+      return res.status(result.status).json(result.body);
+    }
+    return res.json(result.body);
   });
 
   app.get("/api/archive/authors", async (req, res) => {

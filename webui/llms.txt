@@ -6,14 +6,14 @@
 
 ## リモート MCP サーバー（Model Context Protocol / 読み取り専用）
 
-- [リモート MCP エンドポイント](https://koinoyamai.love/api/mcp): Streamable HTTP（ステートレス、`POST /api/mcp`）。提供ツール: `search_archive`, `get_schedule`, `get_recent_streams`, `get_stream_info`
+- [リモート MCP エンドポイント](https://koinoyamai.love/api/mcp): Streamable HTTP（ステートレス、`POST /api/mcp`）。提供ツール: `search_archive`（全文×意味検索ハイブリッド RRF）, `get_schedule`, `get_recent_streams`, `get_stream_info`（全ツール `outputSchema` / `structuredContent` 対応）
 - [MCP 接続ガイド](https://koinoyamai.love/guide/#mcp): Claude / ChatGPT / Cursor からの接続設定手順
 
 ## 機械可読 API（読み取り専用・認証不要）
 
 - [OpenAPI 3.1.1 仕様](https://koinoyamai.love/api/openapi.json): 公開読み取り専用 API のエンドポイント・パラメータ・レスポンススキーマ定義
 - [配信アーカイブ一覧](https://koinoyamai.love/api/archive/videos): カテゴリ・並び順・ページング指定で配信アーカイブ一覧を取得
-- [アーカイブ全文検索](https://koinoyamai.love/api/archive/search): タイトル・文字起こし（字幕）・コメント・ライブチャットの横断全文検索
+- [アーカイブ検索（ハイブリッド対応）](https://koinoyamai.love/api/archive/search): タイトル・文字起こし（字幕）・コメント・ライブチャット全文検索と AI 要約意味検索の統合（`mode=keyword|semantic|hybrid`）
 - [配信予定一覧](https://koinoyamai.love/api/events): 今後の配信・動画投稿予定の一覧
 - [週間スケジュール](https://koinoyamai.love/api/events/weekly): 週間カレンダー形式の配信予定
 - [配信予定 RSS 2.0](https://koinoyamai.love/api/events/rss): 配信予定の RSS 2.0 フィード

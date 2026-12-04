@@ -22,12 +22,14 @@
     transcript: '文字起こし',
     comment: 'コメント',
     chat: 'チャット',
+    minutes: 'AI要約',
   };
   // タイトル一致はカード見出し側でハイライトするので該当箇所リストには入れない
   var HIT_KINDS = ['transcript', 'comment', 'chat'];
+  var VALID_MODES = ['hybrid', 'keyword', 'semantic'];
 
   var el = {};
-  var state = { q: '', kind: 'all', category: '', sort: DEFAULT_SORT, page: 0, author: '' };
+  var state = { q: '', kind: 'all', mode: 'hybrid', category: '', sort: DEFAULT_SORT, page: 0, author: '' };
   var inFlight = null;
   // 検索はページングではなく逐次追記。groups は動画単位、offset/hasMore で「さらに読み込む」を制御する
   var searchCache = { key: '', groups: [], totalHits: 0, offset: 0, hasMore: false, loadingMore: false };
@@ -128,7 +130,7 @@
     var id = hit.video_id;
     var url;
     var label;
-    if (hit.kind === 'transcript') {
+    if (hit.kind === 'transcript' || hit.kind === 'minutes') {
       url = hit.url || timeUrl(id, hit.start_ms);
       label = timeLabel(hit.start_ms);
     } else if (hit.kind === 'chat') {
@@ -157,7 +159,7 @@
       + (badge ? '<span class="ar-hit-extras">' + badge + author + '</span>' : author)
       + '<span class="ar-hit-at">' + esc(label) + '</span>'
       + '</div>'
-      + '<p class="ar-hit-text">' + highlight(hit.snippet || hit.text || '') + '</p>'
+      + '<p class="ar-hit-text">' + (hit.kind === 'minutes' ? esc(hit.snippet || hit.text || '') : highlight(hit.snippet || hit.text || '')) + '</p>'
       + '<a class="ar-hit-url" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">'
       + '<i class="fa-solid fa-link"></i> ' + esc(url) + '</a>'
       + '</li>';
@@ -997,8 +999,13 @@
     });
   }
 
+  function effectiveRequestMode() {
+    if (state.author || !state.q || state.kind === 'comment' || state.kind === 'chat') return 'keyword';
+    return VALID_MODES.indexOf(state.mode) >= 0 ? state.mode : 'hybrid';
+  }
+
   function searchKey() {
-    return [state.q, state.kind, state.category, state.author].join('\u0000');
+    return [state.q, state.kind, effectiveRequestMode(), state.category, state.author].join('\u0000');
   }
 
   /** 検索対象の表示ラベル。author 検索時はユーザー名を前面に出す */
@@ -1039,8 +1046,16 @@
         + t.hits.toLocaleString('ja-JP') + ' 発言 — 新しい方から ' + groups.length + ' 配信を表示'
         + (t.perVideo ? '（各配信 最大' + t.perVideo + '件を抜粋）' : ''));
     } else {
+      var fbNote = '';
+      if (searchCache.fallbackInfo && searchCache.fallbackInfo.fallback) {
+        if (searchCache.fallbackInfo.effectiveMode === 'keyword') {
+          fbNote = '（意味検索が一時利用不可のためキーワード検索のみで表示）';
+        } else if (searchCache.fallbackInfo.effectiveMode === 'semantic') {
+          fbNote = '（キーワード検索が一時利用不可のため AI 要約検索のみで表示）';
+        }
+      }
       setStatus(searchLabel() + ': ' + groups.length + ' 本の動画で ' + searchCache.totalHits + ' 件ヒット'
-        + (searchCache.hasMore ? ' — まだ続きがあります' : ''));
+        + fbNote + (searchCache.hasMore ? ' — まだ続きがあります' : ''));
     }
     syncLoadMore();
   }
@@ -1049,9 +1064,11 @@
   function fetchSearchPage(offset, done) {
     // ユーザー名検索は「配信単位」でページングする（1配信あたり数件のサンプルが返る）
     var isAuthor = !!state.author;
+    var reqMode = effectiveRequestMode();
     return apiGet('/api/archive/search', {
       q: state.q,
       author: state.author || undefined,
+      mode: reqMode,
       kind: state.kind,
       category: state.category,
       limit: isAuthor ? AUTHOR_LIMIT : SEARCH_LIMIT,
@@ -1099,6 +1116,18 @@
             byVideo.get(hit.video_id).push(hit);
           });
         });
+        (data.semantic || []).forEach(function (hit) {
+          if (!hit || !hit.video_id) return;
+          hit.kind = 'minutes';
+          totalHits++;
+          if (!byVideo.has(hit.video_id)) byVideo.set(hit.video_id, []);
+          byVideo.get(hit.video_id).push(hit);
+        });
+        searchCache.fallbackInfo = {
+          fallback: Boolean(data.fallback),
+          effectiveMode: data.effective_mode || reqMode,
+          semanticStatus: data.semantic_status || null,
+        };
         searchCache.groups = Array.from(byVideo.entries()).map(function (entry) {
           var id = entry[0];
           var hits = entry[1];
@@ -1157,6 +1186,21 @@
             var gg = searchCache.groups.find(function (x) { return x.video.video_id === hit.video_id; });
             if (gg) gg.hits.push(hit);
           });
+        });
+        (data.semantic || []).forEach(function (hit) {
+          if (!hit || !hit.video_id) return;
+          hit.kind = 'minutes';
+          searchCache.totalHits++;
+          if (!byVideo2.has(hit.video_id)) {
+            byVideo2.set(hit.video_id, []);
+            var video3 = meta2[hit.video_id] || { video_id: hit.video_id, url: videoUrl(hit.video_id), title: hit.title || '' };
+            video3.video_id = hit.video_id;
+            var th3 = titleHits2.get(hit.video_id) || '';
+            searchCache.groups.push({ video: video3, hits: [], titleSnippet: th3 });
+          }
+          byVideo2.get(hit.video_id).push(hit);
+          var gg3 = searchCache.groups.find(function (x) { return x.video.video_id === hit.video_id; });
+          if (gg3) gg3.hits.push(hit);
         });
       }
 
@@ -1252,6 +1296,8 @@
     state.q = (p.get('q') || '').trim();
     state.author = (p.get('author') || '').trim();
     state.kind = p.get('kind') || 'all';
+    var urlMode = (p.get('mode') || '').trim();
+    state.mode = VALID_MODES.indexOf(urlMode) >= 0 ? urlMode : 'hybrid';
     state.category = p.get('category') || '';
     state.sort = p.get('sort') || DEFAULT_SORT;
     state.page = Math.max(0, parseInt(p.get('page'), 10) - 1 || 0);
@@ -1269,6 +1315,7 @@
     if (state.q) p.set('q', state.q);
     if (state.author) p.set('author', state.author);
     if (state.kind !== 'all') p.set('kind', state.kind);
+    if (state.mode !== 'hybrid') p.set('mode', state.mode);
     if (state.category) p.set('category', state.category);
     if (state.sort !== DEFAULT_SORT) p.set('sort', state.sort);
     if (!state.q && !state.author && state.page > 0) p.set('page', String(state.page + 1));
@@ -1280,6 +1327,10 @@
     el.q.value = state.q;
     el.author.value = state.author;
     el.kind.value = state.kind;
+    if (el.mode) {
+      el.mode.value = state.mode;
+      el.mode.disabled = !!(state.author || state.kind === 'comment' || state.kind === 'chat');
+    }
     if (el.category.querySelector('option[value="' + CSS.escape(state.category) + '"]')) {
       el.category.value = state.category;
     }
@@ -1358,6 +1409,7 @@
     el.authorWrap = document.getElementById('ar-author-wrap');
     el.kind = document.getElementById('ar-kind');
     el.kindWrap = document.getElementById('ar-kind-wrap');
+    el.mode = document.getElementById('ar-mode');
     el.category = document.getElementById('ar-category');
     el.sort = document.getElementById('ar-sort');
     el.sortHits = document.getElementById('ar-sort-hits');
@@ -1397,6 +1449,13 @@
       state.kind = el.kind.value;
       apply();
     });
+
+    if (el.mode) {
+      el.mode.addEventListener('change', function () {
+        state.mode = el.mode.value;
+        apply();
+      });
+    }
 
     el.category.addEventListener('change', function () {
       state.category = el.category.value;

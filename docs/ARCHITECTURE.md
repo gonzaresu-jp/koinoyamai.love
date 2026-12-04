@@ -164,7 +164,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `events.js` | `/api/events*`, `/api/admin/events*`, `/api/admin/weekly-message` |
 | `feeds.js` | `GET /api/schedule.ics`（iCalendar）, `GET /api/feed.xml`（通知履歴 RSS 2.0） |
 | `history.js` | `/api/history`, `/api/notifications/stats*` |
-| `mcp.js` | `POST /api/mcp`（リモート MCP サーバー。ステートレス Streamable HTTP・読み取り専用 4 ツール） |
+| `mcp.js` | `POST /api/mcp`（リモート MCP サーバー。ステートレス Streamable HTTP・読み取り専用 4 ツール、`outputSchema`/`structuredContent` 対応） |
 | `rag.js` | `/api/ask`, `/api/search`, `/api/admin/ask`, `/api/admin/chat/*`（TTS含） |
 | `scraper-status.js` | `/api/scraper-status`, `/api/internal/scraper-status` |
 | `subscriptions.js` | プラットフォーム購読設定、VAPID 公開鍵、テスト送信 |
@@ -193,6 +193,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `atomic-write.js` | JSON ファイルと事前圧縮 `.json.gz` のアトミック書き出し（一時ファイル→rename）と安全な同期読み込み |
 | `notification-stats.js` | 通知統計スナップショット（`webui/notification-stats.json`）生成・キャッシュ・日替わり更新 |
 | `archive-client.js` | nassy 上流 API 向け共有クライアント（LRU キャッシュ・同時実行合流・サーキットブレーカー） |
+| `hybrid-search.js` | 全文検索（nassy）× ベクトル検索（pi-vector / llama-embed）RRF 統合サービス（LRU・inflight・フォールバック付き） |
 | `archive-snapshot.js` | アーカイブ一覧・統計・流行語・バッジ有無スナップショット（`webui/archive-snapshot.json`）同期・絞込/ソート |
 | `events-snapshot.js` | 週間・月間スケジュールスナップショット（`webui/events-snapshot.json`）生成・キャッシュ・日替わり更新 |
 | `scheduler.js` | 定期タスク（`startPeriodicTasks`） |
