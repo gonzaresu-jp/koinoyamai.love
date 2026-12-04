@@ -1,9 +1,10 @@
 [
   {
     "date": "2026-12-04",
-    "lines": "68,411",
+    "lines": "69,114",
     "details": {
       "add": [
+        "外部 AI クライアント（Claude / ChatGPT / Cursor 等）から配信アーカイブ検索や予定参照ができるリモート MCP サーバー（/api/mcp）を公開しました。",
         "配信予定の iCalendar（/api/schedule.ics・WebCal ワンクリック購読）および通知履歴の汎用 RSS 2.0 フィード（/api/feed.xml）を追加しました。",
         "AI エージェントや外部ツール向けの案内ファイル（/llms.txt）と、公開読み取り専用 API の仕様書（/api/openapi.json）を公開しました。",
         "配信アーカイブページの構造化データ（JSON-LD）を拡張し、配信時間・埋め込み URL・ライブ配信情報を検索エンジン向けに詳しく出力するようにしました。"

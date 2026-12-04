@@ -498,6 +498,23 @@
                 <li><strong>通知履歴 RSS 2.0 フィード</strong>: <a href="/api/feed.xml">https://koinoyamai.love/api/feed.xml</a>（例: <a href="/api/feed.xml?platform=youtube,twitcasting">YouTube / TwitCasting のみ</a>）</li>
             </ul>
 
+            <h2 id="mcp">AI（Claude / ChatGPT / Cursor）からまいちゃんを検索する（MCP）</h2>
+            <p>
+                お使いの AI クライアントにリモート MCP サーバーを接続すると、チャット欄から直接
+                まいちゃんの配信アーカイブ検索・配信予定・直近配信・配信詳細を参照できます（認証不要・読み取り専用）。
+            </p>
+            <ul>
+                <li><strong>MCP エンドポイント URL</strong>: <code>https://koinoyamai.love/api/mcp</code>（Streamable HTTP / ステートレス）</li>
+                <li><strong>提供ツール</strong>: <code>search_archive</code>（字幕・コメント・チャット検索）、<code>get_schedule</code>（配信予定）、<code>get_recent_streams</code>（直近アーカイブ）、<code>get_stream_info</code>（配信詳細・チャプター・要約）</li>
+            </ul>
+            <pre><code>{
+  "mcpServers": {
+    "koinoyamai": {
+      "url": "https://koinoyamai.love/api/mcp"
+    }
+  }
+}</code></pre>
+
             <h2>よくある質問</h2>
             <div class="faq-list">
                 <details>
