@@ -3,6 +3,7 @@
  *
  * 実体は別ホスト (192.168.1.70:8766) で動く api.py（SQLite FTS5 + ひらがな正規化）。
  * このホストからは到達できるが公開されていないため、ここで同一オリジンに中継する。
+ * 上流通信・キャッシュ・同時実行合流・サーキットブレーカーは services/archive-client.js に集約。
  * 詳細: 恋乃夜まい_YT_Data/API_HANDOVER.md
  *
  *   GET /api/archive/videos?category=&limit=&offset=&sort=
@@ -15,188 +16,20 @@
 
 const crypto = require("crypto");
 const ctx = require("../services/context");
+const { getArchiveClient } = require("../services/archive-client");
 const {
   getArchiveSnapshot,
   querySnapshotVideos,
   refreshArchiveSnapshot,
 } = require("../services/archive-snapshot");
 
-const ARCHIVE_API_BASE = (process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766").replace(/\/+$/, "");
-
-const JSON_TIMEOUT_MS = 12000;
-// 回帰テスト [24] が短くして使う（本番は既定値）
-const SEARCH_TIMEOUT_MS = Number(process.env.ARCHIVE_SEARCH_TIMEOUT_MS) || 25000;
-const THUMB_TIMEOUT_MS = 15000;
-
-// 上流は単一プロセスの Python HTTP サーバなので、短時間の再問い合わせはキャッシュで吸収する
-const CACHE_TTL_MS = 5 * 60 * 1000;
-const CACHE_MAX_ENTRIES = 300;
-const cache = new Map();
-
-// --- ヘルスチェック / サーキットブレーカー ---
-// 上流がダウンしていると検知したら、毎回のフルタイムアウト待ちを避けて即座にフォールバックする
-const HEALTH_TTL_MS = 15000; // ヘルス状態を保持する時間
-const upstreamState = { healthy: null, checkedAt: 0 };
-
-function cacheGet(key) {
-  const hit = cache.get(key);
-  if (!hit) return null;
-  if (Date.now() > hit.expires) {
-    cache.delete(key);
-    return null;
-  }
-  // LRU: 参照したものを末尾に回す
-  cache.delete(key);
-  cache.set(key, hit);
-  return hit.value;
-}
-
-/** 期限切れでも古い値を返す（上流ダウン時のフォールバック用） */
-function cacheGetStale(key) {
-  const hit = cache.get(key);
-  if (!hit) return null;
-  cache.delete(key);
-  cache.set(key, hit);
-  return hit.value;
-}
-
-function cacheSet(key, value) {
-  if (cache.size >= CACHE_MAX_ENTRIES) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
-  cache.set(key, { value, expires: Date.now() + CACHE_TTL_MS });
-}
-
-/** 上流が「直近にダウンと判定された」状態か（cooldown 中なら true） */
-function isUpstreamDown() {
-  if (upstreamState.healthy === false && Date.now() - upstreamState.checkedAt < HEALTH_TTL_MS) return true;
-  return false;
-}
-
-function markUpstream(healthy, err) {
-  upstreamState.healthy = healthy;
-  upstreamState.checkedAt = Date.now();
-  if (!healthy) upstreamState.lastError = String((err && err.message) || err);
-}
-
-/** 上流の /api/health を短タイムアウトで確認し状態を更新する（同時に走るのは 1 本だけ） */
-let healthCheck = null;
-function refreshHealth() {
-  if (!healthCheck) {
-    healthCheck = (async () => {
-      try {
-        const res = await fetchUpstream("/api/health", 3000);
-        markUpstream(res.ok, res.ok ? null : new Error(`HTTP ${res.status}`));
-      } catch (err) {
-        markUpstream(false, err);
-      }
-    })().finally(() => { healthCheck = null; });
-  }
-  return healthCheck;
-}
-
-/**
- * 上流への問い合わせが失敗したときの記録。
- * - 接続できない（ECONNREFUSED 等）: ダウンとみなし、cooldown（HEALTH_TTL_MS）に入る
- * - タイムアウト: 重い検索 1 件で全体をダウン扱いにしない。/api/health で生死を確かめ、
- *   応答がなければそこでダウンになる（上流は単一プロセスで、重い全文検索の間は他の要求も遅れる。
- *   以前はタイムアウト 1 件で 15 秒間すべてのアーカイブ API が 503 になっていた #178）
- */
-function noteUpstreamFailure(err) {
-  if (err && err.name === "AbortError") {
-    refreshHealth().catch(() => {});
-    return;
-  }
-  markUpstream(false, err);
-}
-
-async function fetchUpstream(pathWithQuery, timeoutMs) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(ARCHIVE_API_BASE + pathWithQuery, { signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** 上流がダウンしている場合に、利用可能なら stale キャッシュ、なければ null を返す */
-function serveStaleOrNull(res, cacheKey) {
-  const stale = cacheGetStale(cacheKey);
-  if (stale) {
-    res.set("X-Archive-Cache", "STALE");
-    return res.status(stale.status).json(stale.body);
-  }
-  return null;
-}
-
-// 同じ URL への同時の問い合わせは上流へ 1 本にまとめる（単一プロセスの上流に同じ重い検索を重ねない）
-const inflight = new Map();
-
-/** 上流から JSON を取る。結果は { status, ok, body } / { error } / { parseError } */
-async function fetchJsonOnce(pathWithQuery, timeoutMs) {
-  let upstream;
-  try {
-    upstream = await fetchUpstream(pathWithQuery, timeoutMs);
-  } catch (err) {
-    noteUpstreamFailure(err);
-    return { error: err };
-  }
-  // 成功したらヘルス状態を復旧させる
-  markUpstream(true, null);
-  try {
-    return { status: upstream.status, ok: upstream.ok, body: await upstream.json() };
-  } catch {
-    return { parseError: true };
-  }
-}
+const client = getArchiveClient();
+const ARCHIVE_API_BASE = client.baseUrl;
 
 /** 上流の JSON をキャッシュ付きで中継する */
-async function proxyJson(res, pathWithQuery, { timeoutMs = JSON_TIMEOUT_MS, useCache = true } = {}) {
-  if (useCache) {
-    const cached = cacheGet(pathWithQuery);
-    if (cached) {
-      res.set("X-Archive-Cache", "HIT");
-      return res.status(cached.status).json(cached.body);
-    }
-  }
-
-  // ダウン cooldown 中はフルタイムアウトを避けて即座にフォールバック
-  if (useCache && isUpstreamDown()) {
-    const stale = serveStaleOrNull(res, pathWithQuery);
-    if (stale) return stale;
-    return res.status(503).json({ error: "アーカイブAPIが現在利用できません（前回の接続失敗から復旧待ち）" });
-  }
-
-  let pending = useCache ? inflight.get(pathWithQuery) : null;
-  const shared = Boolean(pending);
-  if (!pending) {
-    pending = fetchJsonOnce(pathWithQuery, timeoutMs);
-    if (useCache) {
-      inflight.set(pathWithQuery, pending);
-      pending.finally(() => inflight.delete(pathWithQuery)).catch(() => {});
-    }
-  }
-  const result = await pending;
-
-  if (result.error) {
-    const err = result.error;
-    const aborted = err && err.name === "AbortError";
-    // 失敗時は stale があればそれを返す
-    const stale = useCache ? serveStaleOrNull(res, pathWithQuery) : null;
-    if (stale) return stale;
-    return res.status(aborted ? 504 : 502).json({
-      error: aborted ? "アーカイブAPIがタイムアウトしました" : "アーカイブAPIに接続できません",
-      detail: String((err && err.message) || err),
-    });
-  }
-  if (result.parseError) {
-    return res.status(502).json({ error: "アーカイブAPIの応答を解釈できません" });
-  }
-
-  if (useCache && result.ok && !shared) cacheSet(pathWithQuery, { status: result.status, body: result.body });
-  res.set("X-Archive-Cache", shared ? "SHARED" : "MISS");
+async function proxyJson(res, pathWithQuery, opts) {
+  const result = await client.fetchJson(pathWithQuery, opts);
+  if (result.cacheStatus) res.set("X-Archive-Cache", result.cacheStatus);
   return res.status(result.status).json(result.body);
 }
 
@@ -216,9 +49,10 @@ const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 function register(app) {
   app.get("/api/archive/health", async (req, res) => {
-    await refreshHealth();
-    const body = { status: upstreamState.healthy ? "ok" : "down", upstream: upstreamState.healthy ? "ok" : "down", checkedAt: upstreamState.checkedAt };
-    const status = upstreamState.healthy ? 200 : 503;
+    await client.refreshHealth();
+    const state = client.getHealthState();
+    const body = { status: state.healthy ? "ok" : "down", upstream: state.healthy ? "ok" : "down", checkedAt: state.checkedAt };
+    const status = state.healthy ? 200 : 503;
     res.set("Access-Control-Allow-Origin", "*");
     return res.status(status).json(body);
   });
@@ -269,7 +103,7 @@ function register(app) {
     if (q.length > 100) return res.status(400).json({ error: "検索キーワードが長すぎます" });
     if (author.length > 200) return res.status(400).json({ error: "ユーザー名が長すぎます" });
     await proxyJson(res, "/api/search" + pickQuery(req, ["q", "author", "kind", "category", "limit", "offset"]), {
-      timeoutMs: SEARCH_TIMEOUT_MS,
+      timeoutMs: client.searchTimeoutMs,
     });
   });
 
@@ -306,9 +140,9 @@ function register(app) {
 
     let upstream;
     try {
-      upstream = await fetchUpstream(`/api/transcript/${id}?from_ms=1&to_ms=2`, JSON_TIMEOUT_MS);
+      upstream = await client.fetchUpstream(`/api/transcript/${id}?from_ms=1&to_ms=2`, client.jsonTimeoutMs);
     } catch (err) {
-      noteUpstreamFailure(err);
+      client.noteUpstreamFailure(err);
       return res.status(504).json({ error: "アーカイブAPIに接続できません", has_transcript: null, source: null });
     }
     let value;
@@ -440,7 +274,7 @@ function register(app) {
 
     let upstream;
     try {
-      upstream = await fetchUpstream(`/api/thumbnail/${id}`, THUMB_TIMEOUT_MS);
+      upstream = await client.fetchUpstream(`/api/thumbnail/${id}`, client.thumbTimeoutMs);
     } catch {
       return res.status(502).end();
     }
@@ -463,4 +297,9 @@ function register(app) {
   });
 }
 
-module.exports = { register, ARCHIVE_API_BASE, refreshHealth, isUpstreamDown };
+module.exports = {
+  register,
+  ARCHIVE_API_BASE,
+  refreshHealth: () => client.refreshHealth(),
+  isUpstreamDown: () => client.isUpstreamDown(),
+};
