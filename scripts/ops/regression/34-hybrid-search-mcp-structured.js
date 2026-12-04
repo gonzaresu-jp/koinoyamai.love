@@ -255,27 +255,43 @@ module.exports = {
         return cb(null, [{ start_ms: 12000, end_ms: 60000, topic: "オープニング", summary: "あいさつ" }]);
       },
     };
+    const videosQueries = [];
     const stubClient = {
       searchTimeoutMs: 1000,
       fetchJson: async (p) => {
         if (p.startsWith("/api/videos")) {
+          const u = new URL(p, "http://x");
+          const limit = Math.min(100, Number(u.searchParams.get("limit")) || 10);
+          const offset = Number(u.searchParams.get("offset")) || 0;
+          videosQueries.push(`limit=${limit}&offset=${offset}`);
+          const all = [
+            {
+              video_id: "Qs2UPojkiSw",
+              title: "テスト動画",
+              kind: "live_archive",
+              stream_at_jst: "2026-12-01 21:00:00",
+              duration_sec: 3600,
+              categories: ["歌枠"],
+              has_transcript: true,
+              has_chapters: true,
+              has_minutes: true,
+            },
+            {
+              video_id: "VidOffset11",
+              title: "2本目の動画",
+              kind: "live_archive",
+              stream_at_jst: "2026-11-30 21:00:00",
+              duration_sec: 1800,
+              categories: ["雑談"],
+              has_transcript: false,
+              has_chapters: false,
+              has_minutes: false,
+            },
+          ];
           return {
             ok: true,
             status: 200,
-            body: {
-              total: 1,
-              videos: [{
-                video_id: "Qs2UPojkiSw",
-                title: "テスト動画",
-                kind: "live_archive",
-                stream_at_jst: "2026-12-01 21:00:00",
-                duration_sec: 3600,
-                categories: ["歌枠"],
-                has_transcript: true,
-                has_chapters: true,
-                has_minutes: true,
-              }],
-            },
+            body: { total: all.length, videos: all.slice(offset, offset + limit) },
           };
         }
         if (p.startsWith("/api/video/")) {
@@ -344,6 +360,65 @@ module.exports = {
           && errRes?.result?.isError === true && !errRes?.result?.structuredContent,
         JSON.stringify({ sch: schRes?.result?.isError, rec: recRes?.result?.isError, inf: infRes?.result?.isError, err: errRes?.result })
       );
+
+      // 5a. get_recent_streams の offset（2026-12-04 MCP ビューア「もっと見る」対応）
+      const recOffsetRes = await callMcp("tools/call", { name: "get_recent_streams", arguments: { limit: 1, offset: 1 } });
+      const recOffsetOut = recOffsetRes?.result?.structuredContent;
+      const recBadOffsetRes = await callMcp("tools/call", { name: "get_recent_streams", arguments: { limit: 1, offset: -1 } });
+      ok(
+        "MCP get_recent_streams の offset が上流 /api/videos へ渡されて2件目を返し、offset=-1 はバリデーションで弾かれる",
+        !recOffsetRes?.result?.isError
+          && recOffsetOut?.total === 2
+          && recOffsetOut?.returned === 1
+          && recOffsetOut?.streams?.[0]?.video_id === "VidOffset11"
+          && videosQueries.includes("limit=1&offset=1")
+          && recBadOffsetRes?.result?.isError === true,
+        JSON.stringify({ out: recOffsetOut, queries: videosQueries, bad: recBadOffsetRes?.result?.isError })
+      );
+
+      // 5b. get_recent_streams の offset（スナップショット経路。上流 /api/videos は叩かない）
+      {
+        const snapMod = require(path.join(projectDir, "services", "archive-snapshot.js"));
+        snapMod._setArchiveSnapshotForTest({
+          version: 1,
+          total: 2,
+          stats: {},
+          videos: [
+            { video_id: "Qs2UPojkiSw", title: "テスト動画", stream_at_jst: "2026-12-01 21:00:00", categories: ["歌枠"] },
+            { video_id: "VidOffset11", title: "2本目の動画", stream_at_jst: "2026-11-30 21:00:00", categories: ["雑談"] },
+          ],
+        });
+        const appSnap = express();
+        appSnap.use(express.json());
+        mcp.register(appSnap, null, { client: stubClient, searchRateBuckets: new Map() });
+        const srvSnap = http.createServer(appSnap);
+        const portSnap = await new Promise((r) => srvSnap.listen(0, "127.0.0.1", () => r(srvSnap.address().port)));
+        try {
+          const snapRes = await fetch(`http://127.0.0.1:${portSnap}/api/mcp`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 9,
+              method: "tools/call",
+              params: { name: "get_recent_streams", arguments: { limit: 1, offset: 1 } },
+            }),
+          }).then((r) => r.json());
+          const snapOut = snapRes?.result?.structuredContent;
+          ok(
+            "MCP get_recent_streams の offset がスナップショット経路でも機能し2件目を返す（上流は追加叩かれない）",
+            !snapRes?.result?.isError
+              && snapOut?.total === 2
+              && snapOut?.returned === 1
+              && snapOut?.streams?.[0]?.video_id === "VidOffset11"
+              && videosQueries.length === 2,
+            JSON.stringify({ out: snapOut, queries: videosQueries })
+          );
+        } finally {
+          snapMod._setArchiveSnapshotForTest(null);
+          await new Promise((r) => srvSnap.close(r));
+        }
+      }
     } finally {
       await new Promise((r) => srvMcp.close(r));
     }

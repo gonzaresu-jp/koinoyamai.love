@@ -101,6 +101,24 @@ module.exports = {
           && guideHtml.includes("MCP Apps") && llmsTxt.includes("ui://koinoyamai/viewer.html"),
         `src=${srcFilesExist}, dist=${distExists}, match=${distText === mcp.loadMcpAppHtml()}`
       );
+
+      // 5. テーマカラー変更と「もっと見る」（2026-12-04）
+      //    ※ esbuild は非ASCII文字列を \uXXXX エスケープするため、ラベルはエスケープ形で検索する
+      const escLoadMore = "\\u3082\\u3063\\u3068\\u898B\\u308B"; // もっと見る
+      const escLoading = "\\u8AAD\\u307F\\u8FBC\\u307F\\u4E2D\\u2026"; // 読み込み中…
+      ok(
+        "ビルド済みビューアが新アクセント #b11e7c と「もっと見る」(.mv-loadmore) を含み、旧アクセント #e0538c を残していない",
+        distText.includes("#b11e7c")
+          && distText.includes("rgba(177, 30, 124, .14)")
+          && !distText.includes("#e0538c")
+          && !distText.includes("rgba(224, 83, 140")
+          && distText.includes(".mv-loadmore{")
+          && distText.includes('"mv-loadmore"')
+          && distText.includes(".mv-loadmore-error")
+          && distText.includes(escLoadMore)
+          && distText.includes(escLoading),
+        `accent=${distText.includes("#b11e7c")}, loadmore=${distText.includes('"mv-loadmore"')}, label=${distText.includes(escLoadMore)}, oldAcc=${distText.includes("#e0538c")}`
+      );
     } finally {
       await new Promise((r) => srv.close(r));
     }

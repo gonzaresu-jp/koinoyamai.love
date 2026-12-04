@@ -173,6 +173,86 @@ function extractPayload(result) {
   }
 }
 
+// --- 「もっと見る」追加読み込み（検索 / 最近の配信 共通） ---
+
+const LOADMORE_LABEL = 'もっと見る';
+const LOADMORE_LOADING_LABEL = '読み込み中…';
+
+function pageBaseArgs(keys) {
+  const base = {};
+  if (lastInputArgs && typeof lastInputArgs === 'object') {
+    for (const key of keys) {
+      const v = lastInputArgs[key];
+      if (v !== undefined && v !== null && v !== '') base[key] = v;
+    }
+  }
+  return base;
+}
+
+function initialPageSize(dataReturned, maxLimit) {
+  const fromArgs = lastInputArgs && Number.isInteger(lastInputArgs.limit) && lastInputArgs.limit >= 1
+    ? Math.min(lastInputArgs.limit, maxLimit)
+    : 0;
+  if (fromArgs >= 1) return fromArgs;
+  if (Number.isInteger(dataReturned) && dataReturned >= 1) return Math.min(dataReturned, maxLimit);
+  return 10;
+}
+
+function initialPageOffset() {
+  return lastInputArgs && Number.isInteger(lastInputArgs.offset) && lastInputArgs.offset >= 0
+    ? lastInputArgs.offset
+    : 0;
+}
+
+function hasMorePages(paging) {
+  if (typeof paging.total === 'number') return paging.shown < paging.total;
+  return paging.lastReturned === paging.pageSize;
+}
+
+async function callPagedTool(tool, args) {
+  const result = await app.callServerTool({ name: tool, arguments: args });
+  const payload = extractPayload(result);
+  if (!result || result.isError || (payload && payload.error)) {
+    throw new Error((payload && payload.message) || 'ツール実行がエラーを返しました。');
+  }
+  if (!payload) throw new Error('空の応答を受け取りました。');
+  return payload;
+}
+
+function appendLoadMoreBar(paging, applyPage) {
+  const bar = makeEl('div', 'mv-loadmore');
+  const btn = makeEl('button', 'mv-btn mv-btn-primary', LOADMORE_LABEL);
+  btn.type = 'button';
+  const errEl = makeEl('span', 'mv-loadmore-error', '');
+  btn.addEventListener('click', async () => {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = LOADMORE_LOADING_LABEL;
+    errEl.textContent = '';
+    try {
+      const payload = await callPagedTool(paging.tool, {
+        ...paging.baseArgs,
+        limit: paging.pageSize,
+        offset: paging.nextOffset,
+      });
+      applyPage(payload);
+      if (paging.done) {
+        bar.remove();
+      } else {
+        btn.disabled = false;
+        btn.textContent = LOADMORE_LABEL;
+      }
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = LOADMORE_LABEL;
+      errEl.textContent = (err && err.message) || '追加読み込みに失敗しました。';
+    }
+  });
+  bar.appendChild(btn);
+  bar.appendChild(errEl);
+  el.main.appendChild(bar);
+}
+
 function renderLoading(info) {
   el.badge.textContent = '読込中';
   clearNode(el.main);
@@ -202,6 +282,52 @@ function renderBackButton() {
   }
 }
 
+function makeSearchCard(h) {
+  const card = makeEl('article', 'mv-card');
+  card.appendChild(makeThumbnail(h.video_id, h.thumbnail_url, null, h.url));
+  const body = makeEl('div', 'mv-card-body');
+
+  const meta = makeEl('div', 'mv-card-meta');
+  if (h.stream_date_jst) meta.appendChild(makeEl('span', null, formatJstShort(h.stream_date_jst)));
+  meta.appendChild(makeEl('span', 'mv-pill mv-pill-brand', KIND_LABEL[h.kind] || h.kind || 'hit'));
+  if (Array.isArray(h.sources)) {
+    for (const src of h.sources) {
+      meta.appendChild(makeEl('span', 'mv-pill', src));
+    }
+  }
+  if (typeof h.rrf_score === 'number') {
+    meta.appendChild(makeEl('span', 'mv-pill', `RRF ${h.rrf_score.toFixed(4)}`));
+  }
+  body.appendChild(meta);
+
+  body.appendChild(makeEl('h3', 'mv-card-title', h.title || h.video_id || '(タイトル不明)'));
+  if (h.topic) {
+    body.appendChild(makeEl('div', 'mv-pill mv-pill-brand', h.topic));
+  }
+  if (h.excerpt) {
+    body.appendChild(makeEl('p', 'mv-excerpt', h.excerpt));
+  }
+
+  const actions = makeEl('div', 'mv-actions');
+  const tsLabel = typeof h.timestamp_sec === 'number'
+    ? `▶ ${formatDuration(h.timestamp_sec) || '0:00'} から再生`
+    : 'YouTube で開く';
+  const openBtn = makeLinkBtn(tsLabel, h.url, true, true);
+  if (openBtn) actions.appendChild(openBtn);
+
+  if (canCallServerTools() && h.video_id && VIDEO_ID_RE.test(h.video_id)) {
+    const detailBtn = makeEl('button', 'mv-btn mv-btn-sm', '詳細・要約');
+    detailBtn.type = 'button';
+    detailBtn.addEventListener('click', () => {
+      runTool('get_stream_info', { stream_id: h.video_id }, true);
+    });
+    actions.appendChild(detailBtn);
+  }
+  body.appendChild(actions);
+  card.appendChild(body);
+  return card;
+}
+
 function renderSearchView(data) {
   el.badge.textContent = `アーカイブ検索 (${data.effective_mode || data.mode || 'hybrid'})`;
   el.searchbar.hidden = !canCallServerTools();
@@ -210,67 +336,66 @@ function renderSearchView(data) {
     el.searchMode.value = data.mode;
   }
 
+  const hits = Array.isArray(data.hits) ? data.hits : [];
+  if (!data._paging) {
+    data._paging = {
+      tool: 'search_archive',
+      baseArgs: pageBaseArgs(['q', 'author', 'mode', 'kind', 'category']),
+      pageSize: initialPageSize(data.returned, 20),
+      baseOffset: initialPageOffset(),
+      nextOffset: initialPageOffset(),
+      shown: hits.length,
+      total: typeof data.total === 'number' ? data.total : null,
+      lastReturned: typeof data.returned === 'number' ? data.returned : hits.length,
+      seenIds: new Set(hits.map((h) => (h && typeof h.video_id === 'string' ? h.video_id : '')).filter(Boolean)),
+      done: false,
+    };
+  }
+  const paging = data._paging;
+
   clearNode(el.metaBar);
   el.metaBar.hidden = false;
-  el.metaBar.appendChild(makeEl('span', null, `全 ${data.total ?? 0} 件中 ${data.returned ?? 0} 件表示`));
+  const countSpan = makeEl('span', null, `全 ${paging.total ?? data.total ?? 0} 件中 ${paging.shown} 件表示`);
+  el.metaBar.appendChild(countSpan);
   if (data.fallback) {
     el.metaBar.appendChild(makeEl('span', 'mv-pill', `フォールバック: ${data.semantic_status || 'keyword'}`));
   }
 
   clearNode(el.main);
-  const hits = Array.isArray(data.hits) ? data.hits : [];
   if (!hits.length) {
     el.main.appendChild(makeEl('div', 'mv-empty', '条件に一致するアーカイブが見つかりませんでした。'));
     return;
   }
 
   const grid = makeEl('div', 'mv-grid');
-  for (const h of hits) {
-    const card = makeEl('article', 'mv-card');
-    card.appendChild(makeThumbnail(h.video_id, h.thumbnail_url, null, h.url));
-    const body = makeEl('div', 'mv-card-body');
-
-    const meta = makeEl('div', 'mv-card-meta');
-    if (h.stream_date_jst) meta.appendChild(makeEl('span', null, formatJstShort(h.stream_date_jst)));
-    meta.appendChild(makeEl('span', 'mv-pill mv-pill-brand', KIND_LABEL[h.kind] || h.kind || 'hit'));
-    if (Array.isArray(h.sources)) {
-      for (const src of h.sources) {
-        meta.appendChild(makeEl('span', 'mv-pill', src));
-      }
-    }
-    if (typeof h.rrf_score === 'number') {
-      meta.appendChild(makeEl('span', 'mv-pill', `RRF ${h.rrf_score.toFixed(4)}`));
-    }
-    body.appendChild(meta);
-
-    body.appendChild(makeEl('h3', 'mv-card-title', h.title || h.video_id || '(タイトル不明)'));
-    if (h.topic) {
-      body.appendChild(makeEl('div', 'mv-pill mv-pill-brand', h.topic));
-    }
-    if (h.excerpt) {
-      body.appendChild(makeEl('p', 'mv-excerpt', h.excerpt));
-    }
-
-    const actions = makeEl('div', 'mv-actions');
-    const tsLabel = typeof h.timestamp_sec === 'number'
-      ? `▶ ${formatDuration(h.timestamp_sec) || '0:00'} から再生`
-      : 'YouTube で開く';
-    const openBtn = makeLinkBtn(tsLabel, h.url, true, true);
-    if (openBtn) actions.appendChild(openBtn);
-
-    if (canCallServerTools() && h.video_id && VIDEO_ID_RE.test(h.video_id)) {
-      const detailBtn = makeEl('button', 'mv-btn mv-btn-sm', '詳細・要約');
-      detailBtn.type = 'button';
-      detailBtn.addEventListener('click', () => {
-        runTool('get_stream_info', { stream_id: h.video_id }, true);
-      });
-      actions.appendChild(detailBtn);
-    }
-    body.appendChild(actions);
-    card.appendChild(body);
-    grid.appendChild(card);
-  }
+  for (const h of hits) grid.appendChild(makeSearchCard(h));
   el.main.appendChild(grid);
+
+  if (canCallServerTools() && !paging.done && hasMorePages(paging)) {
+    appendLoadMoreBar(paging, (payload) => {
+      const pageHits = Array.isArray(payload.hits) ? payload.hits : [];
+      const fresh = [];
+      for (const h of pageHits) {
+        const vid = h && typeof h.video_id === 'string' ? h.video_id : '';
+        if (vid) {
+          if (paging.seenIds.has(vid)) continue;
+          paging.seenIds.add(vid);
+        }
+        fresh.push(h);
+      }
+      for (const h of fresh) {
+        if (Array.isArray(data.hits)) data.hits.push(h);
+        grid.appendChild(makeSearchCard(h));
+      }
+      paging.shown += fresh.length;
+      paging.nextOffset += paging.pageSize;
+      paging.lastReturned = pageHits.length;
+      if (typeof payload.total === 'number') paging.total = payload.total;
+      paging.done = pageHits.length < paging.pageSize
+        || (typeof paging.total === 'number' && paging.shown >= paging.total);
+      countSpan.textContent = `全 ${paging.total ?? data.total ?? 0} 件中 ${paging.shown} 件表示`;
+    });
+  }
 }
 
 function renderScheduleView(data) {
@@ -317,54 +442,90 @@ function renderScheduleView(data) {
   el.main.appendChild(list);
 }
 
+function makeStreamCard(s) {
+  const card = makeEl('article', 'mv-card');
+  card.appendChild(makeThumbnail(s.video_id, s.thumbnail_url, s.duration_sec, s.url));
+  const body = makeEl('div', 'mv-card-body');
+
+  const meta = makeEl('div', 'mv-card-meta');
+  if (s.stream_at_jst) meta.appendChild(makeEl('span', null, formatJstShort(s.stream_at_jst)));
+  if (s.has_minutes) meta.appendChild(makeEl('span', 'mv-pill mv-pill-brand', 'AI要約'));
+  if (s.has_chapters) meta.appendChild(makeEl('span', 'mv-pill', 'チャプター'));
+  if (s.has_transcript) meta.appendChild(makeEl('span', 'mv-pill', '字幕'));
+  body.appendChild(meta);
+
+  body.appendChild(makeEl('h3', 'mv-card-title', s.title || s.video_id));
+  if (Array.isArray(s.categories) && s.categories.length) {
+    const cats = makeEl('div', 'mv-chip-list');
+    for (const c of s.categories) cats.appendChild(makeEl('span', 'mv-pill', c));
+    body.appendChild(cats);
+  }
+
+  const actions = makeEl('div', 'mv-actions');
+  const openBtn = makeLinkBtn('YouTube で開く', s.url, true, true);
+  if (openBtn) actions.appendChild(openBtn);
+  if (canCallServerTools() && s.video_id && VIDEO_ID_RE.test(s.video_id)) {
+    const detailBtn = makeEl('button', 'mv-btn mv-btn-sm', '詳細・要約');
+    detailBtn.type = 'button';
+    detailBtn.addEventListener('click', () => runTool('get_stream_info', { stream_id: s.video_id }, true));
+    actions.appendChild(detailBtn);
+  }
+  body.appendChild(actions);
+  card.appendChild(body);
+  return card;
+}
+
 function renderRecentStreamsView(data) {
   el.badge.textContent = '最近の配信一覧';
   el.searchbar.hidden = !canCallServerTools();
+
+  const streams = Array.isArray(data.streams) ? data.streams : [];
+  if (!data._paging) {
+    data._paging = {
+      tool: 'get_recent_streams',
+      baseArgs: pageBaseArgs(['category']),
+      pageSize: initialPageSize(data.returned, 30),
+      baseOffset: initialPageOffset(),
+      nextOffset: initialPageOffset() + streams.length,
+      shown: streams.length,
+      total: typeof data.total === 'number' ? data.total : null,
+      lastReturned: typeof data.returned === 'number' ? data.returned : streams.length,
+      done: false,
+    };
+  }
+  const paging = data._paging;
+
   clearNode(el.metaBar);
   el.metaBar.hidden = false;
-  el.metaBar.appendChild(makeEl('span', null, `全 ${data.total ?? data.returned ?? 0} 本中 ${data.returned ?? 0} 本表示`));
+  const countSpan = makeEl('span', null, `全 ${paging.total ?? data.total ?? data.returned ?? 0} 本中 ${paging.shown} 本表示`);
+  el.metaBar.appendChild(countSpan);
 
   clearNode(el.main);
-  const streams = Array.isArray(data.streams) ? data.streams : [];
   if (!streams.length) {
     el.main.appendChild(makeEl('div', 'mv-empty', 'アーカイブが見つかりませんでした。'));
     return;
   }
 
   const grid = makeEl('div', 'mv-grid');
-  for (const s of streams) {
-    const card = makeEl('article', 'mv-card');
-    card.appendChild(makeThumbnail(s.video_id, s.thumbnail_url, s.duration_sec, s.url));
-    const body = makeEl('div', 'mv-card-body');
-
-    const meta = makeEl('div', 'mv-card-meta');
-    if (s.stream_at_jst) meta.appendChild(makeEl('span', null, formatJstShort(s.stream_at_jst)));
-    if (s.has_minutes) meta.appendChild(makeEl('span', 'mv-pill mv-pill-brand', 'AI要約'));
-    if (s.has_chapters) meta.appendChild(makeEl('span', 'mv-pill', 'チャプター'));
-    if (s.has_transcript) meta.appendChild(makeEl('span', 'mv-pill', '字幕'));
-    body.appendChild(meta);
-
-    body.appendChild(makeEl('h3', 'mv-card-title', s.title || s.video_id));
-    if (Array.isArray(s.categories) && s.categories.length) {
-      const cats = makeEl('div', 'mv-chip-list');
-      for (const c of s.categories) cats.appendChild(makeEl('span', 'mv-pill', c));
-      body.appendChild(cats);
-    }
-
-    const actions = makeEl('div', 'mv-actions');
-    const openBtn = makeLinkBtn('YouTube で開く', s.url, true, true);
-    if (openBtn) actions.appendChild(openBtn);
-    if (canCallServerTools() && s.video_id && VIDEO_ID_RE.test(s.video_id)) {
-      const detailBtn = makeEl('button', 'mv-btn mv-btn-sm', '詳細・要約');
-      detailBtn.type = 'button';
-      detailBtn.addEventListener('click', () => runTool('get_stream_info', { stream_id: s.video_id }, true));
-      actions.appendChild(detailBtn);
-    }
-    body.appendChild(actions);
-    card.appendChild(body);
-    grid.appendChild(card);
-  }
+  for (const s of streams) grid.appendChild(makeStreamCard(s));
   el.main.appendChild(grid);
+
+  if (canCallServerTools() && !paging.done && hasMorePages(paging)) {
+    appendLoadMoreBar(paging, (payload) => {
+      const pageStreams = Array.isArray(payload.streams) ? payload.streams : [];
+      for (const s of pageStreams) {
+        if (Array.isArray(data.streams)) data.streams.push(s);
+        grid.appendChild(makeStreamCard(s));
+      }
+      paging.shown += pageStreams.length;
+      paging.nextOffset = paging.baseOffset + paging.shown;
+      paging.lastReturned = pageStreams.length;
+      if (typeof payload.total === 'number') paging.total = payload.total;
+      paging.done = pageStreams.length < paging.pageSize
+        || (typeof paging.total === 'number' && paging.shown >= paging.total);
+      countSpan.textContent = `全 ${paging.total ?? data.total ?? data.returned ?? 0} 本中 ${paging.shown} 本表示`;
+    });
+  }
 }
 
 function renderStreamInfoView(data) {
@@ -471,7 +632,7 @@ el.searchbar.addEventListener('submit', (e) => {
   e.preventDefault();
   const q = el.searchInput.value.trim();
   if (!q) return;
-  lastInputArgs = { q, mode: el.searchMode.value };
+  lastInputArgs = { q, mode: el.searchMode.value, limit: 10 };
   runTool('search_archive', { q, mode: el.searchMode.value, limit: 10 }, true);
 });
 

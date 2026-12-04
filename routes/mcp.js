@@ -394,6 +394,7 @@ function createMcpServer({
       inputSchema: {
         limit: z.number().int().min(1).max(30).optional().describe("取得件数（既定 10 / 上限 30）"),
         category: z.string().max(50).optional().describe("カテゴリ名フィルタ"),
+        offset: z.number().int().min(0).optional().describe("取得開始位置（既定 0）"),
       },
       outputSchema: {
         total: z.number().int().nullable(),
@@ -418,16 +419,17 @@ function createMcpServer({
     async (args) => {
       const limit = args.limit ?? 10;
       const category = typeof args.category === "string" ? args.category.trim() : "";
+      const offset = args.offset ?? 0;
 
       let videos = null;
       let total = null;
       const snap = skipSnapshots ? null : getArchiveSnapshot();
       if (snap && Array.isArray(snap.videos)) {
-        const res = querySnapshotVideos(snap, { category, sort: "stream_at_desc", limit, offset: 0 });
+        const res = querySnapshotVideos(snap, { category, sort: "stream_at_desc", limit, offset });
         videos = res.videos;
         total = typeof res.total === "number" ? res.total : null;
       } else {
-        const params = new URLSearchParams({ sort: "stream_at_desc", limit: String(limit), offset: "0" });
+        const params = new URLSearchParams({ sort: "stream_at_desc", limit: String(limit), offset: String(offset) });
         if (category) params.set("category", category);
         const res = await activeClient.fetchJson(`/api/videos?${params.toString()}`);
         if (!res.ok) {

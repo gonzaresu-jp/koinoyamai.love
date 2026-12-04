@@ -1,7 +1,7 @@
 :root {
   color-scheme: light dark;
-  --mv-accent: #e0538c;
-  --mv-accent-soft: rgba(224, 83, 140, 0.14);
+  --mv-accent: #b11e7c;
+  --mv-accent-soft: rgba(177, 30, 124, 0.14);
   --mv-bg: var(--color-background-primary, #ffffff);
   --mv-surface: var(--color-background-secondary, #f8f5f8);
   --mv-surface-alt: var(--color-background-tertiary, #f1ebf2);
@@ -331,6 +331,25 @@ body {
   align-items: center;
   gap: 8px;
   margin-bottom: 4px;
+}
+
+.mv-loadmore {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mv-loadmore .mv-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.mv-loadmore-error {
+  font-size: 11.5px;
+  color: #ef4444;
 }
 
 .mv-empty {
