@@ -6,7 +6,7 @@
 
 ## リモート MCP サーバー（Model Context Protocol / 読み取り専用）
 
-- [リモート MCP エンドポイント](https://koinoyamai.love/api/mcp): Streamable HTTP（ステートレス、`POST /api/mcp`）。提供ツール: `search_archive`（全文×意味検索ハイブリッド RRF）, `get_schedule`, `get_recent_streams`, `get_stream_info`（全ツール `outputSchema` / `structuredContent` 対応）
+- [リモート MCP エンドポイント](https://koinoyamai.love/api/mcp): Streamable HTTP（ステートレス、`POST /api/mcp`）。提供ツール: `search_archive`（全文×意味検索ハイブリッド RRF）, `get_schedule`, `get_recent_streams`, `get_stream_info`（全ツール `outputSchema` / `structuredContent` および MCP Apps UI リソース `ui://koinoyamai/viewer.html` 対応）
 - [MCP 接続ガイド](https://koinoyamai.love/guide/#mcp): Claude / ChatGPT / Cursor からの接続設定手順
 
 ## 機械可読 API（読み取り専用・認証不要）

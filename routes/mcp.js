@@ -1,14 +1,16 @@
 "use strict";
 
 /**
- * リモート MCP サーバー公開（Phase 2b + Phase 4a/4b-1: POST /api/mcp）
+ * リモート MCP サーバー公開（Phase 2b + Phase 4a/4b-1/4b-2: POST /api/mcp）
  *
  * - @modelcontextprotocol/sdk の StreamableHTTPServerTransport をステートレス構成で使用する。
  * - 公開ツールはすべて読み取り専用・公開データのみ（search_archive / get_schedule / get_recent_streams / get_stream_info）。
  * - search_archive は services/hybrid-search.js（全文×ベクトル RRF 統合）を利用する。
- * - 全 4 ツールに outputSchema を定義し、正常応答時は content + structuredContent を返す。
+ * - 全 4 ツールに outputSchema / structuredContent および MCP Apps リソース（ui://koinoyamai/viewer.html）を付与する。
  */
 
+const fs = require("fs");
+const path = require("path");
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
 const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
 const { z } = require("zod");
@@ -28,6 +30,33 @@ const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const ALLOWED_HOST_RE = /^(?:koinoyamai\.love|test\.koinoyamai\.love|localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/;
 const SEARCH_RATE_WINDOW_MS = 60 * 1000;
 const SEARCH_RATE_MAX = 10;
+const MCP_APP_URI = "ui://koinoyamai/viewer.html";
+const MCP_APP_MIME = "text/html;profile=mcp-app";
+const MCP_APP_META = {
+  ui: {
+    prefersBorder: false,
+    csp: {
+      resourceDomains: ["https://i.ytimg.com", "https://koinoyamai.love"],
+    },
+  },
+};
+const MCP_TOOL_UI_META = {
+  ui: {
+    resourceUri: MCP_APP_URI,
+  },
+};
+const MCP_APP_HTML_PATH = path.join(__dirname, "..", "webui", "dist", "mcp-app-viewer.html");
+
+let cachedMcpAppHtml = null;
+function loadMcpAppHtml() {
+  if (cachedMcpAppHtml) return cachedMcpAppHtml;
+  try {
+    cachedMcpAppHtml = fs.readFileSync(MCP_APP_HTML_PATH, "utf8");
+    return cachedMcpAppHtml;
+  } catch {
+    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>まいちゃんビューア</title></head><body><p>UI リソースを読み込めませんでした。テキスト結果を参照してください。</p></body></html>';
+  }
+}
 
 const searchRateBuckets = new Map();
 
@@ -180,6 +209,27 @@ function createMcpServer({
     openWorldHint: false,
   };
 
+  server.registerResource(
+    "koinoyamai-viewer",
+    MCP_APP_URI,
+    {
+      title: "まいちゃんアーカイブ・予定ビューア",
+      description: "配信アーカイブ検索・配信予定・最近の配信・詳細/AI要約を表示する MCP Apps リッチ UI",
+      mimeType: MCP_APP_MIME,
+      _meta: MCP_APP_META,
+    },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: MCP_APP_MIME,
+          text: loadMcpAppHtml(),
+          _meta: MCP_APP_META,
+        },
+      ],
+    })
+  );
+
   server.registerTool(
     "search_archive",
     {
@@ -219,6 +269,7 @@ function createMcpServer({
         })),
       },
       annotations: readOnlyAnnotations,
+      _meta: MCP_TOOL_UI_META,
     },
     async (args) => {
       const q = typeof args.q === "string" ? args.q.trim() : "";
@@ -296,6 +347,7 @@ function createMcpServer({
         })),
       },
       annotations: readOnlyAnnotations,
+      _meta: MCP_TOOL_UI_META,
     },
     async (args) => {
       const daysAhead = args.days_ahead ?? 7;
@@ -361,6 +413,7 @@ function createMcpServer({
         })),
       },
       annotations: readOnlyAnnotations,
+      _meta: MCP_TOOL_UI_META,
     },
     async (args) => {
       const limit = args.limit ?? 10;
@@ -430,6 +483,7 @@ function createMcpServer({
         })),
       },
       annotations: readOnlyAnnotations,
+      _meta: MCP_TOOL_UI_META,
     },
     async (args) => {
       const id = args.stream_id;
@@ -536,4 +590,7 @@ module.exports = {
   truncateExcerpt,
   createMcpServer,
   checkSearchRateLimit,
+  MCP_APP_URI,
+  MCP_APP_MIME,
+  loadMcpAppHtml,
 };

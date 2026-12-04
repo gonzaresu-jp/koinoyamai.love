@@ -164,7 +164,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `events.js` | `/api/events*`, `/api/admin/events*`, `/api/admin/weekly-message` |
 | `feeds.js` | `GET /api/schedule.ics`（iCalendar）, `GET /api/feed.xml`（通知履歴 RSS 2.0） |
 | `history.js` | `/api/history`, `/api/notifications/stats*` |
-| `mcp.js` | `POST /api/mcp`（リモート MCP サーバー。ステートレス Streamable HTTP・読み取り専用 4 ツール、`outputSchema`/`structuredContent` 対応） |
+| `mcp.js` | `POST /api/mcp`（リモート MCP サーバー。ステートレス Streamable HTTP・読み取り専用 4 ツール、`outputSchema`/`structuredContent`・MCP Apps リソース `ui://koinoyamai/viewer.html` 対応） |
 | `rag.js` | `/api/ask`, `/api/search`, `/api/admin/ask`, `/api/admin/chat/*`（TTS含） |
 | `scraper-status.js` | `/api/scraper-status`, `/api/internal/scraper-status` |
 | `subscriptions.js` | プラットフォーム購読設定、VAPID 公開鍵、テスト送信 |
@@ -222,6 +222,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `weekly/{youtube,twitch,twitcasting}.js` | プラットフォーム別 予定取得 |
 
 ### 4.5 `webui/`（フロント）
+- `mcp-app/`: MCP Apps リッチ UI ソース（`viewer.html`/`viewer.css`/`viewer.mjs`、`build.mjs` で `webui/dist/mcp-app-viewer.html` へ単一バンドル）
 | 対象 | 役割 |
 |---|---|
 | `head.php` / `header.php` / `footer.php` | 共通テンプレート（`header.php` に JST 表示・認証 JS） |

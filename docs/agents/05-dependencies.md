@@ -104,6 +104,7 @@
 - **2026-12-04 の依存追加（リモート MCP サーバー Phase 2b）**:
   - `@modelcontextprotocol/sdk`（`^1.32.2`）を追加（`routes/mcp.js` の `McpServer` / `StreamableHTTPServerTransport` および推移依存 `zod` を使用）。
   - `npm audit --audit-level=high` は **0 vulnerabilities**、`npm install-scripts ls` も新規未レビュー script なし。
+  - `@modelcontextprotocol/ext-apps`（devDependency、`^2.0.4`）を追加（`mcp-app/viewer.mjs` から `build.mjs` で `webui/dist/mcp-app-viewer.html` へバンドル）。`npm audit --audit-level=high` 0 vulnerabilities・`npm install-scripts ls` なし。
   - **マージ後の反映**: `git pull` だけでは `node_modules` に入らないため、サーバー側で `bash scripts/deploy/npm-deploy.sh` → `--apply` を実行して実体 `node_modules` を更新すること。
 - **`npm audit fix --force` は禁止**。npm の `fixAvailable` は信用せず、
   ダウングレード提案（例: `firebase` → 9.14.0）はセキュリティ後退なので却下する。

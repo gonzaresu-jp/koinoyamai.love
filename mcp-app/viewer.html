@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>まいちゃんアーカイブ・予定ビューア</title>
+  <style>{{CSS}}</style>
+</head>
+<body>
+  <div id="app" class="mv-root">
+    <header class="mv-header">
+      <div class="mv-brand">
+        <span class="mv-brand-dot" aria-hidden="true"></span>
+        <span class="mv-brand-title">まいちゃんアーカイブ・予定ビューア</span>
+        <span class="mv-pill mv-pill-brand" id="mv-view-badge">待機中</span>
+      </div>
+      <div class="mv-toolbar" id="mv-toolbar"></div>
+    </header>
+
+    <form class="mv-searchbar" id="mv-searchbar" hidden>
+      <input type="search" id="mv-q" placeholder="アーカイブを検索（例: 睡眠, 歌枠）" maxlength="100" />
+      <select id="mv-search-mode" aria-label="検索方式">
+        <option value="hybrid">ハイブリッド</option>
+        <option value="keyword">キーワード</option>
+        <option value="semantic">AI要約</option>
+      </select>
+      <button type="submit" class="mv-btn mv-btn-primary">検索</button>
+    </form>
+
+    <div class="mv-meta-bar" id="mv-meta-bar" hidden></div>
+
+    <main class="mv-main" id="mv-main">
+      <div class="mv-empty">ツール結果を受信するとここにリッチビューが表示されます。</div>
+    </main>
+  </div>
+  <script>{{JS}}</script>
+</body>
+</html>
