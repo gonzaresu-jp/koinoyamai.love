@@ -261,6 +261,7 @@ require("./routes/notify-latency").register(app, db);
 require("./routes/recap").register(app, db);
 require("./routes/archive").register(app);
 require("./routes/openapi").register(app);
+require("./routes/feeds").register(app, db);
 // --- テスト環境フラグ（staging: NODE_ENV=development で定期タスク等を停止） ---
 const isTestInstance = process.env.NODE_ENV === "development";
 

@@ -306,6 +306,42 @@ function buildOpenApiSpec() {
           },
         },
       },
+      "/api/schedule.ics": {
+        get: {
+          tags: ["Events"],
+          operationId: "getScheduleIcs",
+          summary: "配信・投稿予定を RFC 5545 iCalendar (.ics) 形式で取得する",
+          responses: {
+            200: {
+              description: "iCalendar フィード",
+              content: {
+                "text/calendar": { schema: { type: "string" } },
+              },
+            },
+            304: { description: "Not Modified (ETag 一致時)" },
+          },
+        },
+      },
+      "/api/feed.xml": {
+        get: {
+          tags: ["Notifications"],
+          operationId: "getNotificationFeedXml",
+          summary: "最新の通知履歴を RSS 2.0 形式で取得する",
+          parameters: [
+            queryParam("platform", "プラットフォーム絞り込み（カンマ区切り、例: youtube,twitcasting,x）", { type: "string" }),
+            queryParam("limit", "取得件数（既定 30 / 最大 100）", { type: "integer", minimum: 1, maximum: 100, default: 30 }),
+          ],
+          responses: {
+            200: {
+              description: "RSS 2.0 フィード",
+              content: {
+                "application/rss+xml": { schema: { type: "string" } },
+              },
+            },
+            304: { description: "Not Modified (ETag 一致時)" },
+          },
+        },
+      },
       "/api/events/rss": {
         get: {
           tags: ["Events"],

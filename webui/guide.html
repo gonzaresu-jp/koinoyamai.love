@@ -21,6 +21,7 @@
 <!-- canonical：重複URLペナルティ防止 -->
 <link rel="canonical" href="https://koinoyamai.love/guide/" />
 <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
+<link rel="alternate" type="application/rss+xml" href="/api/feed.xml" title="まいちゃん通知 RSS" />
 
 <meta name="robots" content="index, follow" />
 
@@ -485,6 +486,17 @@
                 「この歌枠で何を歌ってた？」といった探し方もできます。ツイートに載せられたメディア（画像・動画）のアーカイブは
                 <a href="/twitter-media/">メディアアーカイブ</a>をご覧ください。
             </p>
+
+            <h2 id="calendar-rss">カレンダー・RSS で配信予定や通知を購読する</h2>
+            <p>
+                ブラウザ通知を使わない場合でも、Google カレンダー・Apple カレンダー等のカレンダーアプリや
+                RSS リーダーでまいちゃんの配信予定・通知履歴を受け取れます。
+            </p>
+            <ul>
+                <li><strong>配信予定カレンダー（WebCal / ワンクリック購読）</strong>: <a href="webcal://koinoyamai.love/api/schedule.ics">webcal://koinoyamai.love/api/schedule.ics</a></li>
+                <li><strong>配信予定 iCalendar（.ics 直接 URL）</strong>: <a href="/api/schedule.ics">https://koinoyamai.love/api/schedule.ics</a></li>
+                <li><strong>通知履歴 RSS 2.0 フィード</strong>: <a href="/api/feed.xml">https://koinoyamai.love/api/feed.xml</a>（例: <a href="/api/feed.xml?platform=youtube,twitcasting">YouTube / TwitCasting のみ</a>）</li>
+            </ul>
 
             <h2>よくある質問</h2>
             <div class="faq-list">
