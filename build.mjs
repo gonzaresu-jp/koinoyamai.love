@@ -1,5 +1,5 @@
 import * as esbuild from 'esbuild';
-import { existsSync, mkdirSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -50,6 +50,33 @@ for (const f of cssFiles) {
     outfile: join(__dirname, 'webui', f.replace('.css', '.min.css')),
     loader: { '.css': 'css' },
   });
+}
+
+// ── 3.5 MCP Apps 単一 HTML ビルド (mcp-app/viewer.* → webui/dist/mcp-app-viewer.html) ──
+const MCP_APP_DIR = join(__dirname, 'mcp-app');
+if (existsSync(join(MCP_APP_DIR, 'viewer.html'))) {
+  const [jsRes, cssRes] = await Promise.all([
+    esbuild.build({
+      entryPoints: [join(MCP_APP_DIR, 'viewer.mjs')],
+      bundle: true,
+      minify: true,
+      write: false,
+      format: 'iife',
+    }),
+    esbuild.build({
+      entryPoints: [join(MCP_APP_DIR, 'viewer.css')],
+      minify: true,
+      write: false,
+      loader: { '.css': 'css' },
+    }),
+  ]);
+  const jsText = jsRes.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
+  const cssText = cssRes.outputFiles[0].text.replace(/<\/style/gi, '<\\/style');
+  const tpl = readFileSync(join(MCP_APP_DIR, 'viewer.html'), 'utf8');
+  const bundledHtml = tpl
+    .replace('{{CSS}}', () => cssText)
+    .replace('{{JS}}', () => jsText);
+  writeFileSync(join(DIST, 'mcp-app-viewer.html'), bundledHtml, 'utf8');
 }
 
 // ── 4. 静的ページ生成（脱 PHP。webui/pages/*.html → webui/*.html。?v= は内容ハッシュなので最後に行う） ──

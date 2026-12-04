@@ -151,6 +151,7 @@
                 <li><strong>MCP エンドポイント URL</strong>: <code>https://koinoyamai.love/api/mcp</code>（Streamable HTTP / ステートレス）</li>
                 <li><strong>提供ツール</strong>: <code>search_archive</code>（字幕・コメント・チャット全文 × AI 要約意味検索のハイブリッド RRF 検索）、<code>get_schedule</code>（配信予定）、<code>get_recent_streams</code>（直近アーカイブ）、<code>get_stream_info</code>（配信詳細・チャプター・要約）</li>
                 <li><strong>構造化出力対応</strong>: 全ツールが <code>outputSchema</code> / <code>structuredContent</code> とサムネイル URL・タイムスタンプ付き視聴リンクを返却します（テキスト応答とも後方互換）</li>
+                <li><strong>MCP Apps リッチ UI 対応</strong>: 対応クライアントではリソース <code>ui://koinoyamai/viewer.html</code> を通じ、配信カード・サムネイル・タイムスタンプジャンプ・詳細/AI要約ビューがインタラクティブに表示されます</li>
             </ul>
             <pre><code>{
   "mcpServers": {

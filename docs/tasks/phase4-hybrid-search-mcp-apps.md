@@ -3,7 +3,7 @@
 - **親計画**: [`docs/tasks/external-integrations-roadmap.md`](./external-integrations-roadmap.md)（§6 Phase 4）
 - **対象リポジトリ**: `koinoyamai.love`
 - **作成日**: 2026-12-04
-- **ステータス**: 設計・実装中（本ドキュメント＋Phase 4a＋Phase 4b-1 を先行実装、Phase 4b-2 MCP Apps UI は別 PR）
+- **ステータス**: 実装完了（Phase 4a・4b-1 は #225 でマージ済み、Phase 4b-2 MCP Apps UI を実装）
 
 ---
 
@@ -65,7 +65,8 @@ Web UI（`GET /api/archive/search`）および MCP（`POST /api/mcp` の `search
 
 ---
 
-## 4. Phase 4b-2: MCP Apps UI（別 PR・将来課題）
+## 4. Phase 4b-2: MCP Apps リッチ UI（`ui://koinoyamai/viewer.html`）
 
-- 配信カードやタイムスタンプジャンプボタンをクライアント内 iframe で描画する MCP Apps 拡張（`ui://...` リソース）は、対応クライアントの普及と CSP・実クライアント検証の工数が大きいため本設計書ではスコープを分離し、別 PR として扱う。
-- 先行する Phase 4b-1 の `structuredContent` と `thumbnail_url` / `timestamp_sec` 定義が、そのまま MCP Apps 導入時のデータ契約として再利用できる。
+- `@modelcontextprotocol/ext-apps`（devDependency）を使い、`mcp-app/viewer.{html,css,mjs}` を `build.mjs`（esbuild）で単一自己完結 HTML `webui/dist/mcp-app-viewer.html`（10 MiB 未満）にバンドルして配信する。
+- `routes/mcp.js` に `ui://koinoyamai/viewer.html`（`text/html;profile=mcp-app`, `_meta.ui.csp.resourceDomains: ["https://i.ytimg.com", "https://koinoyamai.love"]`）を `registerResource` で登録し、全 4 ツール（`search_archive` / `get_schedule` / `get_recent_streams` / `get_stream_info`）へ `_meta.ui.resourceUri` を付与する。
+- クライアント側はホストの `theme` / CSS 変数に自動追従し、`ontoolresult` の `structuredContent`（未対応時は `content[0].text` JSON）を受けて配信カード・サムネイル・タイムスタンプジャンプ・`get_stream_info` 詳細/AI 要約・インライン再検索（`caps.serverTools` 対応時）を描画する。
