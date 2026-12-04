@@ -161,6 +161,40 @@
   }
 }</code></pre>
 
+            <h3 id="api-key-issue">API キーを発行する（Muse など、キー必須のクライアント向け）</h3>
+            <p>
+                一部の AI クライアント（Muse 等）では、接続登録に API キーが必要です。
+                ここで無料で発行できます。キーは発行時に一度だけ表示されるので控えてください。
+                通常のクライアントではキーは不要です。
+            </p>
+            <p>
+                発行したキーは、お使いのクライアントの接続設定（Muse のカスタムコネクタ登録など）の
+                API キー欄に入力してください。接続先 URL は上記の MCP エンドポイントと同じです。
+            </p>
+            <div class="api-key-issuer">
+                <div class="api-key-form">
+                    <label for="api-key-label">メモ（任意・最大100文字）</label>
+                    <input type="text" id="api-key-label" maxlength="100" placeholder="例: Muse の接続用" autocomplete="off">
+                    <button type="button" id="api-key-issue-btn" class="api-key-issue-btn">
+                        <i class="fa-solid fa-key" aria-hidden="true"></i> API キーを発行する
+                    </button>
+                </div>
+                <div id="api-key-result" class="api-key-result" hidden>
+                    <p class="api-key-result-title">発行された API キー（この画面で一度だけ表示されます）</p>
+                    <div class="api-key-value-box">
+                        <code id="api-key-value"></code>
+                        <button type="button" id="api-key-copy-btn" class="api-key-copy-btn">
+                            <i class="fa-regular fa-clipboard" aria-hidden="true"></i> コピー
+                        </button>
+                    </div>
+                    <p class="api-key-note">
+                        キーは再表示できません。紛失した場合は新しいキーを発行し直してください
+                        （発行は 1 時間に 5 件まで）。
+                    </p>
+                </div>
+                <p id="api-key-error" class="api-key-error" hidden></p>
+            </div>
+
             <h2>よくある質問</h2>
             <div class="faq-list">
                 {{faq}}
@@ -189,4 +223,5 @@
     </div>
 
     <script src="/ios-helper.js" defer></script>
+    <script src="/js/guide-api-key.js?v={{v:/js/guide-api-key.js}}"></script>
     <script type="module" src="/dist/main.bundle.min.js?v={{v:/dist/main.bundle.min.js}}" defer></script>

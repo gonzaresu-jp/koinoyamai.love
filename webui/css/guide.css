@@ -134,6 +134,116 @@
       color: #fff;
     }
 
+    /* MCP 接続用 API キーの発行 UI（/guide/） */
+    .api-key-issuer {
+      margin: 14px 0 6px;
+    }
+
+    .api-key-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .api-key-form label {
+      font-weight: 700;
+      font-size: 0.95em;
+    }
+
+    .api-key-form input[type="text"] {
+      flex: 1 1 220px;
+      max-width: 340px;
+      padding: 10px 12px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      font-size: 0.95em;
+    }
+
+    .api-key-issue-btn {
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: 1px solid var(--color-primary);
+      background: var(--color-primary);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.18s ease;
+    }
+
+    .api-key-issue-btn:hover {
+      opacity: 0.85;
+    }
+
+    .api-key-issue-btn:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    .api-key-result {
+      margin-top: 16px;
+      padding: 14px 16px;
+      border: 2px dashed var(--color-primary);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.9);
+    }
+
+    .api-key-result-title {
+      font-weight: 700;
+      margin: 0 0 10px;
+    }
+
+    .api-key-value-box {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .api-key-value-box code {
+      flex: 1 1 auto;
+      font-size: 1.15em;
+      font-weight: 700;
+      word-break: break-all;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #f4f4f4;
+      border: 1px solid #ddd;
+    }
+
+    .api-key-copy-btn {
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--color-primary);
+      background: #fff;
+      color: var(--color-primary);
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    .api-key-copy-btn:hover,
+    .api-key-copy-btn.copied {
+      background: var(--color-primary);
+      color: #fff;
+    }
+
+    .api-key-note {
+      margin: 10px 0 0;
+      font-size: 0.9em;
+      color: #555;
+    }
+
+    .api-key-error {
+      margin: 12px 0 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: #fdecea;
+      border: 1px solid #e57373;
+      color: #b71c1c;
+      font-size: 0.95em;
+    }
+
     @media (max-width: 600px) {
       .service-intro {
         padding: 20px;

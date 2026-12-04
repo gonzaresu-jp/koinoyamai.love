@@ -8,6 +8,8 @@
  * - search_archive は services/hybrid-search.js（全文×ベクトル RRF 統合）を利用する。
  * - 全 4 ツールに outputSchema / structuredContent および MCP Apps リソース（ui://koinoyamai/viewer.html）を付与する。
  * - MCP_API_KEY（任意）を設定すると Bearer API キー認証が有効になる（ヘッダーなしの公開アクセスは維持）。
+ * - 有効な Bearer キーは MCP_API_KEY に一致するもの、または api_keys テーブルの発行済みキー
+ *   （revoked=0。発行は POST /api/keys・services/api-keys.js。認証成功で last_used_at を更新）。
  */
 
 const crypto = require("crypto");
@@ -17,6 +19,7 @@ const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
 const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
 const { z } = require("zod");
 const { ipKeyGenerator } = require("express-rate-limit");
+const apiKeys = require("../services/api-keys");
 const { getArchiveClient } = require("../services/archive-client");
 const { getArchiveSnapshot, querySnapshotVideos } = require("../services/archive-snapshot");
 const { getCachedEventsSnapshot } = require("../services/events-snapshot");
@@ -104,22 +107,30 @@ function safeEqualStrings(actual, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 
+/** Authorization ヘッダーから Bearer トークンを取り出す（非 Bearer 形式・空トークンは null） */
+function extractBearerToken(authHeader) {
+  const raw = typeof authHeader === "string" ? authHeader.trim() : "";
+  if (!raw) return null;
+  const m = /^Bearer[ \t]+(.+)$/i.exec(raw);
+  return m ? m[1].trim() || null : null;
+}
+
 /**
  * POST /api/mcp の任意 Bearer API キー認証（AGENTS.md §3 流儀: 比較は timingSafeEqual）。
  * 1. MCP_API_KEY 未設定・空            → 全リクエスト許可（従来どおり公開）
  * 2. 設定済み + Authorization なし・空  → 許可（公開アクセス維持）
  * 3. 設定済み + Bearer キー一致        → 許可
  * 4. 設定済み + 不一致・非 Bearer 形式 → 拒否（401 + WWW-Authenticate: Bearer）
+ *    ※ 不一致の Bearer は発行済みキー（api_keys テーブル）でもう一度判定する（POST ハンドラ側）。
  */
 function checkMcpBearerAuth(authHeader, configuredKey) {
   const key = typeof configuredKey === "string" ? configuredKey.trim() : "";
   if (!key) return { allowed: true };
   const raw = typeof authHeader === "string" ? authHeader.trim() : "";
   if (!raw) return { allowed: true };
-  const m = /^Bearer[ \t]+(.+)$/i.exec(raw);
-  if (!m) return { allowed: false, reason: "scheme" };
-  const presented = m[1].trim();
-  if (!presented || !safeEqualStrings(presented, key)) return { allowed: false, reason: "key" };
+  const presented = extractBearerToken(raw);
+  if (!presented) return { allowed: false, reason: "scheme" };
+  if (!safeEqualStrings(presented, key)) return { allowed: false, reason: "key" };
   return { allowed: true };
 }
 
@@ -584,7 +595,16 @@ function register(app, db, opts = {}) {
 
   app.post("/api/mcp", async (req, res) => {
     const auth = checkMcpBearerAuth(req.headers.authorization, getConfiguredMcpApiKey());
-    if (!auth.allowed) {
+    let authAllowed = auth.allowed;
+    if (!authAllowed) {
+      // env キー（MCP_API_KEY）と一致しない Bearer は、発行済みキー（api_keys テーブル）でも判定する。
+      // 未設定・ヘッダーなしは上で従来どおり全許可（公開維持）のため、ここに来るのは
+      // 「MCP_API_KEY 設定済み + Bearer 提示」だけ。発行キーも revoked=0 の行のみ有効。
+      const presented = extractBearerToken(req.headers.authorization);
+      const issued = presented ? await apiKeys.authenticateIssuedKey(db, presented) : null;
+      if (issued) authAllowed = true;
+    }
+    if (!authAllowed) {
       // 誤った Bearer キーの提示のみ拒否（ヘッダーなしの公開アクセスは上で許可済み）
       return res.status(401).set("WWW-Authenticate", 'Bearer realm="koinoyamai", error="invalid_token"').json({
         jsonrpc: "2.0",
@@ -639,6 +659,7 @@ module.exports = {
   checkSearchRateLimit,
   checkMcpBearerAuth,
   getConfiguredMcpApiKey,
+  extractBearerToken,
   safeEqualStrings,
   MCP_APP_URI,
   MCP_APP_MIME,
