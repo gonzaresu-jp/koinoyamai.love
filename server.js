@@ -56,7 +56,7 @@ const apiLimiter = rateLimit({
   validate: { trustProxy: false },
   message: { error: "Too many API requests, please try again later." },
   // アーカイブ系は1画面で約40リクエスト（字幕/チャプターのバッジ判定）飛ぶため、グローバル制限から除外する
-  skip: (req) => req.originalUrl.startsWith("/api/archive") || req.originalUrl.split("?")[0] === "/api/mcp",
+  skip: (req) => req.originalUrl.startsWith("/api/archive") || /^\/api\/mcp\/?$/.test(req.originalUrl.split("?")[0]),
 });
 // --- notifyLimiter defined in routes/notify.js ---
 
@@ -110,7 +110,7 @@ const allowedCorsOrigins = new Set([
 ].map(normalizeOrigin).filter(Boolean));
 
 app.use((req, res, next) => {
-  if (req.path === "/api/mcp") return next();
+  if (/^\/api\/mcp\/?$/.test(req.path)) return next();
   const origin = req.headers.origin;
   const allowed = !!origin && allowedCorsOrigins.has(origin);
   if (allowed) {
@@ -137,7 +137,7 @@ app.use("/webui", express.static(path.join(__dirname, "webui")));
 
 // --- CSRF Protection ---
 app.use("/api/", (req, res, next) => {
-  if (req.baseUrl + req.path === "/api/mcp") return next();
+  if (/^\/api\/mcp\/?$/.test(req.baseUrl + req.path)) return next();
   if (["POST", "PUT", "DELETE", "PATCH"].includes(req.method)) {
     const origin = req.headers.origin;
     const referer = req.headers.referer;
@@ -283,7 +283,7 @@ require("./routes/feeds").register(app, db);
 const mcpLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
-  keyGenerator: (req) => ipKeyGenerator(req),
+  keyGenerator: (req) => ipKeyGenerator(req.ip || (req.socket && req.socket.remoteAddress) || "unknown"),
   standardHeaders: true,
   legacyHeaders: false,
   validate: { trustProxy: false },

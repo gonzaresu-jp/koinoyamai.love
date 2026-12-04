@@ -1,6 +1,7 @@
 "use strict";
 // 回帰テスト [33] Phase 2b リモート MCP サーバー（POST /api/mcp）
 const fs = require("fs");
+const http = require("http");
 const path = require("path");
 
 module.exports = {
@@ -145,6 +146,71 @@ module.exports = {
       "checkSearchRateLimit が 10 回まで許可し 11 回目を retryAfterSec 付きで拒否する",
       rateAllowed === 10 && !rate11.allowed && rate11.retryAfterSec >= 1
     );
+
+    // 7b. HTTP 経由の search_archive スロットリング（10 req/min/IP）確認（分離アプリ + スタブ上流）
+    {
+      const express = require(path.join(projectDir, "node_modules", "express"));
+      const app2 = express();
+      app2.use(express.json());
+      mcp.register(app2, null, {
+        client: {
+          searchTimeoutMs: 1000,
+          fetchJson: async () => ({ ok: true, status: 200, body: { total_hits: 0, videos: {} } }),
+        },
+      });
+      const srv2 = http.createServer(app2);
+      const port2 = await new Promise((r) => srv2.listen(0, "127.0.0.1", () => r(srv2.address().port)));
+      try {
+        const callSearch = () =>
+          fetch(`http://127.0.0.1:${port2}/api/mcp`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json, text/event-stream",
+            },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: { name: "search_archive", arguments: { q: "テスト" } },
+            }),
+          }).then((r) => r.json());
+
+        let ok10 = true;
+        for (let i = 0; i < 10; i++) {
+          const j = await callSearch();
+          if (j?.result?.isError) ok10 = false;
+        }
+        const j11 = await callSearch();
+        const p11 = (() => { try { return JSON.parse(j11?.result?.content?.[0]?.text || "{}"); } catch { return {}; } })();
+        ok(
+          "HTTP POST /api/mcp 経由の search_archive が 10 回まで通り 11 回目で rate_limited を返す",
+          ok10 && j11?.result?.isError === true && p11.error === "rate_limited" && p11.retryAfterSec >= 1,
+          JSON.stringify(p11)
+        );
+      } finally {
+        await new Promise((r) => srv2.close(r));
+      }
+    }
+
+    // 7c. HTTP レベル mcpLimiter (30 req/min/IP) による 429 確認（このテストまでで POST /api/mcp を数回消費済み）
+    {
+      let got429 = false;
+      for (let i = 0; i < 32; i++) {
+        const r = await mcpPost({
+          jsonrpc: "2.0",
+          id: 100 + i,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "rate-test", version: "1.0.0" },
+          },
+        });
+        if (r.status === 429) { got429 = true; break; }
+      }
+      ok("POST /api/mcp の連続アクセスが mcpLimiter (30 req/min/IP) で 429 を返す", got429);
+    }
 
     // 8. llms.txt & guide.html 導線確認
     const llms = fs.readFileSync(path.join(projectDir, "webui", "llms.txt"), "utf8");

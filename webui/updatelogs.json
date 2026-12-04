@@ -1,7 +1,7 @@
 [
   {
     "date": "2026-12-04",
-    "lines": "69,114",
+    "lines": "69,179",
     "details": {
       "add": [
         "外部 AI クライアント（Claude / ChatGPT / Cursor 等）から配信アーカイブ検索や予定参照ができるリモート MCP サーバー（/api/mcp）を公開しました。",

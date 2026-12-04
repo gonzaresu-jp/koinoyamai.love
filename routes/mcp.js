@@ -387,11 +387,16 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
   return server;
 }
 
-function register(app, db) {
-  const client = getArchiveClient();
+function extractClientIp(req) {
+  const raw = req && (req.ip || (req.socket && req.socket.remoteAddress));
+  return typeof raw === "string" && raw ? ipKeyGenerator(raw) : "unknown";
+}
+
+function register(app, db, opts = {}) {
+  const client = (opts && opts.client) || getArchiveClient();
 
   app.post("/api/mcp", async (req, res) => {
-    const clientIp = ipKeyGenerator(req);
+    const clientIp = extractClientIp(req);
     const server = createMcpServer({ db, client, clientIp });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
