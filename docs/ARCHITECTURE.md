@@ -164,7 +164,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `events.js` | `/api/events*`, `/api/admin/events*`, `/api/admin/weekly-message` |
 | `feeds.js` | `GET /api/schedule.ics`（iCalendar）, `GET /api/feed.xml`（通知履歴 RSS 2.0） |
 | `history.js` | `/api/history`, `/api/notifications/stats*` |
-| `mcp.js` | `POST /api/mcp`（リモート MCP サーバー。ステートレス Streamable HTTP・読み取り専用 4 ツール、`outputSchema`/`structuredContent`・MCP Apps リソース `ui://koinoyamai/viewer.html` 対応） |
+| `mcp.js` | `POST /api/mcp`（リモート MCP サーバー。ステートレス Streamable HTTP・読み取り専用 4 ツール、`outputSchema`/`structuredContent`・MCP Apps リソース `ui://koinoyamai/viewer.html` 対応。任意の Bearer API キー `MCP_API_KEY`（未設定・ヘッダーなしは公開維持、誤ったキー提示のみ 401 で拒否）） |
 | `rag.js` | `/api/ask`, `/api/search`, `/api/admin/ask`, `/api/admin/chat/*`（TTS含） |
 | `scraper-status.js` | `/api/scraper-status`, `/api/internal/scraper-status` |
 | `subscriptions.js` | プラットフォーム購読設定、VAPID 公開鍵、テスト送信 |
@@ -338,7 +338,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 ## 6. 設定・認証
 
 - env は環境ごとに別（`AGENTS.md §2,§3`）。テンプレは `.env.example`（公開設定・通知API・OAuth・管理者・DB/実行モード・YouTube・Push・RAG/ベクトルDB・TTS・要約・解析AI・Discord を用途別に列挙）。
-  主なキー: `NOTIFY_API_TOKEN` / `NOTIFY_HMAC_SECRET` / `INTERNAL_API_TOKEN` / `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` / `JWT_SECRET` / `SESSION_SECRET` / `PUBLIC_URL` / `COOKIE_SECURE` / `TRUST_PROXY`（他に FCM・`DB_FILE_NAME`・`DISABLE_NOTIFICATIONS`・`VECTOR_DB_*`・`TAILNET_ADMIN_SECRET`・`WEBAUTHN_*`・`YOUTUBE_WEBHOOK_TOKEN` 等）。
+  主なキー: `NOTIFY_API_TOKEN` / `NOTIFY_HMAC_SECRET` / `INTERNAL_API_TOKEN` / `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` / `JWT_SECRET` / `SESSION_SECRET` / `PUBLIC_URL` / `COOKIE_SECURE` / `TRUST_PROXY`（他に FCM・`DB_FILE_NAME`・`DISABLE_NOTIFICATIONS`・`VECTOR_DB_*`・`TAILNET_ADMIN_SECRET`・`WEBAUTHN_*`・`YOUTUBE_WEBHOOK_TOKEN`・`MCP_API_KEY`（任意・`/api/mcp` 専用 Bearer 認証） 等）。
   実装が実際に読むキーは約140個あるため、任意設定は上記コマンドで全キーを確認すること。
 - 通知 API 認証: **token + HMAC v2 + timestamp（±300秒）**。比較は `timingSafeEqual`。
 - **FCM（Android push）のサービスアカウント鍵は webroot 外**:

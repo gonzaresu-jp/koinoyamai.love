@@ -83,7 +83,8 @@ app.use("/api/mcp", (req, res, next) => {
   }
   res.set("Access-Control-Allow-Origin", "*");
   res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.set("Access-Control-Allow-Headers", "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version");
+  // Authorization は MCP_API_KEY（任意 Bearer 認証）利用時のみ必要。未設定・未送信の公開アクセスには影響しない
+  res.set("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version");
   if (req.method === "OPTIONS") return res.sendStatus(204);
   if (req.method === "POST" && Buffer.byteLength(req.rawBody || "", "utf8") > 65536) {
     return res.status(413).json({ error: "Payload too large (max 64KB)" });
