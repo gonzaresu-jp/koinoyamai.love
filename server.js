@@ -281,6 +281,8 @@ require("./routes/recap").register(app, db);
 require("./routes/archive").register(app);
 require("./routes/openapi").register(app);
 require("./routes/feeds").register(app, db);
+// iOS ショートカット向け読み上げエンドポイント（公開・text/plain）
+require("./routes/shortcut").register(app, db);
 const mcpLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,

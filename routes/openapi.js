@@ -58,6 +58,7 @@ function buildOpenApiSpec() {
       { name: "Archive", description: "YouTube 配信アーカイブ検索・一覧・要約・流行語" },
       { name: "Events", description: "配信・投稿スケジュール" },
       { name: "Notifications", description: "通知履歴・統計・年別まとめ" },
+      { name: "Shortcut", description: "iOS ショートカット・音声アシスタント向けの読み上げ API" },
       { name: "System", description: "ヘルスチェック" },
     ],
     paths: {
@@ -440,6 +441,27 @@ function buildOpenApiSpec() {
           responses: {
             200: jsonResponse("1年のまとめデータ", { type: "object", additionalProperties: true }),
             404: errResp("対象年が存在しない"),
+          },
+        },
+      },
+      "/api/shortcut": {
+        get: {
+          tags: ["Shortcut"],
+          operationId: "getShortcutSpeech",
+          summary: "次の配信予定と最新の配信を読み上げ向きの日本語テキストで取得する",
+          description:
+            "iOS ショートカット等の音声アシスタント向けエンドポイント。レスポンスは text/plain の読み上げ文です。q を指定するとアーカイブのハイブリッド検索（全文×AI要約）の結果を読み上げ文で返します。",
+          parameters: [
+            queryParam("q", "検索キーワード（最大 100 文字）。省略時は配信予定と最新配信を読み上げる", { type: "string", maxLength: 100 }),
+          ],
+          responses: {
+            200: {
+              description: "読み上げ用テキスト（text/plain）",
+              content: {
+                "text/plain": { schema: { type: "string" } },
+              },
+            },
+            400: errResp("検索キーワードが長すぎる・配列で指定された場合"),
           },
         },
       },
