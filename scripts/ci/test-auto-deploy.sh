@@ -56,6 +56,13 @@ cat > "$W/bin/sleep" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
+# pgrep の代役: pre-push フック経由で動くときは親の `git push` が稼働中のため、本物の pgrep -x git が
+# 常にヒットして index.lock 復旧テスト（#14）が偽陰性になる。PGREP_GIT=1 のときだけ「git 稼働中」を模す。
+cat > "$W/bin/pgrep" <<'EOF'
+#!/usr/bin/env bash
+if [ "${PGREP_GIT:-0}" = "1" ]; then echo "99999"; exit 0; fi
+exit 1
+EOF
 # curl の代役:
 #   - Discord 通知: 標準入力の本文が正しい JSON かを確かめて記録（壊れていれば BAD_JSON）
 #   - smoke test: 本番に配置された app.txt の中身が PROD_BAD / WORKER_BAD と同じなら失敗を返す
@@ -288,6 +295,14 @@ touch -d "20 minutes ago" "$W/prod/.git/index.lock"
 CI_STATE=success run
 check "古い index.lock があっても復旧して本番は B" "$(t test "$(prod_head)" = "$B")"
 check "index.lock の残骸は除去される" "$(t test ! -e "$W/prod/.git/index.lock")"
+
+# 14b. 古い index.lock があっても git プロセス稼働中なら除去せず保留する
+setup
+echo phantom > "$W/prod/app.txt"; g -C "$W/prod" add app.txt; echo A > "$W/prod/app.txt"
+touch -d "20 minutes ago" "$W/prod/.git/index.lock"
+PGREP_GIT=1 CI_STATE=success run
+check "git 稼働中なら古い index.lock を除去せず本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+check "git 稼働中なら index.lock は残る" "$(t test -e "$W/prod/.git/index.lock")"
 
 # 15. 実ファイルも変わっている（本物の dirty）→ 復旧しない・消さない
 setup
