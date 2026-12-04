@@ -152,6 +152,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | ファイル | 主なエンドポイント |
 |---|---|
 | `notify.js` | `POST /api/notify`, `/api/internal/twitter/analysis`（認証中核） |
+| `openapi.js` | `GET /api/openapi.json`（公開読み取り専用 API の OpenAPI 3.1.1 仕様） |
 | `admin.js` | `/api/admin/login|logout|verify|notify` |
 | `admin-archive.js` | `/api/admin/archive/*`（nassy 管理・編集/削除/要約/スナップショット即時再生成） |
 | `admin-honeypot.js` | `GET /api/admin/honeypot`（ハニーポットの可視化。管理専用・集計は `services/honeypot-report.js`） |
@@ -232,6 +233,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `service-worker.js` | 実SW（PWA・push 受信。v3.72） |
 | `firebase-messaging-sw.js` | FCM バックグラウンド通知用SW（サイトルート `/firebase-messaging-sw.js` に置く）。**現在 apps 側は `/service-worker.js` を登録しており、この SW は未登録・未使用**（2026-10-20 追跡漏れの発見時に git 追跡対象へ） |
 | `manifest.json` | PWA manifest |
+| `llms.txt` | AI エージェント向け案内板（公開 API・主要ページ一覧。Wiki は仮公開のため除外） |
 
 - **静的ページ生成（脱 PHP、2026-11-29 完了）**: php-fpm を止めるため、PHP ページをビルド時の静的 HTML へ移した。
   全公開ページが静的配信になり、php-fpm は停止・disable 済み（`AGENTS.md §5.1`）。
