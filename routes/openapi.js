@@ -109,6 +109,11 @@ function buildOpenApiSpec() {
           parameters: [
             queryParam("q", "検索キーワード（最大 100 文字）", { type: "string", maxLength: 100 }),
             queryParam("author", "ライブチャット投稿者名（最大 200 文字）", { type: "string", maxLength: 200 }),
+            queryParam("mode", "検索方式（省略時は後方互換のため keyword。hybrid で全文×AI意味検索 RRF 統合）", {
+              type: "string",
+              enum: ["keyword", "semantic", "hybrid"],
+              default: "keyword",
+            }),
             queryParam("kind", "検索対象種別（all / title / transcript / comment / chat 等）", { type: "string" }),
             queryParam("category", "カテゴリフィルタ", { type: "string" }),
             queryParam("limit", "取得件数", { type: "integer", minimum: 1, maximum: 100 }),
@@ -118,6 +123,7 @@ function buildOpenApiSpec() {
             200: jsonResponse("検索結果", "ArchiveSearchResponse"),
             400: errResp("パラメータ不正"),
             502: errResp("上流アーカイブ API 接続失敗"),
+            503: errResp("意味検索が利用不可の場合（mode=semantic 時）"),
             504: errResp("上流アーカイブ API タイムアウト"),
           },
         },
@@ -485,7 +491,16 @@ function buildOpenApiSpec() {
           type: "object",
           properties: {
             query: { type: "string" },
+            mode: { type: "string", enum: ["keyword", "semantic", "hybrid"] },
+            effective_mode: { type: "string", enum: ["keyword", "semantic", "hybrid"] },
+            fallback: { type: "boolean" },
+            semantic_status: { type: "string" },
             total: { type: "integer" },
+            semantic: {
+              type: "array",
+              description: "hybrid / semantic 指定時の AI 要約セグメント意味検索ヒット",
+              items: { type: "object", additionalProperties: true },
+            },
             hits: {
               type: "array",
               items: { type: "object", additionalProperties: true },

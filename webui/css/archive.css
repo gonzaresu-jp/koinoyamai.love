@@ -799,6 +799,10 @@
             background: #d67b1e;
         }
 
+        .ar-kind-minutes {
+            background: #c2185b;
+        }
+
         .ar-hit-extras {
             display: inline-flex;
             align-items: center;

@@ -1,11 +1,12 @@
 "use strict";
 
 /**
- * リモート MCP サーバー公開（Phase 2b: POST /api/mcp）
+ * リモート MCP サーバー公開（Phase 2b + Phase 4a/4b-1: POST /api/mcp）
  *
  * - @modelcontextprotocol/sdk の StreamableHTTPServerTransport をステートレス構成で使用する。
  * - 公開ツールはすべて読み取り専用・公開データのみ（search_archive / get_schedule / get_recent_streams / get_stream_info）。
- * - 上流 nassy 保護のため services/archive-client.js（LRU キャッシュ・inflight 合流・サーキットブレーカー）を共有する。
+ * - search_archive は services/hybrid-search.js（全文×ベクトル RRF 統合）を利用する。
+ * - 全 4 ツールに outputSchema を定義し、正常応答時は content + structuredContent を返す。
  */
 
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
@@ -15,6 +16,13 @@ const { ipKeyGenerator } = require("express-rate-limit");
 const { getArchiveClient } = require("../services/archive-client");
 const { getArchiveSnapshot, querySnapshotVideos } = require("../services/archive-snapshot");
 const { getCachedEventsSnapshot } = require("../services/events-snapshot");
+const {
+  createHybridSearch,
+  getHybridSearch,
+  truncateExcerpt,
+  safeYoutubeVideoUrl,
+  thumbnailUrlFor,
+} = require("../services/hybrid-search");
 
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const ALLOWED_HOST_RE = /^(?:koinoyamai\.love|test\.koinoyamai\.love|localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/;
@@ -32,16 +40,16 @@ function isValidHostHeader(hostHeader) {
 }
 
 /** IP 単位の search_archive スロットリング（10 req/min/IP） */
-function checkSearchRateLimit(ipKey, now = Date.now()) {
-  if (searchRateBuckets.size > 2000) {
-    for (const [k, b] of searchRateBuckets.entries()) {
-      if (now >= b.resetAt) searchRateBuckets.delete(k);
+function checkSearchRateLimit(ipKey, now = Date.now(), buckets = searchRateBuckets) {
+  if (buckets.size > 2000) {
+    for (const [k, b] of buckets.entries()) {
+      if (now >= b.resetAt) buckets.delete(k);
     }
   }
-  let bucket = searchRateBuckets.get(ipKey);
+  let bucket = buckets.get(ipKey);
   if (!bucket || now >= bucket.resetAt) {
     bucket = { count: 0, resetAt: now + SEARCH_RATE_WINDOW_MS };
-    searchRateBuckets.set(ipKey, bucket);
+    buckets.set(ipKey, bucket);
   }
   if (bucket.count >= SEARCH_RATE_MAX) {
     const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
@@ -49,25 +57,6 @@ function checkSearchRateLimit(ipKey, now = Date.now()) {
   }
   bucket.count += 1;
   return { allowed: true, retryAfterSec: 0 };
-}
-
-function truncateExcerpt(text, maxLen = 200) {
-  const clean = String(text || "")
-    .replace(/<\/?mark>/gi, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (clean.length <= maxLen) return clean;
-  return clean.slice(0, maxLen) + "...";
-}
-
-function safeYoutubeVideoUrl(videoId, fallbackUrl) {
-  if (typeof videoId === "string" && VIDEO_ID_RE.test(videoId)) {
-    return `https://www.youtube.com/watch?v=${videoId}`;
-  }
-  if (typeof fallbackUrl === "string" && /^https?:\/\//i.test(fallbackUrl.trim())) {
-    return fallbackUrl.trim();
-  }
-  return null;
 }
 
 function toJstIso(raw) {
@@ -88,7 +77,7 @@ function toJstIso(raw) {
  * - タイムスタンプ URL (?t=...s) は位置情報を持つ transcript（字幕）ヒット時のみ自動生成
  */
 function formatSearchHits(data, limit = 10) {
-  if (!data || typeof data !== "object") return { total: 0, hits: [] };
+  if (!data || typeof data !== "object") return { total: 0, returned: 0, hits: [] };
   const videosMap = (data.videos && !Array.isArray(data.videos) && typeof data.videos === "object")
     ? data.videos
     : {};
@@ -117,6 +106,7 @@ function formatSearchHits(data, limit = 10) {
       stream_date_jst: meta.stream_date_jst || hit.stream_date_jst || null,
       excerpt: truncateExcerpt(hit.snippet || hit.text || hit.title || "", 200),
       url,
+      thumbnail_url: thumbnailUrlFor(vid),
     };
     if (timestampSec !== null) entry.timestamp_sec = timestampSec;
     if (kind === "chat" && hit.author) entry.author = String(hit.author);
@@ -138,9 +128,18 @@ function formatSearchHits(data, limit = 10) {
   };
 }
 
-function mcpJsonResult(payload, isError = false) {
+/** 正常応答用: 後方互換テキスト（content）と構造化データ（structuredContent）を同時返却 */
+function mcpStructuredResult(payload) {
   return {
-    ...(isError ? { isError: true } : {}),
+    content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+    structuredContent: payload,
+  };
+}
+
+/** エラー応答用: outputSchema 検証と衝突しないよう structuredContent は付けない */
+function mcpErrorResult(payload) {
+  return {
+    isError: true,
     content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
   };
 }
@@ -158,7 +157,17 @@ function dbAllAsync(db, sql, params = []) {
   });
 }
 
-function createMcpServer({ db, client, clientIp = "unknown" }) {
+function createMcpServer({
+  db,
+  client,
+  hybridSearch,
+  clientIp = "unknown",
+  searchRateBuckets: buckets = searchRateBuckets,
+  skipSnapshots = false,
+}) {
+  const activeClient = client || getArchiveClient();
+  const activeHybrid = hybridSearch || (client ? createHybridSearch({ archiveClient: activeClient }) : getHybridSearch());
+
   const server = new McpServer({
     name: "koinoyamai-love",
     version: "1.0.0",
@@ -174,16 +183,40 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
   server.registerTool(
     "search_archive",
     {
-      title: "アーカイブ全文検索",
+      title: "アーカイブ検索（ハイブリッド対応）",
       description:
-        "恋乃夜まいの YouTube 配信アーカイブから、タイトル・文字起こし（字幕）・コメント・ライブチャットを全文検索します。q または author の少なくとも一方を指定してください。",
+        "恋乃夜まいの YouTube 配信アーカイブから、タイトル・文字起こし（字幕）・コメント・ライブチャットおよび AI 配信要約をハイブリッド検索（RRF）します。q または author の少なくとも一方を指定してください。",
       inputSchema: {
         q: z.string().max(100).optional().describe("検索キーワード（最大100文字）"),
         author: z.string().max(200).optional().describe("ライブチャット投稿者名（最大200文字）"),
+        mode: z.enum(["hybrid", "keyword", "semantic"]).optional().describe("検索方式（既定 hybrid: 全文×意味検索RRF、keyword: 全文のみ、semantic: AI要約のみ）"),
         kind: z.enum(["all", "title", "transcript", "comment", "chat"]).optional().describe("検索対象種別（既定 all）"),
         category: z.string().max(50).optional().describe("カテゴリ名（例: ASMR, 雑談, 歌枠）"),
         limit: z.number().int().min(1).max(20).optional().describe("取得件数（既定 10 / 上限 20）"),
         offset: z.number().int().min(0).max(1000).optional().describe("オフセット（既定 0）"),
+      },
+      outputSchema: {
+        mode: z.enum(["hybrid", "keyword", "semantic"]),
+        effective_mode: z.enum(["hybrid", "keyword", "semantic"]),
+        fallback: z.boolean(),
+        semantic_status: z.string(),
+        rrf_k: z.number().int(),
+        total: z.number().int(),
+        returned: z.number().int(),
+        hits: z.array(z.object({
+          video_id: z.string().nullable(),
+          title: z.string(),
+          kind: z.string(),
+          stream_date_jst: z.string().nullable(),
+          excerpt: z.string(),
+          url: z.string().nullable(),
+          thumbnail_url: z.string().nullable(),
+          sources: z.array(z.string()),
+          rrf_score: z.number(),
+          timestamp_sec: z.number().int().optional(),
+          topic: z.string().optional(),
+          author: z.string().optional(),
+        })),
       },
       annotations: readOnlyAnnotations,
     },
@@ -191,44 +224,51 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
       const q = typeof args.q === "string" ? args.q.trim() : "";
       const author = typeof args.author === "string" ? args.author.trim() : "";
       if (!q && !author) {
-        return mcpJsonResult({ error: "invalid_arguments", message: "q または author のいずれかを指定してください。" }, true);
+        return mcpErrorResult({ error: "invalid_arguments", message: "q または author のいずれかを指定してください。" });
       }
 
-      const rate = checkSearchRateLimit(clientIp);
+      const rate = checkSearchRateLimit(clientIp, Date.now(), buckets);
       if (!rate.allowed) {
-        return mcpJsonResult(
-          {
-            error: "rate_limited",
-            message: "検索リクエストの上限に達しました。しばらく待ってから再試行してください。",
-            retryAfterSec: rate.retryAfterSec,
-          },
-          true
-        );
+        return mcpErrorResult({
+          error: "rate_limited",
+          message: "検索リクエストの上限に達しました。しばらく待ってから再試行してください。",
+          retryAfterSec: rate.retryAfterSec,
+        });
       }
 
       const limit = args.limit ?? 10;
       const offset = args.offset ?? 0;
-      const params = new URLSearchParams();
-      if (q) params.set("q", q);
-      if (author) params.set("author", author);
-      if (args.kind) params.set("kind", args.kind);
-      if (args.category) params.set("category", args.category);
-      params.set("limit", String(limit));
-      params.set("offset", String(offset));
+      const mode = args.mode || "hybrid";
 
-      const res = await client.fetchJson(`/api/search?${params.toString()}`, {
-        timeoutMs: client.searchTimeoutMs,
+      const result = await activeHybrid.search({
+        q,
+        author,
+        kind: args.kind || "all",
+        category: args.category || "",
+        limit,
+        offset,
+        mode,
       });
-      if (!res.ok) {
-        return mcpJsonResult(
-          {
-            error: res.circuitOpen ? "upstream_unavailable" : res.aborted ? "upstream_timeout" : "upstream_error",
-            message: "現在アーカイブ検索サーバーにアクセスできません。時間をおいて再試行してください。",
-          },
-          true
-        );
+
+      if (!result.ok) {
+        return mcpErrorResult({
+          error: result.error || "upstream_error",
+          message: result.error === "semantic_unavailable"
+            ? "現在意味検索サーバーにアクセスできません。mode=keyword または時間をおいて再試行してください。"
+            : "現在アーカイブ検索サーバーにアクセスできません。時間をおいて再試行してください。",
+        });
       }
-      return mcpJsonResult(formatSearchHits(res.body, limit));
+
+      return mcpStructuredResult({
+        mode: result.mode,
+        effective_mode: result.effective_mode,
+        fallback: result.fallback,
+        semantic_status: result.semantic_status,
+        rrf_k: result.rrf_k,
+        total: result.total,
+        returned: result.returned,
+        hits: result.hits,
+      });
     }
   );
 
@@ -240,6 +280,21 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
       inputSchema: {
         days_ahead: z.number().int().min(1).max(30).optional().describe("今日から先の日数（既定 7 / 上限 30）"),
       },
+      outputSchema: {
+        timezone: z.string(),
+        days_ahead: z.number().int(),
+        count: z.number().int(),
+        events: z.array(z.object({
+          id: z.union([z.number().int(), z.string()]),
+          title: z.string(),
+          platform: z.string(),
+          event_type: z.string(),
+          start_time: z.string().nullable(),
+          end_time: z.string().nullable(),
+          url: z.string().nullable(),
+          description: z.string().nullable(),
+        })),
+      },
       annotations: readOnlyAnnotations,
     },
     async (args) => {
@@ -248,7 +303,7 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
       const to = formatJstDateBoundary(daysAhead + 1).slice(0, 10) + " 00:00:00";
 
       let rows = null;
-      const snap = getCachedEventsSnapshot();
+      const snap = skipSnapshots ? null : getCachedEventsSnapshot();
       if (snap && Array.isArray(snap.events) && (!snap.rangeTo || to <= snap.rangeTo)) {
         rows = snap.events
           .filter((e) => e && e.status !== "cancelled" && e.start_time && String(e.start_time) >= from && String(e.start_time) < to)
@@ -261,12 +316,12 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
             [from, to]
           );
         } catch {
-          return mcpJsonResult({ error: "db_error", message: "予定データの取得に失敗しました。" }, true);
+          return mcpErrorResult({ error: "db_error", message: "予定データの取得に失敗しました。" });
         }
       }
 
       const items = (rows || []).map((e) => ({
-        id: e.id,
+        id: e.id ?? "",
         title: e.title || "",
         platform: e.platform || "other",
         event_type: e.event_type || "live",
@@ -275,7 +330,7 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
         url: e.url || null,
         description: e.description ? truncateExcerpt(e.description, 200) : null,
       }));
-      return mcpJsonResult({ timezone: "Asia/Tokyo", days_ahead: daysAhead, count: items.length, events: items });
+      return mcpStructuredResult({ timezone: "Asia/Tokyo", days_ahead: daysAhead, count: items.length, events: items });
     }
   );
 
@@ -288,6 +343,23 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
         limit: z.number().int().min(1).max(30).optional().describe("取得件数（既定 10 / 上限 30）"),
         category: z.string().max(50).optional().describe("カテゴリ名フィルタ"),
       },
+      outputSchema: {
+        total: z.number().int().nullable(),
+        returned: z.number().int(),
+        streams: z.array(z.object({
+          video_id: z.string(),
+          title: z.string(),
+          kind: z.string().nullable(),
+          stream_at_jst: z.string().nullable(),
+          duration_sec: z.number().nullable(),
+          categories: z.array(z.string()),
+          url: z.string().nullable(),
+          thumbnail_url: z.string().nullable(),
+          has_transcript: z.boolean(),
+          has_chapters: z.boolean(),
+          has_minutes: z.boolean(),
+        })),
+      },
       annotations: readOnlyAnnotations,
     },
     async (args) => {
@@ -296,35 +368,36 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
 
       let videos = null;
       let total = null;
-      const snap = getArchiveSnapshot();
+      const snap = skipSnapshots ? null : getArchiveSnapshot();
       if (snap && Array.isArray(snap.videos)) {
         const res = querySnapshotVideos(snap, { category, sort: "stream_at_desc", limit, offset: 0 });
         videos = res.videos;
-        total = res.total;
+        total = typeof res.total === "number" ? res.total : null;
       } else {
         const params = new URLSearchParams({ sort: "stream_at_desc", limit: String(limit), offset: "0" });
         if (category) params.set("category", category);
-        const res = await client.fetchJson(`/api/videos?${params.toString()}`);
+        const res = await activeClient.fetchJson(`/api/videos?${params.toString()}`);
         if (!res.ok) {
-          return mcpJsonResult({ error: "upstream_unavailable", message: "アーカイブ一覧の取得に失敗しました。" }, true);
+          return mcpErrorResult({ error: "upstream_unavailable", message: "アーカイブ一覧の取得に失敗しました。" });
         }
         videos = Array.isArray(res.body && res.body.videos) ? res.body.videos.slice(0, limit) : [];
         total = typeof res.body?.total === "number" ? res.body.total : videos.length;
       }
 
       const items = (videos || []).map((v) => ({
-        video_id: v.video_id,
+        video_id: String(v.video_id || ""),
         title: v.title || "",
         kind: v.kind || null,
         stream_at_jst: toJstIso(v.stream_at_jst || v.stream_date_jst),
-        duration_sec: v.duration_sec ?? null,
+        duration_sec: typeof v.duration_sec === "number" ? v.duration_sec : null,
         categories: Array.isArray(v.categories) ? v.categories : [],
         url: safeYoutubeVideoUrl(v.video_id, v.url),
+        thumbnail_url: thumbnailUrlFor(v.video_id),
         has_transcript: Boolean(v.has_transcript),
         has_chapters: Boolean(v.has_chapters),
         has_minutes: Boolean(v.has_minutes),
       }));
-      return mcpJsonResult({ total, returned: items.length, streams: items });
+      return mcpStructuredResult({ total, returned: items.length, streams: items });
     }
   );
 
@@ -336,13 +409,33 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
       inputSchema: {
         stream_id: z.string().regex(VIDEO_ID_RE).describe("YouTube 動画 ID（11文字。例: Qs2UPojkiSw）"),
       },
+      outputSchema: {
+        video_id: z.string(),
+        title: z.string(),
+        kind: z.string().nullable(),
+        stream_at_jst: z.string().nullable(),
+        duration_sec: z.number().nullable(),
+        view_count: z.number().nullable(),
+        like_count: z.number().nullable(),
+        categories: z.array(z.string()),
+        url: z.string().nullable(),
+        thumbnail_url: z.string().nullable(),
+        chapters: z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())]).nullable(),
+        minutes_count: z.number().int(),
+        minutes: z.array(z.object({
+          start_ms: z.number().nullable(),
+          end_ms: z.number().nullable(),
+          topic: z.string(),
+          summary: z.string(),
+        })),
+      },
       annotations: readOnlyAnnotations,
     },
     async (args) => {
       const id = args.stream_id;
       const [videoRes, chaptersRes, minuteRows] = await Promise.all([
-        client.fetchJson(`/api/video/${id}`),
-        client.fetchJson(`/api/chapters/${id}`),
+        activeClient.fetchJson(`/api/video/${id}`),
+        activeClient.fetchJson(`/api/chapters/${id}`),
         dbAllAsync(
           db,
           "SELECT start_ms, end_ms, topic, summary FROM video_minutes WHERE video_id = ? ORDER BY start_ms ASC LIMIT 100",
@@ -351,32 +444,30 @@ function createMcpServer({ db, client, clientIp = "unknown" }) {
       ]);
 
       if (!videoRes.ok && (!minuteRows || !minuteRows.length)) {
-        return mcpJsonResult(
-          {
-            error: videoRes.status === 404 ? "not_found" : "upstream_unavailable",
-            message: videoRes.status === 404 ? "指定された配信が見つかりませんでした。" : "配信情報の取得に失敗しました。",
-          },
-          true
-        );
+        return mcpErrorResult({
+          error: videoRes.status === 404 ? "not_found" : "upstream_unavailable",
+          message: videoRes.status === 404 ? "指定された配信が見つかりませんでした。" : "配信情報の取得に失敗しました。",
+        });
       }
 
       const v = (videoRes.ok && videoRes.body) || {};
       const chapters = chaptersRes.ok && chaptersRes.body ? chaptersRes.body : null;
-      return mcpJsonResult({
+      return mcpStructuredResult({
         video_id: id,
         title: v.title || "",
         kind: v.kind || null,
         stream_at_jst: toJstIso(v.stream_at_jst || v.stream_date_jst),
-        duration_sec: v.duration_sec ?? null,
-        view_count: v.view_count ?? null,
-        like_count: v.like_count ?? null,
+        duration_sec: typeof v.duration_sec === "number" ? v.duration_sec : null,
+        view_count: typeof v.view_count === "number" ? v.view_count : null,
+        like_count: typeof v.like_count === "number" ? v.like_count : null,
         categories: Array.isArray(v.categories) ? v.categories : [],
         url: safeYoutubeVideoUrl(id, v.url),
+        thumbnail_url: thumbnailUrlFor(id),
         chapters,
         minutes_count: minuteRows.length,
         minutes: minuteRows.map((r) => ({
-          start_ms: r.start_ms,
-          end_ms: r.end_ms,
+          start_ms: typeof r.start_ms === "number" ? r.start_ms : null,
+          end_ms: typeof r.end_ms === "number" ? r.end_ms : null,
           topic: r.topic || "",
           summary: truncateExcerpt(r.summary || "", 200),
         })),
@@ -393,11 +484,16 @@ function extractClientIp(req) {
 }
 
 function register(app, db, opts = {}) {
-  const client = (opts && opts.client) || getArchiveClient();
+  const hasCustomClient = Boolean(opts && opts.client);
+  const client = hasCustomClient ? opts.client : getArchiveClient();
+  const hybridSearch = (opts && opts.hybridSearch)
+    || (hasCustomClient ? createHybridSearch({ archiveClient: client }) : getHybridSearch());
+  const buckets = (opts && opts.searchRateBuckets) || searchRateBuckets;
+  const skipSnapshots = Boolean(opts && opts.skipSnapshots);
 
   app.post("/api/mcp", async (req, res) => {
     const clientIp = extractClientIp(req);
-    const server = createMcpServer({ db, client, clientIp });
+    const server = createMcpServer({ db, client, hybridSearch, clientIp, searchRateBuckets: buckets, skipSnapshots });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
