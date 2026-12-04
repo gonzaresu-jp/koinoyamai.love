@@ -331,6 +331,67 @@ export function archiveThumb(row) {
   return { img: "", ld: "" };
 }
 
+/** 秒数を ISO 8601 duration (PTxHxMxS) に変換する（無効値・0 以下は空文字） */
+export function toIsoDuration(sec) {
+  const n = typeof sec === "number" ? sec : Number(sec);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const total = Math.floor(n);
+  if (total <= 0) return "";
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return `PT${hours ? `${hours}H` : ""}${mins ? `${mins}M` : ""}${secs ? `${secs}S` : ""}`;
+}
+
+/** stream_at_jst / stream_date_jst を +09:00 付きの完全な ISO 8601 日時に正規化する */
+export function toJstIsoDateTime(row) {
+  if (!row || typeof row !== "object") return "";
+  const at = isSet(row.stream_at_jst) ? phpTrim(phpStr(row.stream_at_jst)) : "";
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(at)) {
+    return `${at.replace(" ", "T")}+09:00`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(at)) {
+    return at;
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(at)) {
+    return `${at}+09:00`;
+  }
+  const dt = isSet(row.stream_date_jst) ? phpTrim(phpStr(row.stream_date_jst)) : "";
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(dt)) {
+    return `${dt.replace(" ", "T")}+09:00`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dt)) {
+    return `${dt}T00:00:00+09:00`;
+  }
+  return "";
+}
+
+/** +09:00 付き ISO 日時に sec 秒を加算した JST ISO 日時を返す */
+export function addSecondsJst(isoJst, sec) {
+  const n = typeof sec === "number" ? sec : Number(sec);
+  if (!isoJst || !Number.isFinite(n) || n <= 0) return "";
+  const ms = Date.parse(isoJst);
+  if (Number.isNaN(ms)) return "";
+  const d = new Date(ms + Math.floor(n) * 1000 + 9 * 3600 * 1000);
+  const p2 = (x) => String(x).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}T${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}+09:00`;
+}
+
+/** 動画メタデータから構造化データ向けの簡潔な日本語説明文を生成する */
+export function buildVideoDescription(row) {
+  if (!row || typeof row !== "object") return "恋乃夜まいの配信アーカイブ";
+  const title = isSet(row.title) ? phpTrim(phpStr(row.title)) : "";
+  const cats = Array.isArray(row.categories)
+    ? row.categories.filter((c) => typeof c === "string" && c.trim()).map((c) => c.trim())
+    : (isSet(row.category) && phpTrim(phpStr(row.category)) ? [phpTrim(phpStr(row.category))] : []);
+  const game = isSet(row.game_title) ? phpTrim(phpStr(row.game_title)) : "";
+  const kindLabel = row.kind === "live_archive" ? "ライブ配信アーカイブ" : row.kind === "upload" ? "動画" : "配信アーカイブ";
+  const parts = [title ? `恋乃夜まいの${kindLabel}「${title}」` : `恋乃夜まいの${kindLabel}`];
+  if (cats.length) parts.push(`カテゴリ: ${cats.join("・")}`);
+  if (game) parts.push(`ゲーム: ${game}`);
+  return parts.join(" / ");
+}
+
 export function renderArchiveSsr(snapshot) {
   const rows = snapshot && Array.isArray(snapshot.videos)
     ? snapshot.videos.slice(0, 12).map((x) => (x && typeof x === "object" ? x : {}))
@@ -344,13 +405,42 @@ export function renderArchiveSsr(snapshot) {
     url: `${SITE}/archive/`,
     mainEntity: {
       "@type": "ItemList",
-      itemListElement: rows.map((row) => ({
-        "@type": "VideoObject",
-        name: isSet(row.title) ? row.title : "",
-        url: isSet(row.url) ? row.url : "",
-        thumbnailUrl: archiveThumb(row).ld,
-        uploadDate: isSet(row.stream_date_jst) ? `${phpStr(row.stream_date_jst).replace(/ /g, "T")}+09:00` : "",
-      })),
+      itemListElement: rows.map((row) => {
+        const uploadDate = toJstIsoDateTime(row);
+        const duration = toIsoDuration(row.duration_sec);
+        const vid = isSet(row.video_id) ? phpTrim(phpStr(row.video_id)) : "";
+        const embedUrl = /^[A-Za-z0-9_-]{11}$/.test(vid) ? `https://www.youtube.com/embed/${vid}` : "";
+        const viewCount = typeof row.view_count === "number" && Number.isFinite(row.view_count) && row.view_count >= 0
+          ? Math.trunc(row.view_count)
+          : null;
+        const endDate = row.kind === "live_archive" && uploadDate ? addSecondsJst(uploadDate, row.duration_sec) : "";
+        const videoObj = {
+          "@type": "VideoObject",
+          name: isSet(row.title) ? row.title : "",
+          description: buildVideoDescription(row),
+          url: isSet(row.url) ? row.url : "",
+          thumbnailUrl: archiveThumb(row).ld,
+          uploadDate,
+        };
+        if (duration) videoObj.duration = duration;
+        if (embedUrl) videoObj.embedUrl = embedUrl;
+        if (viewCount !== null) {
+          videoObj.interactionStatistic = {
+            "@type": "InteractionCounter",
+            interactionType: { "@type": "WatchAction" },
+            userInteractionCount: viewCount,
+          };
+        }
+        if (row.kind === "live_archive" && uploadDate) {
+          videoObj.publication = {
+            "@type": "BroadcastEvent",
+            isLiveBroadcast: true,
+            startDate: uploadDate,
+            ...(endDate ? { endDate } : {}),
+          };
+        }
+        return videoObj;
+      }),
     },
   });
   const body = rows.map((row) => {
@@ -586,6 +676,7 @@ ${breadcrumbJsonLd ? `<script type="application/ld+json">${breadcrumbJsonLd}</sc
 
 <!-- canonical：重複URLペナルティ防止 -->
 <link rel="canonical" href="${h(currentUrl)}" />
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
 
 <meta name="robots" content="${noindex ? "noindex, follow" : "index, follow"}" />
 

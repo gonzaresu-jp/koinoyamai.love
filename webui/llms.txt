@@ -1,0 +1,35 @@
+# まいちゃん通知 (koinoyamai.love)
+
+> VTuber「恋乃夜まい（Koinoya Mai / ぶいカノ所属）」の非公式ファンサービス。
+> YouTube・TwitCasting・Twitch・X (Twitter)・Pixiv Fanbox 等の配信・投稿リアルタイム通知、YouTube 配信アーカイブの字幕・コメント・ライブチャット全文検索、配信スケジュールを提供する。
+> このファイルは AI エージェントおよび外部開発者向けに、認証不要の公開読み取り専用エンドポイントと主要ページを案内する。
+
+## 機械可読 API（読み取り専用・認証不要）
+
+- [OpenAPI 3.1.1 仕様](https://koinoyamai.love/api/openapi.json): 公開読み取り専用 API のエンドポイント・パラメータ・レスポンススキーマ定義
+- [配信アーカイブ一覧](https://koinoyamai.love/api/archive/videos): カテゴリ・並び順・ページング指定で配信アーカイブ一覧を取得
+- [アーカイブ全文検索](https://koinoyamai.love/api/archive/search): タイトル・文字起こし（字幕）・コメント・ライブチャットの横断全文検索
+- [配信予定一覧](https://koinoyamai.love/api/events): 今後の配信・動画投稿予定の一覧
+- [週間スケジュール](https://koinoyamai.love/api/events/weekly): 週間カレンダー形式の配信予定
+- [配信予定 RSS 2.0](https://koinoyamai.love/api/events/rss): 配信予定の RSS 2.0 フィード
+- [最新通知履歴](https://koinoyamai.love/api/history): 各プラットフォームから検知した最新の通知履歴
+- [年別流行語](https://koinoyamai.love/api/buzzwords): 配信アーカイブ文字起こしに基づく年別流行語ランキング
+- [年別まとめ統計](https://koinoyamai.love/api/recap/2026): 年ごとの配信・アーカイブ・通知統計
+
+## 主要ページ
+
+- [トップ（通知ダッシュボード）](https://koinoyamai.love/): 最新の配信・投稿通知と週間スケジュール
+- [配信アーカイブ検索](https://koinoyamai.love/archive/): タイトル・文字起こし・コメント・チャット検索とタイムスタンプ付き視聴リンク
+- [使い方・対応一覧](https://koinoyamai.love/guide/): 通知設定や各機能のガイド・FAQ
+- [アプリダウンロード](https://koinoyamai.love/download/): Android / Windows 向けクライアント配布
+- [Twitter メディアアーカイブ](https://koinoyamai.love/twitter-media/): 保存された投稿メディア一覧
+- [1年のまとめ](https://koinoyamai.love/recap/): 年別の配信・通知振り返り
+- [アップデート履歴](https://koinoyamai.love/logs/): サイトの更新履歴と品質評価
+- [このサービスについて](https://koinoyamai.love/info/): サービス概要・免責事項
+- [システム稼働状況](https://koinoyamai.love/status/): サーバーリソース・稼働状況
+
+## 利用上の注意
+
+- 公開しているのは認証不要の読み取り専用エンドポイントのみです（管理系・ユーザー系・通知送信 API は対象外）。
+- レート制限を遵守し、短時間での過剰な連続アクセスは控えてください。
+- 本サイトはファンによる非公式サービスです。公式情報は恋乃夜まい本人のチャンネル・SNS をご確認ください。
