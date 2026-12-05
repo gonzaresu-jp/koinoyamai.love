@@ -41,6 +41,14 @@
     <priority>0.4</priority>
   </url>
 
+  <!-- プライバシーポリシー -->
+  <url>
+    <loc>https://koinoyamai.love/privacy/</loc>
+    <lastmod>2026-12-05</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.4</priority>
+  </url>
+
   <!-- メディアアーカイブ -->
   <url>
     <loc>https://koinoyamai.love/twitter-media/</loc>
