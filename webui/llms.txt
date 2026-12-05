@@ -29,6 +29,7 @@
 - [トップ（通知ダッシュボード）](https://koinoyamai.love/): 最新の配信・投稿通知と週間スケジュール
 - [配信アーカイブ検索](https://koinoyamai.love/archive/): タイトル・文字起こし・コメント・チャット検索とタイムスタンプ付き視聴リンク
 - [使い方・対応一覧](https://koinoyamai.love/guide/): 通知設定や各機能のガイド・FAQ
+- [コード署名ポリシー](https://koinoyamai.love/code-signing-policy/): Windows アプリとインストーラーのコード署名（SignPath Foundation）について
 - [アプリダウンロード](https://koinoyamai.love/download/): Android / Windows 向けクライアント配布
 - [Twitter メディアアーカイブ](https://koinoyamai.love/twitter-media/): 保存された投稿メディア一覧
 - [1年のまとめ](https://koinoyamai.love/recap/): 年別の配信・通知振り返り

@@ -1,0 +1,93 @@
+<!--page
+{
+  "title": "コード署名ポリシー",
+  "description": "まいちゃん通知 Windows アプリとインストーラーのコード署名ポリシー。署名対象、GitHub Actions によるビルドとリリース、SignPath Foundation の証明書と発行元の見分け方、Windows アプリのプライバシーについて説明します。",
+  "canonicalPath": "/code-signing-policy/",
+  "extraHead": "<link rel=\"stylesheet\" href=\"/css/guide.css?v={{v:/css/guide.css}}\" />",
+  "bodyAttrs": "id=\"app-body\""
+}
+-->
+    <div id="header-slot">
+        {{header}}
+    </div>
+
+    <main>
+        <section class="service-intro">
+            <h1>Code Signing Policy</h1>
+
+            <ul>
+                <li>Project: <strong>まいちゃん通知 (Mai-chan Notification / koinoyamai.love)</strong></li>
+                <li>Repository: <a href="https://github.com/gonzaresu-jp/koinoyamai.love" target="_blank" rel="noopener noreferrer">https://github.com/gonzaresu-jp/koinoyamai.love</a></li>
+                <li>License: MIT License</li>
+            </ul>
+
+            <h2>What is signed</h2>
+            <p>
+                The Windows desktop application of this project (WinUI 3, <code>Windows/mai-push-winui</code>)
+                and its installer (<code>MaiPush-&lt;version&gt;-Setup.exe</code>) are code-signed.
+            </p>
+            <p>
+                All signed binaries are built by GitHub Actions (<code>.github/workflows/build-windows.yml</code>)
+                on GitHub-hosted runners, directly from the public source code in this repository.
+                No locally built binaries are signed or distributed as releases.
+            </p>
+            <p>
+                Releases are published on the GitHub Releases page:<br>
+                <a href="https://github.com/gonzaresu-jp/koinoyamai.love/releases" target="_blank" rel="noopener noreferrer">https://github.com/gonzaresu-jp/koinoyamai.love/releases</a>
+            </p>
+
+            <h2>Roles</h2>
+            <ul>
+                <li>
+                    <strong>Project owner / release approver:</strong> Honna Yuzuki (GitHub: <code>gonzaresu-jp</code>).
+                    The owner is the only person who approves a release and its signing request.
+                </li>
+                <li>
+                    <strong>Development support account:</strong> <code>yuzuki17-muse</code>, a machine account used by the
+                    owner's AI assistant for development work. It cannot approve releases or
+                    signing requests.
+                </li>
+            </ul>
+            <p>
+                Two-factor authentication is required for all GitHub accounts with write access
+                to this repository.
+            </p>
+
+            <h2>Certificate</h2>
+            <p>
+                Free code signing provided by <a href="https://signpath.io" target="_blank" rel="noopener noreferrer">SignPath.io</a>,
+                certificate by <a href="https://signpath.org" target="_blank" rel="noopener noreferrer">SignPath Foundation</a>.
+            </p>
+            <p>
+                The publisher name shown by Windows for signed files is <strong>SignPath Foundation</strong>.
+                If a downloaded installer shows a different publisher, it is not an official
+                release of this project.
+            </p>
+
+            <h2>Privacy</h2>
+            <p>
+                The Windows application connects to <code>koinoyamai.love</code> to receive notifications
+                and display the service's content. It does not collect or transmit personal
+                data to any other third party.
+            </p>
+
+            <p>
+                （日本語要約）このプロジェクトの Windows アプリとインストーラーは、公開リポジトリから
+                GitHub Actions でビルドされたものだけが署名されます。署名は SignPath Foundation の
+                無償コード署名によるもので、発行元表示は「SignPath Foundation」になります。
+                リリースの承認はプロジェクトオーナー（gonzaresu-jp）のみが行います。
+            </p>
+        </section>
+
+        <a href="/" class="dashboard-back-btn">
+            <i class="fa-solid fa-house" aria-hidden="true"></i> 通知ダッシュボードに戻る
+        </a>
+    </main>
+
+    <div id="footer-slot">
+        {{footer}}
+    </div>
+
+    <!-- iOS Helper -->
+    <script src="/ios-helper.js" defer></script>
+    <script type="module" src="/dist/main.bundle.min.js?v={{v:/dist/main.bundle.min.js}}" defer></script>
