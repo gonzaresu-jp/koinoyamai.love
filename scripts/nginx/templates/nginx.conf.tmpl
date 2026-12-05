@@ -1125,6 +1125,7 @@ add_header X-XSS-Protection "0" always;
     location = /download.php { return 301 /download/$is_args$args; }
     location = /logs.php { return 301 /logs/$is_args$args; }
     location = /code-signing-policy.php { return 301 /code-signing-policy/$is_args$args; }
+    location = /privacy.php { return 301 /privacy/$is_args$args; }
 
 	location ~ \.php$ {
 	    # 脱 PHP 完了（2026-11-29）: php-fpm は停止・disable 済み（AGENTS.md §5.1）。公開ページは
@@ -1331,6 +1332,13 @@ add_header X-XSS-Protection "0" always;
         # 静的化済み（脱 PHP）: webui/code-signing-policy.html（scripts/build/render-pages.mjs が生成）
         index code-signing-policy.html;
         try_files $uri $uri/ /code-signing-policy.html;
+    }
+
+    location = /privacy { return 301 /privacy/; }
+    location /privacy/ {
+        # 静的化済み（脱 PHP）: webui/privacy.html（scripts/build/render-pages.mjs が生成）
+        index privacy.html;
+        try_files $uri $uri/ /privacy.html;
     }
 
     # -------------------
