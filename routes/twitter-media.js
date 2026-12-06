@@ -10,7 +10,7 @@ function register(app, db) {
     const offset = parseInt(req.query.offset) || 0;
     const type = req.query.type;
     twitterMediaSaver.getMediaStats(username, (statsErr, stats) => {
-      let query = "SELECT id, tweet_id, username, media_type, original_url, local_path, file_size, tweet_text, tweet_date, created_at FROM twitter_media WHERE username = ?";
+      let query = "SELECT id, tweet_id, username, media_type, original_url, local_path, file_size, tweet_text, tweet_date, created_at FROM twitter_media WHERE LOWER(username) = ?";
       const params = [username];
       if (type === "image" || type === "video") { query += " AND media_type = ?"; params.push(type); }
       query += " ORDER BY created_at DESC LIMIT ? OFFSET ?";
@@ -25,7 +25,7 @@ function register(app, db) {
   app.get("/api/twitter-media/file/:id", (req, res) => {
     const mediaId = parseInt(req.params.id);
     if (!mediaId || isNaN(mediaId)) return res.status(400).send("Invalid ID");
-    db.get("SELECT local_path, media_type FROM twitter_media WHERE id = ?", [mediaId], (err, row) => {
+    db.get("SELECT local_path, media_type FROM twitter_media WHERE id = ? AND LOWER(username) = 'koinoya_mai'", [mediaId], (err, row) => {
       if (err || !row) return res.status(404).send("Not found");
       const filePath = row.local_path;
       if (!fs.existsSync(filePath)) return res.status(404).send("File not found on disk");

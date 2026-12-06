@@ -331,6 +331,8 @@ function makeSearchCard(h) {
 function renderSearchView(data) {
   el.badge.textContent = `アーカイブ検索 (${data.effective_mode || data.mode || 'hybrid'})`;
   el.searchbar.hidden = !canCallServerTools();
+  el.searchMode.hidden = false;
+  el.searchInput.placeholder = 'アーカイブを検索（例: 睡眠, 歌枠）';
   if (lastInputArgs && typeof lastInputArgs.q === 'string') el.searchInput.value = lastInputArgs.q;
   if (data.mode && ['hybrid', 'keyword', 'semantic'].includes(data.mode)) {
     el.searchMode.value = data.mode;
@@ -478,6 +480,8 @@ function makeStreamCard(s) {
 function renderRecentStreamsView(data) {
   el.badge.textContent = '最近の配信一覧';
   el.searchbar.hidden = !canCallServerTools();
+  el.searchMode.hidden = false;
+  el.searchInput.placeholder = 'アーカイブを検索（例: 睡眠, 歌枠）';
 
   const streams = Array.isArray(data.streams) ? data.streams : [];
   if (!data._paging) {
@@ -596,6 +600,109 @@ function renderStreamInfoView(data) {
   el.main.appendChild(list);
 }
 
+function makeTweetCard(t) {
+  const card = makeEl('article', 'mv-card');
+  if (t.media_type === 'image' && safeHttpUrl(t.media_url)) {
+    card.appendChild(makeThumbnail(null, t.media_url, null, t.url));
+  }
+  const body = makeEl('div', 'mv-card-body');
+
+  const meta = makeEl('div', 'mv-card-meta');
+  meta.appendChild(makeEl('span', 'mv-pill mv-pill-twitter', '@koinoya_mai'));
+  if (t.posted_at_jst) meta.appendChild(makeEl('span', null, formatJstShort(t.posted_at_jst)));
+  if (t.media_type === 'image') meta.appendChild(makeEl('span', 'mv-pill mv-pill-brand', '画像'));
+  else if (t.media_type === 'video') meta.appendChild(makeEl('span', 'mv-pill mv-pill-brand', '動画'));
+  body.appendChild(meta);
+
+  if (t.title) body.appendChild(makeEl('h3', 'mv-card-title', t.title));
+  if (t.text) body.appendChild(makeEl('p', 'mv-tweet-text', t.text));
+
+  const actions = makeEl('div', 'mv-actions');
+  const openBtn = makeLinkBtn('X で開く', t.url, true, true);
+  if (openBtn) actions.appendChild(openBtn);
+  if (t.media_type === 'video' && safeHttpUrl(t.media_url)) {
+    const vidBtn = makeLinkBtn('動画を開く', t.media_url, false, true);
+    if (vidBtn) actions.appendChild(vidBtn);
+  }
+  body.appendChild(actions);
+  card.appendChild(body);
+  return card;
+}
+
+function renderTweetsView(data) {
+  el.badge.textContent = `X (${data.account || '@koinoya_mai'})`;
+  el.searchbar.hidden = !canCallServerTools();
+  el.searchMode.hidden = true;
+  el.searchInput.placeholder = 'メイン X の投稿を検索（空白で最新一覧）';
+  el.searchInput.value = typeof data.query === 'string' ? data.query : '';
+
+  if (canCallServerTools()) {
+    for (const opt of [
+      { label: 'すべて', mediaOnly: false },
+      { label: 'メディアのみ', mediaOnly: true },
+    ]) {
+      const btn = makeEl('button', `mv-btn mv-btn-sm${Boolean(data.media_only) === opt.mediaOnly ? ' mv-btn-primary' : ''}`, opt.label);
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        const q = el.searchInput.value.trim();
+        lastInputArgs = { ...(q ? { q } : {}), media_only: opt.mediaOnly, limit: 10 };
+        runTool('get_tweets', lastInputArgs, false);
+      });
+      el.toolbar.appendChild(btn);
+    }
+  }
+
+  const tweets = Array.isArray(data.tweets) ? data.tweets : [];
+  if (!data._paging) {
+    data._paging = {
+      tool: 'get_tweets',
+      baseArgs: pageBaseArgs(['q', 'media_only']),
+      pageSize: initialPageSize(data.returned, 30),
+      baseOffset: initialPageOffset(),
+      nextOffset: initialPageOffset() + tweets.length,
+      shown: tweets.length,
+      total: typeof data.total === 'number' ? data.total : null,
+      lastReturned: typeof data.returned === 'number' ? data.returned : tweets.length,
+      done: false,
+    };
+  }
+  const paging = data._paging;
+
+  clearNode(el.metaBar);
+  el.metaBar.hidden = false;
+  const countSpan = makeEl('span', null, `全 ${paging.total ?? data.total ?? tweets.length} 件中 ${paging.shown} 件表示`);
+  el.metaBar.appendChild(countSpan);
+  if (data.query) el.metaBar.appendChild(makeEl('span', 'mv-pill', `検索: ${data.query}`));
+  if (data.media_only) el.metaBar.appendChild(makeEl('span', 'mv-pill mv-pill-brand', 'メディアのみ'));
+
+  clearNode(el.main);
+  if (!tweets.length) {
+    el.main.appendChild(makeEl('div', 'mv-empty', '条件に一致する投稿が見つかりませんでした。'));
+    return;
+  }
+
+  const grid = makeEl('div', 'mv-grid');
+  for (const t of tweets) grid.appendChild(makeTweetCard(t));
+  el.main.appendChild(grid);
+
+  if (canCallServerTools() && !paging.done && hasMorePages(paging)) {
+    appendLoadMoreBar(paging, (payload) => {
+      const pageTweets = Array.isArray(payload.tweets) ? payload.tweets : [];
+      for (const t of pageTweets) {
+        if (Array.isArray(data.tweets)) data.tweets.push(t);
+        grid.appendChild(makeTweetCard(t));
+      }
+      paging.shown += pageTweets.length;
+      paging.nextOffset = paging.baseOffset + paging.shown;
+      paging.lastReturned = pageTweets.length;
+      if (typeof payload.total === 'number') paging.total = payload.total;
+      paging.done = pageTweets.length < paging.pageSize
+        || (typeof paging.total === 'number' && paging.shown >= paging.total);
+      countSpan.textContent = `全 ${paging.total ?? data.total ?? paging.shown} 件中 ${paging.shown} 件表示`;
+    });
+  }
+}
+
 function renderState(type, data) {
   currentState = { type, data };
   renderBackButton();
@@ -603,6 +710,7 @@ function renderState(type, data) {
   if (type === 'schedule') return renderScheduleView(data);
   if (type === 'recent') return renderRecentStreamsView(data);
   if (type === 'info') return renderStreamInfoView(data);
+  if (type === 'tweets') return renderTweetsView(data);
   renderError('表示形式を判別できませんでした。');
 }
 
@@ -617,6 +725,7 @@ function handleToolResult(result) {
   if (Array.isArray(payload.hits)) return renderState('search', payload);
   if (Array.isArray(payload.events)) return renderState('schedule', payload);
   if (Array.isArray(payload.streams)) return renderState('recent', payload);
+  if (Array.isArray(payload.tweets)) return renderState('tweets', payload);
   if (typeof payload.video_id === 'string') return renderState('info', payload);
   renderError('未対応の結果形式です。');
 }
@@ -631,6 +740,12 @@ function applyHostCtx(ctx) {
 el.searchbar.addEventListener('submit', (e) => {
   e.preventDefault();
   const q = el.searchInput.value.trim();
+  if (currentState && currentState.type === 'tweets') {
+    const mediaOnly = Boolean(currentState.data && currentState.data.media_only);
+    lastInputArgs = { ...(q ? { q } : {}), media_only: mediaOnly, limit: 10 };
+    runTool('get_tweets', lastInputArgs, true);
+    return;
+  }
   if (!q) return;
   lastInputArgs = { q, mode: el.searchMode.value, limit: 10 };
   runTool('search_archive', { q, mode: el.searchMode.value, limit: 10 }, true);

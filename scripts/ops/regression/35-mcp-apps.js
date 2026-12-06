@@ -39,7 +39,7 @@ module.exports = {
       // 1. tools/list の _meta.ui.resourceUri
       const listRes = await mcpPost({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
     const tools = listRes?.json?.result?.tools || [];
-    const allHaveUiMeta = tools.length === 4
+    const allHaveUiMeta = tools.length === 5
       && tools.every((t) => t._meta && t._meta.ui && t._meta.ui.resourceUri === "ui://koinoyamai/viewer.html");
     ok(
       "tools/list の全 4 ツールに _meta.ui.resourceUri = ui://koinoyamai/viewer.html が付与されている",

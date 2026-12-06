@@ -1,5 +1,14 @@
 [
   {
+    "date": "2026-12-07",
+    "lines": "73,736",
+    "details": {
+      "add": [
+        "リモート MCP サーバー（/api/mcp）および MCP Apps リッチ UI にメイン X（@koinoya_mai）の投稿・メディア検索ツール（get_tweets）を追加しました（限定アカウントは含まれません）。"
+      ]
+    }
+  },
+  {
     "date": "2026-12-04",
     "lines": "73,289",
     "details": {
