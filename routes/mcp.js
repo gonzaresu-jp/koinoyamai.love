@@ -6,7 +6,7 @@
  * - @modelcontextprotocol/sdk の StreamableHTTPServerTransport をステートレス構成で使用する。
  * - 公開ツールはすべて読み取り専用・公開データのみ（search_archive / get_schedule / get_recent_streams / get_stream_info）。
  * - search_archive は services/hybrid-search.js（全文×ベクトル RRF 統合）を利用する。
- * - 全 4 ツールに outputSchema / structuredContent および MCP Apps リソース（ui://koinoyamai/viewer.html）を付与する。
+ * - 全 5 ツールに outputSchema / structuredContent および MCP Apps リソース（ui://koinoyamai/viewer.html）を付与する。
  * - MCP_API_KEY（任意）を設定すると Bearer API キー認証が有効になる（ヘッダーなしの公開アクセスは維持）。
  * - 有効な Bearer キーは MCP_API_KEY に一致するもの、または api_keys テーブルの発行済みキー
  *   （revoked=0。発行は POST /api/keys・services/api-keys.js。認証成功で last_used_at を更新）。
@@ -35,6 +35,9 @@ const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const ALLOWED_HOST_RE = /^(?:koinoyamai\.love|test\.koinoyamai\.love|localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/;
 const SEARCH_RATE_WINDOW_MS = 60 * 1000;
 const SEARCH_RATE_MAX = 10;
+const MAIN_TWITTER_USERNAME = "koinoya_mai";
+const MAIN_TWITTER_URL_RE = /^https:\/\/(?:x\.com|twitter\.com)\/koinoya_mai\/status\/\d+/i;
+const MAIN_TWITTER_MEDIA_BASE_URL = "https://koinoyamai.love/api/twitter-media/file";
 const MCP_APP_URI = "ui://koinoyamai/viewer.html";
 const MCP_APP_MIME = "text/html;profile=mcp-app";
 const MCP_APP_META = {
@@ -132,6 +135,40 @@ function checkMcpBearerAuth(authHeader, configuredKey) {
   if (!presented) return { allowed: false, reason: "scheme" };
   if (!safeEqualStrings(presented, key)) return { allowed: false, reason: "key" };
   return { allowed: true };
+}
+
+function escapeSqlLike(str) {
+  return String(str || "").replace(/[\\%_]/g, (ch) => "\\" + ch);
+}
+
+/** SQLite CURRENT_TIMESTAMP (UTC) 等を +09:00 ISO 8601 に変換 */
+function utcSqliteToJstIso(raw) {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(s)) return s;
+  let ms = NaN;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)) {
+    ms = Date.parse(s.replace(" ", "T") + "Z");
+  } else {
+    ms = Date.parse(s);
+  }
+  if (!Number.isFinite(ms)) return toJstIso(s);
+  const d = new Date(ms + 9 * 3600 * 1000);
+  const p2 = (n) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}T${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}+09:00`;
+}
+
+function normalizeMainTweetUrl(rawUrl, tweetId) {
+  if (typeof rawUrl === "string") {
+    const trimmed = rawUrl.trim();
+    if (MAIN_TWITTER_URL_RE.test(trimmed)) return trimmed;
+    if (/^https?:\/\/(?:x\.com|twitter\.com)\//i.test(trimmed)) return null;
+  }
+  if (tweetId != null && /^\d{5,25}$/.test(String(tweetId).trim())) {
+    return `https://x.com/${MAIN_TWITTER_USERNAME}/status/${String(tweetId).trim()}`;
+  }
+  return null;
 }
 
 function toJstIso(raw) {
@@ -232,6 +269,13 @@ function dbAllAsync(db, sql, params = []) {
   });
 }
 
+function dbGetAsync(db, sql, params = []) {
+  return new Promise((resolve, reject) => {
+    if (!db) return resolve(null);
+    db.get(sql, params, (err, row) => (err ? reject(err) : resolve(row || null)));
+  });
+}
+
 function createMcpServer({
   db,
   client,
@@ -260,7 +304,7 @@ function createMcpServer({
     MCP_APP_URI,
     {
       title: "まいちゃんアーカイブ・予定ビューア",
-      description: "配信アーカイブ検索・配信予定・最近の配信・詳細/AI要約を表示する MCP Apps リッチ UI",
+      description: "配信アーカイブ検索・配信予定・最近の配信・詳細/AI要約・メイン X 投稿を表示する MCP Apps リッチ UI",
       mimeType: MCP_APP_MIME,
       _meta: MCP_APP_META,
     },
@@ -573,6 +617,136 @@ function createMcpServer({
           topic: r.topic || "",
           summary: truncateExcerpt(r.summary || "", 200),
         })),
+      });
+    }
+  );
+
+  server.registerTool(
+    "get_tweets",
+    {
+      title: "X（Twitter）メイン投稿検索・一覧",
+      description:
+        "恋乃夜まいのメイン X（Twitter: @koinoya_mai）の最新投稿・メディア付き投稿を取得・キーワード検索します（限定/サブアカウントは一切含みません）。",
+      inputSchema: {
+        q: z.string().max(100).optional().describe("検索キーワード（任意・最大100文字）"),
+        media_only: z.boolean().optional().describe("画像・動画付き投稿のみに絞り込む（既定 false）"),
+        limit: z.number().int().min(1).max(30).optional().describe("取得件数（既定 10 / 上限 30）"),
+        offset: z.number().int().min(0).max(500).optional().describe("オフセット（既定 0）"),
+      },
+      outputSchema: {
+        account: z.string(),
+        query: z.string().nullable(),
+        media_only: z.boolean(),
+        total: z.number().int(),
+        returned: z.number().int(),
+        tweets: z.array(z.object({
+          id: z.union([z.number().int(), z.string()]),
+          tweet_id: z.string().nullable(),
+          title: z.string(),
+          text: z.string(),
+          posted_at_jst: z.string().nullable(),
+          url: z.string().nullable(),
+          media_url: z.string().nullable(),
+          media_type: z.string().nullable(),
+        })),
+      },
+      annotations: readOnlyAnnotations,
+      _meta: MCP_TOOL_UI_META,
+    },
+    async (args) => {
+      const q = typeof args.q === "string" ? args.q.trim() : "";
+      const mediaOnly = Boolean(args.media_only);
+      const limit = args.limit ?? 10;
+      const offset = args.offset ?? 0;
+
+      if (!db) {
+        return mcpErrorResult({ error: "db_unavailable", message: "データベースが利用できません。" });
+      }
+
+      const whereParts = [
+        `(
+          (
+            LOWER(TRIM(COALESCE(n.platform, ''))) = 'twittermain'
+            AND (
+              TRIM(COALESCE(n.url, '')) = ''
+              OR LOWER(COALESCE(n.url, '')) LIKE '%/koinoya_mai/status/%'
+            )
+          )
+          OR (
+            LOWER(TRIM(COALESCE(n.platform, ''))) = 'twitter'
+            AND LOWER(COALESCE(n.url, '')) LIKE '%/koinoya_mai/status/%'
+          )
+        )`,
+        `LOWER(TRIM(COALESCE(n.platform, ''))) != 'twittersub'`,
+      ];
+      const params = [];
+
+      if (q) {
+        const pattern = `%${escapeSqlLike(q)}%`;
+        whereParts.push(`(COALESCE(n.body, '') LIKE ? ESCAPE '\\' OR COALESCE(n.title, '') LIKE ? ESCAPE '\\' OR COALESCE(tm.tweet_text, '') LIKE ? ESCAPE '\\')`);
+        params.push(pattern, pattern, pattern);
+      }
+      if (mediaOnly) {
+        whereParts.push(`tm.id IS NOT NULL`);
+      }
+
+      const joinSql = `
+        FROM notifications n
+        LEFT JOIN twitter_media tm
+          ON tm.id = (
+            SELECT MIN(tm2.id)
+            FROM twitter_media tm2
+            WHERE tm2.tweet_id = n.tweet_id
+              AND LOWER(tm2.username) = 'koinoya_mai'
+          )
+        WHERE ${whereParts.join(" AND ")}
+      `;
+
+      let countRow = null;
+      let rows = [];
+      try {
+        [countRow, rows] = await Promise.all([
+          dbGetAsync(db, `SELECT COUNT(*) AS cnt ${joinSql}`, params),
+          dbAllAsync(
+            db,
+            `SELECT n.id, n.title, n.body, n.url, n.platform, n.tweet_id, n.created_at,
+                    tm.id AS media_id, tm.media_type AS media_type, tm.tweet_text AS media_text
+             ${joinSql}
+             ORDER BY n.id DESC LIMIT ? OFFSET ?`,
+            [...params, limit, offset]
+          ),
+        ]);
+      } catch {
+        return mcpErrorResult({ error: "db_error", message: "X 投稿データの取得に失敗しました。" });
+      }
+
+      const tweets = [];
+      for (const r of rows || []) {
+        const pf = String(r.platform || "").trim().toLowerCase();
+        if (pf === "twittersub") continue;
+        const safeUrl = normalizeMainTweetUrl(r.url, r.tweet_id);
+        if (!safeUrl) continue;
+        const hasMedia = r.media_id != null && Number.isFinite(Number(r.media_id));
+        tweets.push({
+          id: r.id ?? "",
+          tweet_id: r.tweet_id != null ? String(r.tweet_id) : null,
+          title: r.title || "",
+          text: truncateExcerpt(r.media_text || r.body || "", 300),
+          posted_at_jst: utcSqliteToJstIso(r.created_at),
+          url: safeUrl,
+          media_url: hasMedia ? `${MAIN_TWITTER_MEDIA_BASE_URL}/${Number(r.media_id)}` : null,
+          media_type: hasMedia && r.media_type ? String(r.media_type) : null,
+        });
+      }
+
+      const total = countRow && typeof countRow.cnt === "number" ? countRow.cnt : tweets.length;
+      return mcpStructuredResult({
+        account: `@${MAIN_TWITTER_USERNAME}`,
+        query: q || null,
+        media_only: mediaOnly,
+        total,
+        returned: tweets.length,
+        tweets,
       });
     }
   );
