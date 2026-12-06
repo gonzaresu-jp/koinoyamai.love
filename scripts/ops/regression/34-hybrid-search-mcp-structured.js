@@ -338,7 +338,7 @@ module.exports = {
       const listJson = await callMcp("tools/list", {});
       const tools = listJson?.result?.tools || [];
       const allHaveOutputSchema = tools.length === 5 && tools.every((t) => t.outputSchema && typeof t.outputSchema === "object");
-      ok("MCP tools/list で全 4 ツールに outputSchema が定義されている", allHaveOutputSchema, JSON.stringify(tools.map((t) => ({ name: t.name, hasOut: Boolean(t.outputSchema) }))));
+      ok("MCP tools/list で全 5 ツールに outputSchema が定義されている", allHaveOutputSchema, JSON.stringify(tools.map((t) => ({ name: t.name, hasOut: Boolean(t.outputSchema) }))));
 
       const sRes = await callMcp("tools/call", { name: "search_archive", arguments: { q: "テスト", mode: "hybrid" } });
       const sOut = sRes?.result?.structuredContent;

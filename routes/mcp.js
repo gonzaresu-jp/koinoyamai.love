@@ -6,7 +6,7 @@
  * - @modelcontextprotocol/sdk の StreamableHTTPServerTransport をステートレス構成で使用する。
  * - 公開ツールはすべて読み取り専用・公開データのみ（search_archive / get_schedule / get_recent_streams / get_stream_info）。
  * - search_archive は services/hybrid-search.js（全文×ベクトル RRF 統合）を利用する。
- * - 全 4 ツールに outputSchema / structuredContent および MCP Apps リソース（ui://koinoyamai/viewer.html）を付与する。
+ * - 全 5 ツールに outputSchema / structuredContent および MCP Apps リソース（ui://koinoyamai/viewer.html）を付与する。
  * - MCP_API_KEY（任意）を設定すると Bearer API キー認証が有効になる（ヘッダーなしの公開アクセスは維持）。
  * - 有効な Bearer キーは MCP_API_KEY に一致するもの、または api_keys テーブルの発行済みキー
  *   （revoked=0。発行は POST /api/keys・services/api-keys.js。認証成功で last_used_at を更新）。
@@ -304,7 +304,7 @@ function createMcpServer({
     MCP_APP_URI,
     {
       title: "まいちゃんアーカイブ・予定ビューア",
-      description: "配信アーカイブ検索・配信予定・最近の配信・詳細/AI要約を表示する MCP Apps リッチ UI",
+      description: "配信アーカイブ検索・配信予定・最近の配信・詳細/AI要約・メイン X 投稿を表示する MCP Apps リッチ UI",
       mimeType: MCP_APP_MIME,
       _meta: MCP_APP_META,
     },
@@ -665,7 +665,13 @@ function createMcpServer({
 
       const whereParts = [
         `(
-          LOWER(TRIM(COALESCE(n.platform, ''))) = 'twittermain'
+          (
+            LOWER(TRIM(COALESCE(n.platform, ''))) = 'twittermain'
+            AND (
+              TRIM(COALESCE(n.url, '')) = ''
+              OR LOWER(COALESCE(n.url, '')) LIKE '%/koinoya_mai/status/%'
+            )
+          )
           OR (
             LOWER(TRIM(COALESCE(n.platform, ''))) = 'twitter'
             AND LOWER(COALESCE(n.url, '')) LIKE '%/koinoya_mai/status/%'
