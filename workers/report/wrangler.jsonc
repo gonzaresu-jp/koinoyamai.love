@@ -2,7 +2,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "koinoyamai-report",
   "main": "src/index.js",
-  "compatibility_date": "2026-12-08",
+  "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true,
@@ -33,7 +33,7 @@
   "vars": {
     // 公開値のみ記載する。機密値 (DISCORD_WEBHOOK_URL, GITHUB_TOKEN, TURNSTILE_SECRET_KEY) は
     // 必ず `wrangler secret put` で登録し、このファイルやソースには絶対に書かないこと。
-    "TURNSTILE_SITE_KEY": "",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGkyfDIrBBwPVTJJ",
     "GITHUB_REPO": "gonzaresu-jp/koinoyamai.love",
     "ALLOWED_ORIGINS": "https://koinoyamai.love"
   }

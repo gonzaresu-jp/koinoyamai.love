@@ -359,7 +359,7 @@
 
             <li class="nav-section-label"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</li>
             <li><a href="/status/" rel="noopener noreferrer"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
-            <li><a href="https://form.jotform.com/253191048959063" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
+            <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
             <li><a href="/download/" rel="noopener noreferrer"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード<br>（Android / Windows）</a></li>
             <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ(使用方法)</a></li>
 
@@ -410,9 +410,9 @@
                     <div class="logs-card-meta">
                         <span class="logs-delta ">
                             <i class="fa-solid fa-arrow-trend-up" aria-hidden="true"></i>
-                            +68,036（累計）
+                            +68,041（累計）
                         </span>
-                        <span class="log-lines-badge"><i class="fa-solid fa-code" aria-hidden="true"></i><span>73,636</span> lines</span>
+                        <span class="log-lines-badge"><i class="fa-solid fa-code" aria-hidden="true"></i><span>73,641</span> lines</span>
                     </div>
                 </div>
                 <div class="logs-chart">
@@ -585,7 +585,7 @@
                                 <title>2026-12-07 — 74,204 lines</title>
                             </circle>
                             <circle cx="836" cy="38.2" r="3.5" fill="#fff" stroke="#B11E7C" stroke-width="2">
-                                <title>2026-12-08 — 73,636 lines</title>
+                                <title>2026-12-08 — 73,641 lines</title>
                             </circle>
                         <text class="axis-label" x="78" y="288" font-size="19" fill="rgba(90,90,110,.85)">2025-11-17</text>
                         <text class="axis-label" x="836" y="288" text-anchor="end" font-size="19" fill="rgba(90,90,110,.85)">2026-12-08</text>
@@ -602,7 +602,7 @@
                     <div class="log-body">
                             <div class="log-lines-badge">
                                 <i class="fa-solid fa-code" aria-hidden="true"></i>
-                                <span>73,636 lines</span>
+                                <span>73,641 lines</span>
                             </div>
                                 <section class="log-category">
                                     <p class="log-cat-badge change">
@@ -614,6 +614,7 @@
                                             <li>Android アプリやスマートフォン環境でのスクロール時の引っかかりを軽減し、操作反応を改善しました。</li>
                                             <li>「このサービスについて」ページを「使い方・このサービスについて」（/guide/）へ統合しました。</li>
                                             <li>本体サーバーと独立して動作する Cloudflare Workers 版の不具合報告フォーム（workers/report/）を構築しました（Turnstile・スクリーンショット添付・Discord／GitHub Issues 連携対応）。</li>
+                                            <li>「不具合報告」リンクを Cloudflare Workers 上の独立フォーム（/report/）へ切り替えました。</li>
                                     </ul>
                                 </section>
                     </div>
@@ -3135,7 +3136,7 @@
       <ul class="footer-nav-list">
         <li><a href="/status/"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
         <li><a href="/download/"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード</a></li>
-        <li><a href="https://form.jotform.com/253191048959063" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
+        <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
         <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ</a></li>
       </ul>
     </div>
@@ -3145,7 +3146,7 @@
     </div>
 
     <script src="/ios-helper.js" defer></script>
-    <script type="module" src="/dist/main.bundle.min.js?v=f09e2330e2" defer></script>
+    <script type="module" src="/dist/main.bundle.min.js?v=2d20c2e5e8" defer></script>
     <script src="/dist/ui-misc.min.js?v=3d711de22e" defer></script>
     <script src="/js/logs-load-more.js?v=81aaf901bc"></script>
 
