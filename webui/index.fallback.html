@@ -67,7 +67,7 @@
      CSS / 基本アセット
      ===================================================== -->
 <link rel="preconnect" href="https://img.icons8.com" />
-<link rel="stylesheet" href="/style.min.css?v=6f7d050613" />
+<link rel="stylesheet" href="/style.min.css?v=0a68df1eb2" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
   data-async-style="1" crossorigin="anonymous" />
 <noscript>
@@ -77,7 +77,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="./top-card.min.css?v=27e4f62644" /><link rel="stylesheet" href="/css/index.css?v=b86da20b01" />
+<link rel="stylesheet" href="./top-card.min.css?v=27e4f62644" /><link rel="stylesheet" href="/css/index.css?v=577d89a2d8" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -451,11 +451,11 @@
                     <span class="clock-flag">🇺🇸</span>
                     <div class="clock-body">
                         <span class="clock-label" id="clock-us-label">New York</span>
-                        <div>
+                        <div style="display:flex;align-items:center;gap:10px;">
                             <span class="clock-time" id="clock-us">--:--:--</span>
-                            <div id="us-weather-container">
-                                <span id="us-weather-text"></span>
-                                <span id="us-weather-temp"></span>
+                            <div id="us-weather-container" style="display:none; align-items:center; gap:6px; opacity:0; transition:opacity 0.3s ease;">
+                                <span id="us-weather-text" style="font-size:0.95rem; font-weight:600; color:rgba(255,255,255,0.9);"></span>
+                                <span id="us-weather-temp" style="font-size:1.15rem; font-weight:600; color:#fff; font-family:'Roboto Mono', 'Courier New', monospace; text-shadow:0 0 8px rgba(180, 140, 255, 0.4);"></span>
                             </div>
                         </div>
                     </div>
@@ -681,7 +681,7 @@
                                     <!-- ✅ aria-label を追加（アイコンのみのボタン対応） -->
                                     <button data-schedule-nav="-1" class="week-arrow" type="button"
                                         aria-label="前の週/月へ">
-                                        <i class="fa-solid fa-angle-left week-arrow-icon" aria-hidden="true"></i>
+                                        <i class="fa-solid fa-angle-left" aria-hidden="true"></i>
                                     </button>
 
                                     <div class="week-mode-wrap">
@@ -695,7 +695,7 @@
 
                                     <button data-schedule-nav="1" class="week-arrow" type="button"
                                         aria-label="次の週/月へ">
-                                        <i class="fa-solid fa-angle-right week-arrow-icon" aria-hidden="true"></i>
+                                        <i class="fa-solid fa-angle-right" aria-hidden="true"></i>
                                     </button>
                                 </div>
 

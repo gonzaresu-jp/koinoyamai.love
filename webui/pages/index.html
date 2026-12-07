@@ -43,11 +43,11 @@
                     <span class="clock-flag">🇺🇸</span>
                     <div class="clock-body">
                         <span class="clock-label" id="clock-us-label">New York</span>
-                        <div>
+                        <div style="display:flex;align-items:center;gap:10px;">
                             <span class="clock-time" id="clock-us">--:--:--</span>
-                            <div id="us-weather-container">
-                                <span id="us-weather-text"></span>
-                                <span id="us-weather-temp"></span>
+                            <div id="us-weather-container" style="display:none; align-items:center; gap:6px; opacity:0; transition:opacity 0.3s ease;">
+                                <span id="us-weather-text" style="font-size:0.95rem; font-weight:600; color:rgba(255,255,255,0.9);"></span>
+                                <span id="us-weather-temp" style="font-size:1.15rem; font-weight:600; color:#fff; font-family:'Roboto Mono', 'Courier New', monospace; text-shadow:0 0 8px rgba(180, 140, 255, 0.4);"></span>
                             </div>
                         </div>
                     </div>
@@ -273,7 +273,7 @@
                                     <!-- ✅ aria-label を追加（アイコンのみのボタン対応） -->
                                     <button data-schedule-nav="-1" class="week-arrow" type="button"
                                         aria-label="前の週/月へ">
-                                        <i class="fa-solid fa-angle-left week-arrow-icon" aria-hidden="true"></i>
+                                        <i class="fa-solid fa-angle-left" aria-hidden="true"></i>
                                     </button>
 
                                     <div class="week-mode-wrap">
@@ -287,7 +287,7 @@
 
                                     <button data-schedule-nav="1" class="week-arrow" type="button"
                                         aria-label="次の週/月へ">
-                                        <i class="fa-solid fa-angle-right week-arrow-icon" aria-hidden="true"></i>
+                                        <i class="fa-solid fa-angle-right" aria-hidden="true"></i>
                                     </button>
                                 </div>
 

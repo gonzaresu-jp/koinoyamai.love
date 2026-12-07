@@ -1959,7 +1959,7 @@ body.lightbox-open {
   clip: rect(0, 0, 0, 0);
   border: 0;
 }
-.u-hidden { display: none; }
+:root .u-hidden.u-hidden { display: none; }
 .icon-mr-6 { margin-right: 6px; }
 .nav-oshi-heart { color: #e75480; font-size: 0.8rem; }
 .nav-logout-icon { margin-right: 6px; }

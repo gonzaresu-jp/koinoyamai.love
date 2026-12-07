@@ -106,7 +106,6 @@
   box-shadow: 0 0 0 2px #B11E7C33;
 }
 
-.week-arrow-icon { color: #040300; }
 .week-mode-wrap { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: center; }
 .link-settings-box { min-width: 260px; }
 .link-settings-title {
