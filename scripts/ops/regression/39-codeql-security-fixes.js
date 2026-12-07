@@ -83,7 +83,7 @@ module.exports = {
       JSON.stringify(androidBadVid.replacements)
     );
 
-    // 2. src/scrapers/youtube.js の hub.challenge が text/plain を返すこと
+    // 2. src/scrapers/youtube.js の hub.challenge が許可文字検証 + text/plain + nosniff を返すこと
     process.env.DB_FILE_NAME = DB_NAME;
     const webhookMod = require(path.join(projectDir, "src", "scrapers", "youtube.js"));
     const tmpRawLog = path.join(os.tmpdir(), `reg39-webhook-${Date.now()}.log`);
@@ -93,22 +93,39 @@ module.exports = {
     });
     try {
       const wPort = srv.address().port;
-      const challenge = "<script>alert(1)</script>";
-      const res = await new Promise((resolve, reject) => {
+      const fetchWebhook = (ch) => new Promise((resolve, reject) => {
         http.get(
-          `http://127.0.0.1:${wPort}/youtube-webhook?token=reg39-token&hub.challenge=${encodeURIComponent(challenge)}`,
+          `http://127.0.0.1:${wPort}/youtube-webhook?token=reg39-token&hub.challenge=${encodeURIComponent(ch)}`,
           (r) => {
             let body = "";
             r.setEncoding("utf8");
             r.on("data", (c) => { body += c; });
-            r.on("end", () => resolve({ status: r.statusCode, contentType: r.headers["content-type"] || "", body }));
+            r.on("end", () => resolve({
+              status: r.statusCode,
+              contentType: r.headers["content-type"] || "",
+              nosniff: r.headers["x-content-type-options"] || "",
+              body,
+            }));
           }
         ).on("error", reject);
       });
+
+      const validChallenge = "challenge_token-123.456";
+      const okRes = await fetchWebhook(validChallenge);
       ok(
-        "GET /youtube-webhook hub.challenge が Content-Type: text/plain で応答する",
-        res.status === 200 && res.contentType.toLowerCase().includes("text/plain") && res.body === challenge,
-        JSON.stringify(res)
+        "GET /youtube-webhook 正常 hub.challenge が 200 + text/plain + nosniff で応答する",
+        okRes.status === 200
+          && okRes.contentType.toLowerCase().includes("text/plain")
+          && okRes.nosniff.toLowerCase() === "nosniff"
+          && okRes.body === validChallenge,
+        JSON.stringify(okRes)
+      );
+
+      const xssRes = await fetchWebhook("<script>alert(1)</script>");
+      ok(
+        "GET /youtube-webhook 不正な hub.challenge (<script> 等) を 400 で拒否する",
+        xssRes.status === 400,
+        JSON.stringify(xssRes)
       );
     } finally {
       await new Promise((r) => srv.close(r));

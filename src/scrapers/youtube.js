@@ -740,10 +740,13 @@ function createWebhookApp(opts = {}) {
             return res.sendStatus(200);
         }
         const hubChallenge = req.query['hub.challenge'];
-        if (typeof hubChallenge === 'string' && hubChallenge.length > 0) {
-            return res.type('text/plain').send(hubChallenge);
+        if (typeof hubChallenge !== 'string' || !/^[A-Za-z0-9._~+/=-]{1,512}$/.test(hubChallenge)) {
+            return res.sendStatus(400);
         }
-        res.sendStatus(400);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.end(hubChallenge);
     });
 
     return app;
