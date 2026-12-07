@@ -132,7 +132,6 @@ module.exports = {
     const oaPaths = oa.json && oa.json.paths ? Object.keys(oa.json.paths) : [];
     const llms = fs.readFileSync(path.join(projectDir, "webui", "llms.txt"), "utf8");
     const guideHtml = fs.readFileSync(path.join(projectDir, "webui", "guide.html"), "utf8");
-    const infoHtml = fs.readFileSync(path.join(projectDir, "webui", "info.html"), "utf8");
     ok(
       "OpenAPI・llms.txt・guide.html・HTML alternate link が Phase 3 エンドポイントと整合している",
       oaPaths.includes("/api/schedule.ics")
@@ -140,7 +139,7 @@ module.exports = {
         && llms.includes("https://koinoyamai.love/api/schedule.ics")
         && llms.includes("https://koinoyamai.love/api/feed.xml")
         && guideHtml.includes("webcal://koinoyamai.love/api/schedule.ics")
-        && infoHtml.includes('<link rel="alternate" type="application/rss+xml" href="/api/feed.xml"')
+        && guideHtml.includes('<link rel="alternate" type="application/rss+xml" href="/api/feed.xml"')
     );
   },
 };

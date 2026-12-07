@@ -15,8 +15,7 @@
     { path: '/twitter-media/', name: 'メディアアーカイブ', keys: ['media', 'メディア', '画像', 'がぞう'] },
     { path: '/download/', name: 'アプリをダウンロード（Android / Windows）', keys: ['download', 'ダウンロード', 'アプリ', 'apk', 'windows', 'win', 'ウィンドウズ', 'android', 'アンドロイド', 'あぷり'] },
     { path: '/future/', name: '今後の開発予定', keys: ['future', '予定', '開発', '計画', 'こんご', 'かいはつ', 'よてい', 'けいかく'] },
-    { path: '/guide/', name: '使い方・対応一覧', keys: ['guide', 'ガイド', '使い方', '対応', 'つかいかた', 'たいおう'] },
-    { path: '/info/', name: 'このサービスについて', keys: ['info', 'について', 'サービス', 'さーびす'] },
+    { path: '/guide/', name: '使い方・このサービスについて', keys: ['guide', 'ガイド', '使い方', '対応', 'つかいかた', 'たいおう', 'info', 'について', 'サービス', 'さーびす'] },
   ];
   // 候補に出さない隠しコマンド: 完全一致のみ遷移
   var HIDDEN_PATH = '/admin.html';

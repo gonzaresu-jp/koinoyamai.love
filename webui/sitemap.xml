@@ -65,14 +65,6 @@
     <priority>0.7</priority>
   </url>
 
-  <!-- このサービスについて -->
-  <url>
-    <loc>https://koinoyamai.love/info/</loc>
-    <lastmod>2026-11-28</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.5</priority>
-  </url>
-
   <!-- 今後の開発予定 -->
   <url>
     <loc>https://koinoyamai.love/future/</loc>

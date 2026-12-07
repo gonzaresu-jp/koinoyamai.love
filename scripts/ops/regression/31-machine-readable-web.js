@@ -117,11 +117,11 @@ module.exports = {
     );
 
     // 4. 生成済み静的 HTML に <link rel="alternate" type="text/plain" href="/llms.txt" が含まれる
-    const infoHtmlPath = path.join(projectDir, "webui", "info.html");
-    const infoHtml = fs.existsSync(infoHtmlPath) ? fs.readFileSync(infoHtmlPath, "utf8") : "";
+    const guideHtmlPath = path.join(projectDir, "webui", "guide.html");
+    const guideHtml = fs.existsSync(guideHtmlPath) ? fs.readFileSync(guideHtmlPath, "utf8") : "";
     ok(
       "生成済み静的 HTML に llms.txt への alternate link が含まれる",
-      infoHtml.includes('<link rel="alternate" type="text/plain" href="/llms.txt"')
+      guideHtml.includes('<link rel="alternate" type="text/plain" href="/llms.txt"')
     );
   },
 };
