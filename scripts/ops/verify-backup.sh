@@ -37,11 +37,25 @@ if [ -z "$LATEST" ]; then
     exit 1
 fi
 
-TMPDB=$(mktemp /tmp/scratchpad/verify-backup-XXXXXX.db)
+TMP_DIR="/tmp/scratchpad"
+mkdir -p "$TMP_DIR" || {
+    send_alert "ERROR" "Backup Verify: 一時ディレクトリ作成失敗" "ディレクトリを作成できませんでした: $TMP_DIR"
+    echo "[$(date '+%F %T')] ERROR: mkdir -p failed for $TMP_DIR" >&2
+    exit 1
+}
+TMPDB=$(mktemp "$TMP_DIR/verify-backup-XXXXXX.db") || {
+    send_alert "ERROR" "Backup Verify: 一時ファイル作成失敗" "一時ファイルを作成できませんでした: $TMP_DIR"
+    echo "[$(date '+%F %T')] ERROR: mktemp failed in $TMP_DIR" >&2
+    exit 1
+}
 trap 'rm -f "$TMPDB"' EXIT
 
 # 1. コピーして整合性チェック
-cp "$LATEST" "$TMPDB"
+if ! cp "$LATEST" "$TMPDB"; then
+    send_alert "ERROR" "Backup Verify: コピー失敗" "ファイル: $(basename "$LATEST")"
+    echo "[$(date '+%F %T')] ERROR: cp failed for $LATEST" >&2
+    exit 1
+fi
 INTEGRITY=$("$SQLITE_BIN" "$TMPDB" "PRAGMA integrity_check;" 2>&1)
 if [ "$INTEGRITY" != "ok" ]; then
     send_alert "ERROR" "Backup Verify: 整合性 NG" "ファイル: $(basename "$LATEST")\\nPRAGMA integrity_check: $INTEGRITY"

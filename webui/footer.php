@@ -118,6 +118,7 @@ foreach ($updateLogs as $log) {
         <li><a href="/"><i class="fa-solid fa-house" aria-hidden="true"></i>ホーム</a></li>
         <li><a href="/archive/"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
         <li><a href="/twitter-media/"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
+        <li><a href="/recap/"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
       </ul>
     </div>
     <div class="footer-nav-group">
@@ -127,6 +128,8 @@ foreach ($updateLogs as $log) {
         <li><a href="/logs/"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>アップデート履歴</a></li>
         <li><a href="/future/"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
         <li><a href="/info/"><i class="fa-solid fa-circle-question" aria-hidden="true"></i>このサービスについて</a></li>
+        <li><a href="/privacy/"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>プライバシーポリシー</a></li>
+        <li><a href="/code-signing-policy/"><i class="fa-solid fa-file-signature" aria-hidden="true"></i>コード署名ポリシー</a></li>
       </ul>
     </div>
     <div class="footer-nav-group">

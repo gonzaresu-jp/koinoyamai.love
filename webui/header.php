@@ -251,11 +251,14 @@
             <li class="nav-section-label"><i class="fa-solid fa-play" aria-hidden="true"></i>コンテンツ</li>
             <li><a href="/archive/" rel="noopener noreferrer"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
             <li><a href="/twitter-media/" rel="noopener noreferrer"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
+            <li><a href="/recap/" rel="noopener noreferrer"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
 
             <li class="nav-section-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>情報</li>
             <li><a href="/guide/" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i>使い方・対応一覧</a></li>
             <li><a href="/logs/" rel="noopener noreferrer"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>Update logs</a></li>
             <li><a href="/future/" rel="noopener noreferrer"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
+            <li><a href="/privacy/" rel="noopener noreferrer"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>プライバシーポリシー</a></li>
+            <li><a href="/code-signing-policy/" rel="noopener noreferrer"><i class="fa-solid fa-file-signature" aria-hidden="true"></i>コード署名ポリシー</a></li>
 
             <li class="nav-section-label"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</li>
             <li><a href="/status/" rel="noopener noreferrer"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
