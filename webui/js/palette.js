@@ -16,6 +16,7 @@
     { path: '/download/', name: 'アプリをダウンロード（Android / Windows）', keys: ['download', 'ダウンロード', 'アプリ', 'apk', 'windows', 'win', 'ウィンドウズ', 'android', 'アンドロイド', 'あぷり'] },
     { path: '/future/', name: '今後の開発予定', keys: ['future', '予定', '開発', '計画', 'こんご', 'かいはつ', 'よてい', 'けいかく'] },
     { path: '/guide/', name: '使い方・このサービスについて', keys: ['guide', 'ガイド', '使い方', '対応', 'つかいかた', 'たいおう', 'info', 'について', 'サービス', 'さーびす'] },
+    { path: '/report/', name: '不具合報告', keys: ['report', 'bug', '不具合', '報告', 'ばぐ', 'ふぐあい', 'ほうこく', 'お問い合わせ'] },
   ];
   // 候補に出さない隠しコマンド: 完全一致のみ遷移
   var HIDDEN_PATH = '/admin.html';

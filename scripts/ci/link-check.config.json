@@ -42,6 +42,10 @@
     {
       "prefix": "/admin/",
       "reason": "管理画面（nginx の別 location・認証付き）"
+    },
+    {
+      "prefix": "/report/",
+      "reason": "Cloudflare Workers（workers/report/）でエッジ配信する独立フォーム"
     }
   ],
   "internalSkipSuffixes": [

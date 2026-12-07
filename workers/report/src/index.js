@@ -496,13 +496,19 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
     );
   }
 
-  if (pathname === "/report/style.css" || pathname === "/report/app.js") {
+  const staticAssetMap = {
+    "/report/style.css": { file: "/style.css", cache: "public, max-age=300" },
+    "/report/app.js": { file: "/app.js", cache: "public, max-age=300" },
+    "/report/bg-blur.webp": { file: "/bg-blur.webp", cache: "public, max-age=86400" },
+    "/report/icon.webp": { file: "/icon.webp", cache: "public, max-age=86400" },
+  };
+  if (Object.prototype.hasOwnProperty.call(staticAssetMap, pathname)) {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405);
     }
-    const assetFile = pathname === "/report/style.css" ? "/style.css" : "/app.js";
-    return serveAsset(assetFile, request, env, {
-      "Cache-Control": "public, max-age=300",
+    const entry = staticAssetMap[pathname];
+    return serveAsset(entry.file, request, env, {
+      "Cache-Control": entry.cache,
     });
   }
 

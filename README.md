@@ -166,7 +166,7 @@
 
 - WebUI 内の「不具合報告」
 - フォーム:  
-  https://form.jotform.com/253191048959063
+  https://koinoyamai.love/report/
 
 ---
 

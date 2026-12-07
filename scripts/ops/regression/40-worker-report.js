@@ -62,6 +62,9 @@ module.exports = {
         if (p === "/app.js") {
           return new Response(appJs, { headers: { "Content-Type": "application/javascript; charset=UTF-8" } });
         }
+        if (p === "/bg-blur.webp" || p === "/icon.webp") {
+          return new Response(new Uint8Array([0x52, 0x49, 0x46, 0x46]), { headers: { "Content-Type": "image/webp" } });
+        }
         return new Response("Not Found", { status: 404 });
       },
     };
@@ -101,14 +104,21 @@ module.exports = {
         !pageHtml.includes("__TURNSTILE_SITE_KEY__")
     );
 
-    // 5. GET /report/style.css, /report/app.js & HEAD /report/
+    // 5. GET /report/style.css, /report/app.js, /report/*.webp & HEAD /report/
     const rCss = await handleRequest(new Request("https://koinoyamai.love/report/style.css"), baseEnv, {});
     const rJs = await handleRequest(new Request("https://koinoyamai.love/report/app.js"), baseEnv, {});
+    const rBg = await handleRequest(new Request("https://koinoyamai.love/report/bg-blur.webp"), baseEnv, {});
+    const rIcon = await handleRequest(new Request("https://koinoyamai.love/report/icon.webp"), baseEnv, {});
     const rHead = await handleRequest(new Request("https://koinoyamai.love/report/", { method: "HEAD" }), baseEnv, {});
     const headBody = await rHead.text();
     ok(
-      "GET /report/style.css・app.js が 200 で返り、HEAD /report/ は空ボディ 200 を返す",
-      rCss.status === 200 && rJs.status === 200 && rHead.status === 200 && headBody === ""
+      "GET /report/style.css・app.js・画像アセットが 200 で返り、HEAD /report/ は空ボディ 200 を返す",
+      rCss.status === 200 &&
+        rJs.status === 200 &&
+        rBg.status === 200 &&
+        rIcon.status === 200 &&
+        rHead.status === 200 &&
+        headBody === ""
     );
 
     // 6. マジックバイト検査

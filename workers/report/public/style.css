@@ -1,119 +1,234 @@
 :root {
-  --primary: #B11E7C;
-  --primary-hover: #8f1663;
-  --secondary: #7F2534;
-  --bg: #f0f0f4;
-  --surface: #ffffff;
-  --surface-sub: #f8f6fa;
-  --text: #2c2c3e;
-  --text-muted: #5a5a72;
-  --border: #dcdce6;
-  --badge-bg: #f7e0ef;
+  --color-primary: #B11E7C;
+  --color-primary-hover: #8f1663;
+  --color-secondary: #7F2534;
+  --color-background: #f0f0f4;
+  --color-text: #2c2c3e;
+  --color-text-muted: #5a5a72;
+  --color-light-text: #f7f7fa;
+  --color-highlight-bg: #f7e0ef;
+  --border: rgba(177, 30, 124, 0.2);
+  --border-input: #d6c8d3;
   --ok-bg: #e7f6ed;
   --ok-border: #3a9c63;
   --ok-text: #1c5b37;
   --err-bg: #fdebec;
   --err-border: #c93b46;
   --err-text: #7c1c24;
-  --radius: 14px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --primary: #d955a8;
-    --primary-hover: #e572ba;
-    --bg: #13131b;
-    --surface: #1d1d29;
-    --surface-sub: #262636;
-    --text: #eeeef5;
-    --text-muted: #aaaabf;
-    --border: #35354a;
-    --badge-bg: #46203a;
-    --ok-bg: #173324;
-    --ok-border: #3c9c66;
-    --ok-text: #a5e6c0;
-    --err-bg: #3b1c22;
-    --err-border: #c94c57;
-    --err-text: #f6b6bc;
-  }
 }
 
 *, *::before, *::after {
   box-sizing: border-box;
 }
 
+html {
+  overflow-x: clip;
+  overflow-y: auto;
+}
+
 body {
+  font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+  background-color: var(--color-background);
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
-  background: var(--bg);
-  color: var(--text);
+  padding: 0;
+  color: var(--color-text);
   line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+/* 本番サイトと同一のぼかし背景レイヤー + ベール */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background-image: url('/report/bg-blur.webp');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  transform: translateZ(0);
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 248, 252, 0.32) 0%,
+    rgba(248, 242, 252, 0.20) 55%,
+    rgba(48, 22, 48, 0.32) 100%
+  );
+  pointer-events: none;
 }
 
 .is-hidden {
   display: none !important;
 }
 
-.report-topbar {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+/* スリム白フロストヘッダー（style.css 準拠） */
+header {
+  background: transparent;
+  color: var(--color-text);
+  padding: 0;
+  border-bottom: 1px solid rgba(177, 30, 124, 0.12);
+  box-shadow:
+    0 6px 24px -8px rgba(177, 30, 124, 0.14),
+    0 2px 10px -4px rgba(138, 79, 255, 0.08);
+  position: relative;
+  z-index: 5;
 }
 
-.report-topbar-inner {
-  max-width: 760px;
+header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(255, 255, 255, 0.86);
+  pointer-events: none;
+}
+
+.header-inner {
+  width: 100%;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 12px 16px;
+  padding: 10px 1rem;
+  min-height: 58px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
 }
 
-.report-back-link {
-  color: var(--primary);
+.header-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.header-left img.logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  margin-right: 10px;
+  border: 2px solid rgba(177, 30, 124, 0.32);
+  box-shadow: 0 2px 8px -2px rgba(177, 30, 124, 0.24);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.header-brand-link {
   text-decoration: none;
-  font-weight: 600;
-  font-size: 0.95rem;
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  transition: color 0.18s ease;
 }
 
-.report-back-link:hover {
-  text-decoration: underline;
+.header-brand-link:hover {
+  color: var(--color-primary);
+}
+
+.header-left h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
 }
 
 .report-edge-badge {
-  font-size: 0.8rem;
+  margin-left: 10px;
+  font-size: 0.78rem;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--color-highlight-bg);
+  color: var(--color-primary);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.report-header-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.report-header-nav a {
+  text-decoration: none;
+  color: var(--color-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(177, 30, 124, 0.16);
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.report-header-nav a:hover {
+  background: var(--color-highlight-bg);
+  color: var(--color-primary);
+}
+
+/* メインカード（guide.css .service-intro 準拠） */
+.report-main {
+  width: 100%;
+  max-width: 820px;
+  margin: 24px auto 40px;
+  padding: 0 16px;
+  flex: 1;
+}
+
+.service-intro.report-card {
+  background: rgba(250, 250, 250, 0.90);
+  color: #1a1a2a;
+  border-radius: 12px;
+  padding: 28px 30px;
+  line-height: 1.75;
+  border: 1px solid rgba(177, 30, 124, 0.16);
+  box-shadow:
+    0 12px 32px -12px rgba(44, 24, 48, 0.18),
+    0 4px 14px -4px rgba(177, 30, 124, 0.10);
+}
+
+.report-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.service-intro h1 {
+  font-size: 1.45rem;
+  color: var(--color-primary);
+  margin: 0;
+  border-left: 5px solid var(--color-primary);
+  padding-left: 12px;
+  line-height: 1.3;
+}
+
+.report-independent-pill {
+  font-size: 0.78rem;
   padding: 3px 10px;
   border-radius: 999px;
-  background: var(--badge-bg);
-  color: var(--primary);
-  font-weight: 600;
-}
-
-.report-main {
-  max-width: 760px;
-  margin: 24px auto 48px;
-  padding: 0 16px;
-}
-
-.report-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 28px 24px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
-}
-
-.report-hero h1 {
-  margin: 0 0 8px;
-  font-size: 1.5rem;
-  line-height: 1.3;
+  background: var(--color-highlight-bg);
+  color: var(--color-primary);
+  font-weight: 700;
 }
 
 .report-lead {
   margin: 0 0 20px;
-  color: var(--text-muted);
-  font-size: 0.95rem;
+  color: var(--color-text-muted);
+  font-size: 0.94rem;
 }
 
 .report-banner {
@@ -121,7 +236,11 @@ body {
   padding: 14px 16px;
   border-radius: 10px;
   border: 1px solid transparent;
-  font-size: 0.95rem;
+  font-size: 0.94rem;
+}
+
+.report-banner p {
+  margin: 4px 0;
 }
 
 .report-banner.is-ok {
@@ -162,18 +281,19 @@ body {
 }
 
 .report-field label {
-  font-weight: 600;
+  font-weight: 700;
   font-size: 0.95rem;
+  color: var(--color-text);
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
 .badge-required {
-  font-size: 0.75rem;
-  padding: 1px 7px;
+  font-size: 0.72rem;
+  padding: 1px 8px;
   border-radius: 999px;
-  background: var(--primary);
+  background: var(--color-primary);
   color: #fff;
   font-weight: 700;
 }
@@ -184,30 +304,31 @@ body {
   width: 100%;
   min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   border-radius: 10px;
-  background: var(--surface);
-  color: var(--text);
+  background: #ffffff;
+  color: #1f1f2e;
   font: inherit;
 }
 
 .report-field input[type="file"] {
-  padding: 8px 0;
-  color: var(--text);
+  padding: 6px 0;
+  color: var(--color-text);
   font: inherit;
 }
 
 .report-field input:focus,
 .report-field select:focus,
 .report-field textarea:focus {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(177, 30, 124, 0.18);
 }
 
 .field-hint {
   margin: 0;
   font-size: 0.82rem;
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .screenshot-list {
@@ -226,15 +347,15 @@ body {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--surface-sub);
+  background: #ffffff;
 }
 
 .screenshot-thumb {
   width: 56px;
   height: 56px;
-  object-fit: cover;
   border-radius: 6px;
   border: 1px solid var(--border);
+  background: #f5eff4;
 }
 
 .screenshot-meta {
@@ -248,17 +369,18 @@ body {
   padding: 4px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
+  background: var(--color-highlight-bg);
+  color: var(--color-primary);
   cursor: pointer;
   font: inherit;
+  font-weight: 600;
   font-size: 0.8rem;
 }
 
 .report-diag-box {
-  padding: 14px;
+  padding: 14px 16px;
   border-radius: 10px;
-  background: var(--surface-sub);
+  background: #ffffff;
   border: 1px solid var(--border);
 }
 
@@ -274,37 +396,41 @@ body {
 .diag-toggle input {
   width: 18px;
   height: 18px;
-  margin-top: 2px;
-  accent-color: var(--primary);
+  margin-top: 3px;
+  accent-color: var(--color-primary);
 }
 
 .diag-details {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .diag-details summary {
   cursor: pointer;
   font-size: 0.85rem;
-  color: var(--text-muted);
+  color: var(--color-primary);
+  font-weight: 600;
 }
 
 .diag-preview {
   margin: 8px 0 0;
-  padding: 10px;
+  padding: 10px 12px;
   border-radius: 8px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: #f7f4f9;
+  border: 1px solid rgba(177, 30, 124, 0.14);
   font-size: 0.78rem;
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-word;
+  color: #2c2c3e;
 }
 
 .report-privacy-note {
   padding: 14px 16px;
   border-radius: 10px;
-  background: var(--badge-bg);
+  background: var(--color-highlight-bg);
+  border-left: 4px solid var(--color-primary);
   font-size: 0.88rem;
+  color: #2c1e2a;
 }
 
 .report-privacy-note p {
@@ -312,8 +438,8 @@ body {
 }
 
 .report-privacy-note a {
-  color: var(--primary);
-  font-weight: 600;
+  color: var(--color-primary);
+  font-weight: 700;
 }
 
 .turnstile-slot {
@@ -327,19 +453,22 @@ body {
 
 .btn-submit {
   min-height: 48px;
-  padding: 12px 28px;
+  padding: 12px 30px;
   border: none;
-  border-radius: 10px;
-  background: var(--primary);
-  color: #fff;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--color-primary), #9b1a6c);
+  color: #ffffff;
   font: inherit;
   font-weight: 700;
   font-size: 1rem;
   cursor: pointer;
+  box-shadow: 0 6px 18px -4px rgba(177, 30, 124, 0.42);
+  transition: transform 0.15s ease, filter 0.15s ease;
 }
 
 .btn-submit:hover:not(:disabled) {
-  background: var(--primary-hover);
+  filter: brightness(1.06);
+  transform: translateY(-1px);
 }
 
 .btn-submit:disabled {
@@ -349,18 +478,68 @@ body {
 
 .report-fallback {
   margin-top: 22px;
-  padding-top: 16px;
+  padding-top: 14px;
   border-top: 1px solid var(--border);
-  font-size: 0.85rem;
-  color: var(--text-muted);
+  font-size: 0.86rem;
+  color: var(--color-text-muted);
 }
 
 .report-fallback a {
-  color: var(--primary);
+  color: var(--color-primary);
+  font-weight: 600;
 }
 
-@media (max-width: 600px) {
-  .report-card {
+/* フッター（style.css 帯スタイル準拠） */
+footer {
+  padding: 16px;
+  color: var(--color-light-text);
+  text-align: center;
+  z-index: 1;
+  margin-top: auto;
+  font-size: 14px;
+}
+
+.footer-pill-nav {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 16px;
+  padding: 8px 18px;
+  border-radius: 14px;
+  background: rgba(52, 28, 60, 0.72);
+  margin-bottom: 10px;
+}
+
+.footer-pill-nav a {
+  color: #ffffff;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.footer-pill-nav a:hover {
+  text-decoration: underline;
+}
+
+footer > p {
+  display: table;
+  margin: 0 auto;
+  padding: 2px 14px;
+  border-radius: 999px;
+  background: rgba(52, 28, 60, 0.72);
+  font-weight: 600;
+}
+
+footer > p a {
+  color: #ffffff;
+  text-decoration: none;
+}
+
+@media (max-width: 640px) {
+  .report-header-nav {
+    display: none;
+  }
+  .service-intro.report-card {
     padding: 20px 16px;
   }
   .btn-submit {

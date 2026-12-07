@@ -1,13 +1,14 @@
 [
   {
     "date": "2026-12-08",
-    "lines": "73,636",
+    "lines": "73,837",
     "details": {
       "change": [
         "セキュリティ設定（CSP の style-src / style-src-attr）を厳格化し、すべてのページでインラインスタイルの実行を禁止しました。",
         "Android アプリやスマートフォン環境でのスクロール時の引っかかりを軽減し、操作反応を改善しました。",
         "「このサービスについて」ページを「使い方・このサービスについて」（/guide/）へ統合しました。",
-        "本体サーバーと独立して動作する Cloudflare Workers 版の不具合報告フォーム（workers/report/）を構築しました（Turnstile・スクリーンショット添付・Discord／GitHub Issues 連携対応）。"
+        "本体サーバーと独立して動作する Cloudflare Workers 版の不具合報告フォーム（workers/report/）を構築しました（Turnstile・スクリーンショット添付・Discord／GitHub Issues 連携対応）。",
+        "「不具合報告」リンクを Cloudflare Workers 上の独立フォーム（/report/）へ切り替えました。"
       ]
     }
   },

@@ -6,26 +6,40 @@
   <meta name="robots" content="noindex">
   <meta name="turnstile-site-key" content="__TURNSTILE_SITE_KEY__">
   <title>不具合報告 | まいちゃん通知</title>
+  <link rel="icon" href="/report/icon.webp" type="image/webp">
   <link rel="stylesheet" href="/report/style.css">
   <script src="/report/app.js" defer></script>
 </head>
 <body>
-  <header class="report-topbar">
-    <div class="report-topbar-inner">
-      <a class="report-back-link" href="/">&larr; まいちゃん通知トップへ戻る</a>
-      <span class="report-edge-badge">独立フォーム（本体停止時も受付可）</span>
+  <header>
+    <div class="header-inner">
+      <div class="header-left">
+        <img src="/report/icon.webp" alt="まいちゃんロゴ" class="logo" width="36" height="36">
+        <a href="/" class="header-brand-link">
+          <h2>まいちゃん通知</h2>
+        </a>
+        <span class="report-edge-badge">不具合報告</span>
+      </div>
+      <nav class="report-header-nav" aria-label="主要ページ">
+        <a href="/">トップ</a>
+        <a href="/guide/">使い方</a>
+        <a href="/status/">稼働状況</a>
+      </nav>
     </div>
   </header>
 
   <main class="report-main">
-    <section class="report-card">
-      <header class="report-hero">
-        <h1>不具合報告・ご要望</h1>
+    <section class="service-intro report-card">
+      <div class="report-hero">
+        <div class="report-title-row">
+          <h1>不具合報告・ご要望</h1>
+          <span class="report-independent-pill">本体停止時も受付可</span>
+        </div>
         <p class="report-lead">
           「通知が届かない」「表示がおかしい」「配信情報が間違っている」などをお知らせください。
           このページは本体サーバーから独立して動作しているため、サーバー障害時にも送信できます。
         </p>
-      </header>
+      </div>
 
       <div id="status-banner" class="report-banner is-hidden" role="status" aria-live="polite"></div>
 
@@ -143,14 +157,24 @@
         </div>
       </form>
 
-      <footer class="report-fallback">
+      <div class="report-fallback">
         <p>
           送信がうまくいかない場合は、直接
           <a href="https://github.com/gonzaresu-jp/koinoyamai.love/issues/new" target="_blank" rel="noopener noreferrer">GitHub Issues で新規報告</a>
           もご利用いただけます。
         </p>
-      </footer>
+      </div>
     </section>
   </main>
+
+  <footer>
+    <nav class="footer-pill-nav" aria-label="サイト内リンク">
+      <a href="/">ホーム</a>
+      <a href="/guide/">使い方・このサービスについて</a>
+      <a href="/status/">システム稼働状況</a>
+      <a href="/download/">アプリをダウンロード</a>
+    </nav>
+    <p><a href="/">まいちゃん通知</a></p>
+  </footer>
 </body>
 </html>
