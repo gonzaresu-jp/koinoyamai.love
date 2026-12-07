@@ -330,7 +330,6 @@ function initHamburgerMenu() {
         toggleMenu(true);
         trackingForOpen = false;
         pointerActive = false;
-        if (e.cancelable) e.preventDefault();
         return;
       }
 
@@ -338,7 +337,6 @@ function initHamburgerMenu() {
         toggleMenu(false);
         trackingForClose = false;
         pointerActive = false;
-        if (e.cancelable) e.preventDefault();
         return;
       }
     }
@@ -351,12 +349,12 @@ function initHamburgerMenu() {
 
     if ("ontouchstart" in window) {
       document.addEventListener("touchstart", onPointerDown, { passive: true });
-      document.addEventListener("touchmove", onPointerMove, { passive: false });
+      document.addEventListener("touchmove", onPointerMove, { passive: true });
       document.addEventListener("touchend", onPointerUp, { passive: true });
       document.addEventListener("touchcancel", onPointerUp, { passive: true });
     } else if (window.PointerEvent) {
       document.addEventListener("pointerdown", onPointerDown, { passive: true });
-      document.addEventListener("pointermove", onPointerMove, { passive: false });
+      document.addEventListener("pointermove", onPointerMove, { passive: true });
       document.addEventListener("pointerup", onPointerUp, { passive: true });
       document.addEventListener("pointercancel", onPointerUp, { passive: true });
     }

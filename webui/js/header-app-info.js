@@ -95,6 +95,7 @@
 
   function initAppInfo() {
     var android = isAndroidApp();
+    if (android) document.documentElement.classList.add("is-android-app");
     var windows = !android && isWindowsApp();
     if (!android && !windows) return;
 
