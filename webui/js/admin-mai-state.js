@@ -16,24 +16,24 @@
   const pctTxt = (v) => (v == null ? "-" : Math.round(v * 100) + "%");
 
   function block(title, inner, note) {
-    return `<div style="background:#fff; border:1px solid #eee; border-radius:12px; padding:12px 14px;">
-      <div style="font-weight:800; font-size:.9rem; color:${SUB}; margin-bottom:6px;">${esc(title)}</div>
-      ${note ? `<div style="color:#888; font-size:.72rem; margin:-2px 0 8px;">${note}</div>` : ""}
+    return `<div class="adm-card">
+      <div class="adm-card-title">${esc(title)}</div>
+      ${note ? `<div class="adm-card-note adm-card-note--tight">${note}</div>` : ""}
       ${inner}
     </div>`;
   }
 
   function card(title, icon, value, note, color) {
-    return `<div style="flex:1; min-width:170px; background:#faf5f8; border:1px solid #f0dae4; border-radius:12px; padding:12px 14px;">
-      <div style="font-size:.76rem; color:#8a5570; font-weight:700;"><i class="fa-solid ${icon}"></i> ${esc(title)}</div>
-      <div style="font-size:1.5rem; font-weight:800; color:${color || "#2c2c3e"}; line-height:1.3;">${value}</div>
-      <div style="font-size:.72rem; color:#888; line-height:1.5;">${note}</div>
+    return `<div class="adm-kpi-card adm-kpi-card--wide">
+      <div class="adm-kpi-label"><i class="fa-solid ${icon}"></i> ${esc(title)}</div>
+      <div class="adm-kpi-value"${color ? ` data-color="${esc(color)}"` : ""}>${value}</div>
+      <div class="adm-kpi-note">${note}</div>
     </div>`;
   }
 
   function legend(ids) {
-    return `<div style="display:flex; gap:12px; flex-wrap:wrap; font-size:.72rem; color:#666; margin-top:6px;">` +
-      ids.map((p) => `<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${PCOLOR[p]};margin-right:4px;"></i>${PLABEL[p] || p}</span>`).join("") + `</div>`;
+    return `<div class="adm-legend">` +
+      ids.map((p) => `<span><i class="adm-legend-swatch" data-bg="${esc(PCOLOR[p])}"></i>${PLABEL[p] || p}</span>`).join("") + `</div>`;
   }
 
   // ---- 気圧の低下リスク（Open-Meteo予測。管理画面専用で通知には接続しない）
@@ -53,8 +53,8 @@
     const cColor = st.condition === "注意" ? "#d9534f" : st.condition === "ややサインあり" ? "#c98a00" : "#2e9e6b";
     const ratio = (r) => (r == null ? "-" : "×" + r);
     const senti = st.sentimentRecent == null ? "-" : (st.sentimentRecent >= 0 ? "+" : "") + st.sentimentRecent;
-    return `<div style="display:flex; gap:10px; flex-wrap:wrap;">` +
-      card("配信意欲（推定）", "fa-fire", `${m}<span style="font-size:.9rem;"> / 100</span>`,
+    return `<div class="adm-kpi-row">` +
+      card("配信意欲（推定）", "fa-fire", `${m}<span class="adm-kpi-unit"> / 100</span>`,
         `${mLabel}・配信頻度 ${ratio(st.streamRatio)}・ツイート量 ${ratio(st.tweetRatio)}（直近2週 ÷ ふだん）`, mColor) +
       card("体調サイン", "fa-heart-pulse", esc(st.condition),
         st.signals.length ? st.signals.map(esc).join("<br>") : "体調関連の言葉・深夜投稿・感情・配信頻度に目立った変化はありません", cColor) +
@@ -82,7 +82,7 @@
       g += `<text x="${x + colW / 2}" y="${top + barMaxH + 16}" text-anchor="middle" font-size="11" fill="${d.planned.length ? PRIMARY : "#666"}" font-weight="${d.planned.length ? 700 : 400}">${esc(sub)}</text>`;
       g += `<text x="${x + colW / 2}" y="${top + barMaxH + 30}" text-anchor="middle" font-size="10" fill="#888">${d.hour == null ? "" : d.hour + "時ごろ"}</text>`;
     });
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;" role="img" aria-label="7日間の配信見込み">${g}</svg>`;
+    return `<svg class="ai-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="7日間の配信見込み">${g}</svg>`;
   }
 
   // ---- 曜日×プラットフォーム（積み上げ横棒 + 配信があった週の割合）
@@ -105,7 +105,7 @@
       g += `<text x="${w - 2}" y="${y + 13}" text-anchor="end" font-size="11" fill="#666">配信した週 ${Math.round(r.streamRate * 100)}%${r.topPlatform ? "・" + esc(PLABEL[r.topPlatform]) : ""}</text>`;
     });
     const h = wp.rows.length * rowH + 8;
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;" role="img" aria-label="曜日別の配信プラットフォーム">${g}</svg>`;
+    return `<svg class="ai-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="曜日別の配信プラットフォーム">${g}</svg>`;
   }
 
   // ---- 開始時刻×プラットフォーム（積み上げ縦棒・5時始まり）
@@ -126,7 +126,7 @@
       }
       g += `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${h - 3}" text-anchor="middle" font-size="9" fill="#666">${hr}</text>`;
     });
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;" role="img" aria-label="開始時刻別の配信数">${g}</svg>`;
+    return `<svg class="ai-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="開始時刻別の配信数">${g}</svg>`;
   }
 
   // ---- 週ごとの推移（配信数の積み上げ棒 + 感情の折れ線）
@@ -157,13 +157,13 @@
     pts.forEach((p) => { if (p) path += (path ? " L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); });
     if (path) g += `<path d="${path}" fill="none" stroke="${PRIMARY}" stroke-width="2" stroke-dasharray="4 3"></path>`;
     pts.forEach((p, i) => { if (p) g += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.5" fill="${PRIMARY}"><title>${weeks[i].weekStart}〜 感情 ${weeks[i].sentiment}（${weeks[i].sentimentN}件）</title></circle>`; });
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;" role="img" aria-label="週ごとの配信数と感情">${g}</svg>`;
+    return `<svg class="ai-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="週ごとの配信数と感情">${g}</svg>`;
   }
 
   function wdToggle() {
     const opts = [["recent", "直近3か月"], ["sinceLog", "全プラットフォームの記録がある期間"], ["youtubeAll", "YouTube 全期間"]];
-    return `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">` + opts.map(([k, l]) =>
-      `<button type="button" data-wd="${k}" style="border:1px solid ${k === wdMode ? PRIMARY : "#ddd"}; background:${k === wdMode ? PRIMARY : "#fff"}; color:${k === wdMode ? "#fff" : "#666"}; border-radius:999px; padding:3px 12px; font-size:.74rem; cursor:pointer;">${l}</button>`).join("") + `</div>`;
+    return `<div class="adm-pill-row">` + opts.map(([k, l]) =>
+      `<button type="button" class="adm-pill${k === wdMode ? " is-active" : ""}" data-wd="${k}">${l}</button>`).join("") + `</div>`;
   }
 
   function render() {
@@ -174,11 +174,11 @@
     const wpPlats = wdMode === "youtubeAll" ? ["youtube"] : plats;
     const health = st.healthTweets.length
       ? block("体調に関する言葉が入ったツイート（直近2週）", st.healthTweets.map((t) =>
-          `<div style="font-size:.8rem; color:#444; padding:3px 0; border-bottom:1px dashed #eee;"><span style="color:#999; margin-right:8px;">${esc(t.date)}</span>${esc(t.text)}</div>`).join(""))
+          `<div class="adm-health-tweet"><span class="adm-health-date">${esc(t.date)}</span>${esc(t.text)}</div>`).join(""))
       : "";
     root.innerHTML =
-      `<div style="color:#888; font-size:.74rem;">${esc(d.note)}・更新 ${esc(new Date(d.generated_at).toLocaleString("ja-JP"))}
-        <button type="button" id="mai-state-refresh" style="margin-left:8px; border:1px solid #ddd; background:#fff; border-radius:999px; padding:1px 10px; font-size:.72rem; cursor:pointer;"><i class="fa-solid fa-arrows-rotate"></i> 再計算</button></div>` +
+      `<div class="adm-meta-row">${esc(d.note)}・更新 ${esc(new Date(d.generated_at).toLocaleString("ja-JP"))}
+        <button type="button" id="mai-state-refresh" class="adm-refresh-btn"><i class="fa-solid fa-arrows-rotate"></i> 再計算</button></div>` +
       stateCards(st, d.pressure) +
       block("これから7日間の配信見込み", forecastSvg(d.forecast) + legend(plats.concat(["twitter"])),
         "直近12週の曜日ごとの配信実績 × いまの活動量（配信頻度）から算出。配信予定が登録されている日は 95% 表示") +
@@ -187,8 +187,10 @@
         (wdMode !== "youtubeAll" ? `・ツイキャス/Twitch は通知ログ（${esc(d.sources.platformLogSince)}〜）から集計` : "")) +
       block("配信の開始時刻", hourSvg(wp.hours, wpPlats) + legend(wpPlats), "上の期間と同じ・横軸は5時始まり") +
       block("週ごとの推移（直近26週）", weeklySvg(d.weekly, plats) + legend(plats) +
-        `<div style="font-size:.72rem; color:#888; margin-top:4px;"><span style="color:${PRIMARY};">- - ●</span> ツイートの感情（上ほどポジティブ）</div>`) +
+        `<div class="adm-sentiment-note"><span class="adm-sentiment-dot">- - ●</span> ツイートの感情（上ほどポジティブ）</div>`) +
       health;
+    root.querySelectorAll("[data-color]").forEach((el) => { el.style.color = el.dataset.color; });
+    root.querySelectorAll("[data-bg]").forEach((el) => { el.style.background = el.dataset.bg; });
     root.querySelectorAll("[data-wd]").forEach((b) => b.addEventListener("click", () => { wdMode = b.dataset.wd; render(); }));
     const rf = document.getElementById("mai-state-refresh");
     if (rf) rf.addEventListener("click", () => load(true));
@@ -197,11 +199,11 @@
   async function load(force) {
     try {
       const r = await fetch("/api/admin/mai-state" + (force ? "?refresh=1" : ""), { credentials: "include" });
-      if (!r.ok) { root.innerHTML = `<div style="color:#c0392b; font-size:.84rem;">活動傾向を取得できませんでした (HTTP ${r.status})</div>`; return; }
+      if (!r.ok) { root.innerHTML = `<div class="adm-error">活動傾向を取得できませんでした (HTTP ${r.status})</div>`; return; }
       data = await r.json();
       render();
     } catch (e) {
-      root.innerHTML = `<div style="color:#c0392b; font-size:.84rem;">通信エラー: ${esc(e.message)}</div>`;
+      root.innerHTML = `<div class="adm-error">通信エラー: ${esc(e.message)}</div>`;
     }
   }
   load(false);

@@ -123,22 +123,20 @@
     - 外部 JS は `cdnjs.cloudflare.com`（wave の pixi.js）と `unpkg.com`
       （test の lottie-player）を使うため許可している。
     - インライン script / ハンドラの外部化は完了（PR #132）。回帰テスト [21] で再混入を防いでいる。
-  - **CSP の style は `style-src-elem` / `style-src-attr` に分割（2026-11-29、PR #143 → 段階 2）**:
+  - **CSP の style は `'unsafe-inline'` 完全撤去済み（2026-12-08、段階 3）**:
     - `style-src-elem 'self' https://fonts.googleapis.com` … **インライン `<style>` 要素は禁止**。
       `<style>` はセレクタを使った CSS インジェクション（属性値の外部送信）の経路になるため。
       ページ固有の CSS は `webui/css/*.css`、全ページ共通は `webui/style.css`（`style.min.css` にビルド）へ書く。
       **JS で `document.createElement('style')` を使わない**（回帰テスト [21] が検出する）。
-    - `style-src-attr 'unsafe-inline'` … `style=""` 属性だけ当面許可（セレクタを持てず低リスク）。
-      JS の `el.style.x = …` / `style.cssText` は CSSOM 操作で CSP の対象外。
-    - `style-src`（`'unsafe-inline'` 付き）は `-elem` / `-attr` 未対応ブラウザ用のフォールバック。
+    - `style-src-attr 'none'` … **インライン `style=""` 属性も禁止**。表示切替は `.u-hidden`（詳細度 `(0,3,0)` の `:root .u-hidden.u-hidden`）等のクラスまたは JS での CSSOM 代入（`el.style.x = …` / `el.style.setProperty`）を使う。
+      `setAttribute('style', ...)` と `.style.cssText` も段階 3 で全廃し回帰テスト [21] で禁止した。
+    - `style-src 'self' https://fonts.googleapis.com` … `-elem` / `-attr` 未対応ブラウザ用フォールバックからも `'unsafe-inline'` を撤去済み。
     - **スニペットは 2 種類**: koinoyamai.love の webui / admin は `mai-security-headers.conf`（上記の厳しい CSP）、
       それ以外のアプリ（app.honna-yuzuki.com の squiish / 3d-analyzer、plik、media、`/upload/`）は
       `ext-security-headers.conf`（従来の CSP）。外部ビルド成果物が `<style>` を持つため（実測）。
       **新しい location を足すときは、配信するものに合わせてどちらかを include する**。
-    - **future work**: `style=""` 属性（HTML 約 70・JS テンプレート約 180 箇所。admin 系が大半）を
-      クラスへ置き換え、`style-src-attr` と `style-src` の `'unsafe-inline'` を外す。
-    - CSP を変更するときは **headless Chrome で 11 ページの実測**を必ず行う
-      （`grep -c "<script>" webui/*.php` だけでは判定できない）。
+    - CSP を変更するときは **headless Chrome で公開・管理ページの実測**を必ず行う
+      （静的 grep だけでは動的生成・外部ライブラリ違反を判定できない）。
   - **Node API へ proxy する Location は include しない**（API 側は helmet が同等のヘッダを返す。
     二重になると CSP が intersection になる）。
   - **新しい Location を追加したら include 漏れを確認すること**（`curl -I` で実ヘッダを見る）。

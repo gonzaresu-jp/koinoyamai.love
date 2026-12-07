@@ -65,8 +65,8 @@
     document.querySelectorAll('.arc-tab').forEach((b) => b.classList.remove('is-active'));
     btn.classList.add('is-active');
     const tab = btn.dataset.tab;
-    $('arc-pane-cats').style.display = tab === 'cats' ? '' : 'none';
-    $('arc-pane-deleted').style.display = tab === 'deleted' ? '' : 'none';
+    $('arc-pane-cats').classList.toggle('u-hidden', tab !== 'cats');
+    $('arc-pane-deleted').classList.toggle('u-hidden', tab !== 'deleted');
     // 初回だけ読み込む（以前は一覧が空のため条件が成立せず、再読み込みを押すまで「読み込み中...」のままだった）
     if (tab === 'deleted' && !deletedLoaded) loadDeleted();
   });
@@ -152,7 +152,7 @@
       renderCats();
       renderPagination();
     }).catch((e) => {
-      info.innerHTML = `<span style="color:#b3261e">読み込みエラー: ${esc(e.message)}</span>`;
+      info.innerHTML = `<span class="arc-err-text">読み込みエラー: ${esc(e.message)}</span>`;
       listEl.innerHTML = '';
       setStatus('一覧を取得できませんでした', 'error');
       renderPagination();
@@ -196,7 +196,7 @@
           <a class="btn-secondary" href="https://www.youtube.com/watch?v=${esc(v.video_id)}" target="_blank" rel="noopener">▶ YT</a>
           <button type="button" class="btn-secondary arc-edit" data-id="${esc(v.video_id)}">✏️ 詳細編集</button>
         </div>
-        <div class="arc-editor" data-editor="${esc(v.video_id)}" style="display:none;"></div>
+        <div class="arc-editor u-hidden" data-editor="${esc(v.video_id)}"></div>
       </div>`;
     }).join('');
     listEl.innerHTML = rows || '<div class="arc-info">該当なし</div>';
@@ -205,7 +205,7 @@
 
   function updateBatchBar() {
     $('arc-batch-num').textContent = selected.size + ' 件選択';
-    $('arc-batchbar').style.display = selected.size ? '' : 'none';
+    $('arc-batchbar').classList.toggle('u-hidden', !selected.size);
     const selAll = $('arc-batch-selall');
     selAll.checked = curVideos.length > 0 && curVideos.every((v) => selected.has(v.video_id));
   }
@@ -306,13 +306,13 @@
   }
 
   async function openEditor(videoId, holderEl) {
-    holderEl.style.display = '';
+    holderEl.classList.remove('u-hidden');
     holderEl.innerHTML = '読み込み中...';
     let detail;
     try {
       detail = await api('/api/admin/archive/video/' + videoId);
     } catch (e) {
-      holderEl.innerHTML = `<span style="color:#b3261e">詳細取得エラー: ${esc(e.message)}</span>`;
+      holderEl.innerHTML = `<span class="arc-err-text">詳細取得エラー: ${esc(e.message)}</span>`;
       return;
     }
     const current = Array.isArray(detail.categories) ? detail.categories.filter((c) => c) : [];
@@ -331,7 +331,7 @@
       </div>
       <div class="form-group">
         <label>カテゴリ（このリストで選択）</label>
-        <div class="cat-opts">${union.map((c) => box(c, current.includes(c))).join('') || '<span style="color:#888">カテゴリ候補がありません</span>'}</div>
+        <div class="cat-opts">${union.map((c) => box(c, current.includes(c))).join('') || '<span class="arc-muted-note">カテゴリ候補がありません</span>'}</div>
       </div>
       <div class="form-group">
         <label>新しいカテゴリを追加</label>
@@ -362,7 +362,7 @@
         setStatus('保存エラー: ' + e.message, 'error');
       }
     });
-    holderEl.querySelector('[data-cat-close]').addEventListener('click', () => { holderEl.style.display = 'none'; });
+    holderEl.querySelector('[data-cat-close]').addEventListener('click', () => { holderEl.classList.add('u-hidden'); });
   }
 
   // --- 削除済み動画タブ ---
@@ -389,14 +389,14 @@
             <button type="button" class="btn-primary arc-gen" data-id="${esc(v.video_id)}">🤖 要約を生成</button>
             <button type="button" class="event-btn event-btn-danger arc-purge" data-id="${esc(v.video_id)}">🗑 完全削除</button>
           </div>
-          <div class="arc-editor" data-editor="${esc(v.video_id)}" style="display:none;"></div>
+          <div class="arc-editor u-hidden" data-editor="${esc(v.video_id)}"></div>
         </div>`).join('') || '<div class="arc-info">削除済み動画の登録はありません</div>';
 
       videos.forEach((v) => {
         fetchBadges(v.video_id);
       });
     } catch (e) {
-      listEl.innerHTML = `<div class="arc-info" style="color:#b3261e">読み込みエラー: ${esc(e.message)}</div>`;
+      listEl.innerHTML = `<div class="arc-info arc-err-text">読み込みエラー: ${esc(e.message)}</div>`;
     }
   }
 

@@ -242,8 +242,8 @@
           sizeKB = (combined.size / 1024).toFixed(0);
           if (lastUrl) URL.revokeObjectURL(lastUrl);
           lastUrl = URL.createObjectURL(combined);
-          if (dl) { dl.href = lastUrl; dl.style.display = ""; }
-          if (audioEl) { audioEl.src = lastUrl; audioEl.style.display = ""; }
+          if (dl) { dl.href = lastUrl; dl.classList.remove("u-hidden"); }
+          if (audioEl) { audioEl.src = lastUrl; audioEl.classList.remove("u-hidden"); }
         }
       } catch (e) { /* 結合に失敗しても再生は済んでいる */ }
       setStatus(`完成！ 再生開始 ${ firstAudioAt !== null ? (firstAudioAt / 1000).toFixed(1) : "-" } 秒／全 ${ total } 秒（${ sizeKB } KB・${ segs.length } 文）`);

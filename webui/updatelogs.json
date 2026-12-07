@@ -1,5 +1,14 @@
 [
   {
+    "date": "2026-12-08",
+    "lines": "74,482",
+    "details": {
+      "change": [
+        "セキュリティ設定（CSP の style-src / style-src-attr）を厳格化し、すべてのページでインラインスタイルの実行を禁止しました。"
+      ]
+    }
+  },
+  {
     "date": "2026-12-07",
     "lines": "74,204",
     "evaluation": {
