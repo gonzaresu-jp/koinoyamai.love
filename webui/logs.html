@@ -598,6 +598,56 @@
                                 <i class="fa-solid fa-code" aria-hidden="true"></i>
                                 <span>74,133 lines</span>
                             </div>
+                            <section class="log-category log-eval">
+                                <p class="log-cat-badge eval">
+                                    <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+                                    品質評価
+                                </p>
+                                <div class="log-eval-total">
+                                    <span class="log-eval-total-num"><strong>4.08</strong> / 5</span>
+                                    <span class="log-eval-target met">目標 4.0 達成</span>
+                                    <span class="log-eval-diff up">前回 3.89 から +0.19</span>
+                                </div>
+                                <p class="log-eval-summary">サイトの品質を、通知の信頼性・使いやすさ・表示速度・安全性など 6 項目で定期的に評価しています（第 3 回）。前回から 0.19 点上がり、目標の 4.0 点（4.08）を達成しました。</p>
+                                <div class="log-eval-table-wrap">
+                                    <table class="log-eval-table">
+                                        <thead><tr><th scope="col">項目（配点）</th><th scope="col">点数</th><th scope="col">主な根拠</th></tr></thead>
+                                        <tbody>
+                                        <tr>
+                                            <th scope="row">通知の信頼性・運用<span class="log-eval-weight">25%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:72.5%"></span></span><strong>3.9</strong></td>
+                                            <td class="log-eval-note">回帰テストを 610 件へ拡充し送信失敗率の集計も実装しました。期間中に実通知の発生がなかったため、遅延と失敗率の実測は次回以降の確定（暫定評価）となります</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">使いやすさ<span class="log-eval-weight">20%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:70%"></span></span><strong>3.8</strong></td>
+                                            <td class="log-eval-note">テストページの崩れやメニュー開閉、Android アプリのアラーム設定欄を修正し、1 年のまとめ等の新機能を追加しました。新設ページへのフッター・メニュー導線を今後整えます</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">内容の正確さ・鮮度<span class="log-eval-weight">15%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:72.5%"></span></span><strong>3.9</strong></td>
+                                            <td class="log-eval-note">アーカイブ一覧初期表示の画像 404 と 100 本表示上限を解消し、ハイブリッド検索を導入しました。通常のキーワード検索では一部高頻度語で時間切れが残るため改善を続けます</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">表示速度<span class="log-eval-weight">15%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:72.5%"></span></span><strong>3.9</strong></td>
+                                            <td class="log-eval-note">背景処理の見直しでトップの主要表示速度が約 5.3 秒から約 2.5 秒へ改善し、サービス案内ページは 96 点になりました。トップのさらなる軽量化を進めます</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">セキュリティ・プライバシー<span class="log-eval-weight">15%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:87.5%"></span></span><strong>4.5</strong></td>
+                                            <td class="log-eval-note">プライバシーポリシーを新設し保存データの説明を整え、セキュリティ検査の指摘もすべて解消しました</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">アクセシビリティ・サポート<span class="log-eval-weight">10%</span></th>
+                                            <td class="log-eval-score"><span class="log-eval-bar" aria-hidden="true"><span style="width:100%"></span></span><strong>5.0</strong></td>
+                                            <td class="log-eval-note">主要 3 ページで Lighthouse Accessibility 100 を維持し、メニューのキーボード操作にも対応しました</td>
+                                        </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="log-eval-link"><a href="https://github.com/gonzaresu-jp/koinoyamai.love/issues/240" target="_blank" rel="noopener noreferrer">評価の詳細（GitHub） <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a></p>
+                            </section>
                                 <section class="log-category">
                                     <p class="log-cat-badge add">
                                         <i class="fa-solid fa-plus" aria-hidden="true"></i>
