@@ -1,0 +1,56 @@
+name: バグ報告
+description: 不具合の報告はこちら
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        バグの報告ありがとうございます。分かる範囲で構いませんので、各項目を埋めてください。
+  - type: textarea
+    id: summary
+    attributes:
+      label: 概要
+      description: 何が起きたかを教えてください
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順
+      description: どのページで、どう操作すると起きるか
+      placeholder: |
+        1. 〜のページを開く
+        2. 〜を押す
+        3. 〜になる
+    validations:
+      required: false
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待する動作
+      description: 本来どうなるはずだったか
+    validations:
+      required: false
+  - type: textarea
+    id: actual
+    attributes:
+      label: 実際の動作
+      description: 実際にどうなったか（エラーメッセージがあればそのまま貼ってください）
+    validations:
+      required: false
+  - type: input
+    id: environment
+    attributes:
+      label: 環境
+      description: 利用したページのURL、ブラウザ・端末の種類
+      placeholder: 例：https://koinoyamai.love/archive/ 、Android Chrome
+    validations:
+      required: false
+  - type: textarea
+    id: notes
+    attributes:
+      label: 補足
+      description: その他、気づいたことがあれば
+    validations:
+      required: false
