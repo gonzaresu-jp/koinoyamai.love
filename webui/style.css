@@ -2066,3 +2066,19 @@ body.lightbox-open {
 
 /* 履歴スケルトン・動画リンク設定 */
 .skeleton-line--w80 { width: 80%; }
+
+/* Android WebView はスクロール・合成時の backdrop-filter 再計算が重いため無効化 */
+html.is-android-app #nav-menu,
+html.is-android-app .view-mode-tabs,
+html.is-android-app .carousel-arrow,
+html.is-android-app .week-row,
+html.is-android-app .mai-voice-popup,
+html.is-android-app .mai-scroll-top,
+html.is-android-app .heatmap-tooltip,
+html.is-android-app .ns-tooltip,
+html.is-android-app .sub-tooltip,
+html.is-android-app .media-card-thumb .video-badge,
+html.is-android-app .video-badge {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}

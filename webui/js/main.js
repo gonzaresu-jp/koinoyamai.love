@@ -24,6 +24,10 @@ function isAndroidApp() {
   }
 }
 
+if (isAndroidApp()) {
+  document.documentElement.classList.add('is-android-app');
+}
+
 if (isAndroidApp() && 'serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then(regs => {
     regs.forEach(r => r.unregister());
