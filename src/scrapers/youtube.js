@@ -740,7 +740,9 @@ function createWebhookApp(opts = {}) {
             return res.sendStatus(200);
         }
         const hubChallenge = req.query['hub.challenge'];
-        if (hubChallenge) return res.send(hubChallenge);
+        if (typeof hubChallenge === 'string' && hubChallenge.length > 0) {
+            return res.type('text/plain').send(hubChallenge);
+        }
         res.sendStatus(400);
     });
 
