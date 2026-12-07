@@ -61,7 +61,7 @@ module.exports = {
         if (p === "/app.js") {
           return new Response(appJs, { headers: { "Content-Type": "application/javascript; charset=UTF-8" } });
         }
-        if (p === "/bg-blur.webp" || p === "/icon.webp") {
+        if (p === "/icon.webp") {
           return new Response(new Uint8Array([0x52, 0x49, 0x46, 0x46]), { headers: { "Content-Type": "image/webp" } });
         }
         return new Response("Not Found", { status: 404 });
@@ -106,7 +106,6 @@ module.exports = {
     // 5. 静的アセット 200 & HEAD /status/ 空ボディ
     const rCss = await handleRequest(new Request("https://koinoyamai.love/status/style.css"), baseEnv, {});
     const rJs = await handleRequest(new Request("https://koinoyamai.love/status/app.js"), baseEnv, {});
-    const rBg = await handleRequest(new Request("https://koinoyamai.love/status/bg-blur.webp"), baseEnv, {});
     const rIcon = await handleRequest(new Request("https://koinoyamai.love/status/icon.webp"), baseEnv, {});
     const rHead = await handleRequest(new Request("https://koinoyamai.love/status/", { method: "HEAD" }), baseEnv, {});
     const headBody = await rHead.text();
@@ -114,7 +113,6 @@ module.exports = {
       "GET /status/style.css・app.js・画像アセットが 200 で返り、HEAD /status/ は空ボディ 200 を返す",
       rCss.status === 200 &&
         rJs.status === 200 &&
-        rBg.status === 200 &&
         rIcon.status === 200 &&
         rHead.status === 200 &&
         headBody === ""

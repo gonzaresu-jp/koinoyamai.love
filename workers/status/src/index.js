@@ -4,7 +4,7 @@
  * 責務:
  *   - GET /status               -> /status/ へ 301 リダイレクト
  *   - GET /status/              -> ASSETS から index.html を配信
- *   - GET /status/*             -> style.css, app.js, bg-blur.webp, icon.webp を ASSETS から配信
+ *   - GET /status/*             -> style.css, app.js, icon.webp を ASSETS から配信
  *   - GET /status/api/summary   -> オリジン API のライブ状態 + KV 監視履歴を統合返却
  *                                  （オリジン障害時は KV 内の直前正常スナップショットへフォールバック）
  *   - scheduled（Cron 5分ごと）-> オリジンを外部から定期死活監視し、KV (status:state) を更新
@@ -411,7 +411,6 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
   const staticAssetMap = {
     "/status/style.css": { file: "/style.css", cache: "public, max-age=300" },
     "/status/app.js": { file: "/app.js", cache: "public, max-age=300" },
-    "/status/bg-blur.webp": { file: "/bg-blur.webp", cache: "public, max-age=86400" },
     "/status/icon.webp": { file: "/icon.webp", cache: "public, max-age=86400" },
   };
   if (Object.prototype.hasOwnProperty.call(staticAssetMap, pathname)) {
