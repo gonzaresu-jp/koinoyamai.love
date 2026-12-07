@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>システム稼働状況 | まいちゃん通知</title>
+  <link rel="icon" href="/status/icon.webp" type="image/webp">
+  <link rel="stylesheet" href="/status/style.css">
+  <script src="/status/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="header-left">
+        <img src="/status/icon.webp" alt="まいちゃんロゴ" class="logo" width="36" height="36">
+        <a href="/" class="header-brand-link">
+          <h2>まいちゃん通知</h2>
+        </a>
+        <span class="status-edge-badge">稼働状況</span>
+      </div>
+      <nav class="status-header-nav" aria-label="主要ページ">
+        <a href="/">トップ</a>
+        <a href="/guide/">使い方</a>
+        <a href="/report/">不具合報告</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="status-main">
+    <section class="status-container">
+      <div class="status-header">
+        <div class="status-title-row">
+          <h1>システム稼働状況</h1>
+          <span class="status-independent-pill">エッジ監視（本体停止時も表示可）</span>
+        </div>
+        <p class="status-lead">
+          Cloudflare Workers からの定期死活監視と、本体サーバーのリソース・AI 使用量・監視プロセス状況を表示します。
+        </p>
+        <div class="status-toolbar">
+          <button class="status-refresh-btn" id="status-refresh-btn" type="button">
+            ↻ 更新
+          </button>
+          <span id="last-updated-text" class="status-updated-at">確認中...</span>
+        </div>
+      </div>
+
+      <!-- 全体ステータス & 障害時スナップショット通知 -->
+      <div id="overall-banner" class="overall-banner is-loading" role="status" aria-live="polite">
+        <div class="overall-banner-main">
+          <span class="overall-dot" aria-hidden="true"></span>
+          <strong id="overall-title">稼働状況を確認しています...</strong>
+        </div>
+        <p id="overall-detail" class="overall-detail"></p>
+      </div>
+
+      <!-- 外部死活監視・稼働率バー -->
+      <section class="resource-section" aria-labelledby="uptime-heading">
+        <div class="section-head-row">
+          <h2 id="uptime-heading" class="resource-section-title">外部死活監視（Cloudflare Cron / 5分間隔）</h2>
+          <span id="uptime-metrics" class="uptime-metrics">計測準備中</span>
+        </div>
+        <div class="resource-card uptime-card">
+          <div id="uptime-bars" class="uptime-bars" aria-label="直近の死活チェック推移">
+            <div class="ai-muted">読み込み中...</div>
+          </div>
+          <div class="uptime-legend">
+            <span>直近最大 48 回（約4時間）のチェック結果</span>
+            <div class="uptime-legend-items">
+              <span><i class="legend-dot is-operational"></i> 正常</span>
+              <span><i class="legend-dot is-degraded"></i> 一部注意</span>
+              <span><i class="legend-dot is-outage"></i> 停止</span>
+            </div>
+          </div>
+          <div id="uptime-daily" class="uptime-daily"></div>
+        </div>
+      </section>
+
+      <div class="section-divider"></div>
+
+      <!-- サーバーリソース -->
+      <section class="resource-section" aria-labelledby="resource-heading">
+        <h2 id="resource-heading" class="resource-section-title">サーバーリソース</h2>
+        <div id="resource-grid" class="resource-grid">
+          <div class="ai-muted">読み込み中...</div>
+        </div>
+      </section>
+
+      <div class="section-divider"></div>
+
+      <!-- AI 使用量 -->
+      <section class="resource-section" aria-labelledby="ai-heading">
+        <h2 id="ai-heading" class="resource-section-title">AI 使用量と上限</h2>
+        <div id="ai-grid" class="resource-grid">
+          <div class="ai-muted">読み込み中...</div>
+        </div>
+      </section>
+
+      <div class="section-divider"></div>
+
+      <!-- プロセスステータス -->
+      <section class="resource-section" aria-labelledby="scraper-heading">
+        <h2 id="scraper-heading" class="scraper-section-title">プロセスステータス</h2>
+        <div id="status-grid" class="status-grid">
+          <div class="status-loading">読み込み中...</div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer>
+    <nav class="footer-pill-nav" aria-label="サイト内リンク">
+      <a href="/">ホーム</a>
+      <a href="/guide/">使い方・このサービスについて</a>
+      <a href="/report/">不具合報告</a>
+      <a href="/download/">アプリをダウンロード</a>
+    </nav>
+    <p><a href="/">まいちゃん通知</a></p>
+  </footer>
+</body>
+</html>
