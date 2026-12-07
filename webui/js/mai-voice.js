@@ -13,6 +13,7 @@
 
   let hideTimer = 0;
   let currentAudio = null;
+  let popup = null;
 
   // ===== 音声・文言・リンクの設定 =====
   // ここを差し替えるだけで編集できます
@@ -22,13 +23,20 @@
     { text: 'お疲れ様、ここでゆっくり休んでいってね。',                   audio: '/voice/yt-2024-04-18-55.mp3',  url: 'https://youtu.be/0ZFg7zrMqVw?t=3353' },
   ];
 
-  // ===== 吹き出しボタンの生成 =====
-  const popup = document.createElement('button');
-  popup.type = 'button';
-  popup.className = 'mai-voice-popup';
-  popup.setAttribute('aria-live', 'polite');
-  popup.hidden = true;
-  document.body.appendChild(popup);
+  function ensurePopup() {
+    if (popup) return popup;
+    popup = document.createElement('button');
+    popup.type = 'button';
+    popup.className = 'mai-voice-popup';
+    popup.setAttribute('aria-live', 'polite');
+    popup.hidden = true;
+    popup.addEventListener('click', () => {
+      const url = popup.dataset.url;
+      if (url) window.location.href = url;
+    });
+    document.body.appendChild(popup);
+    return popup;
+  }
 
   function pickRandomItem() {
     if (!voiceItems.length) return null;
@@ -36,40 +44,41 @@
   }
 
   function showPopup(item, triggerEl) {
-    popup.textContent = item?.text ?? '';
-    popup.dataset.url = item?.url ?? '';
-    popup.classList.remove('is-open');
-    popup.hidden = false;
+    const el = ensurePopup();
+    el.textContent = item?.text ?? '';
+    el.dataset.url = item?.url ?? '';
+    el.classList.remove('is-open');
+    el.hidden = false;
 
     if (triggerEl) {
       const rect = triggerEl.getBoundingClientRect();
       const gap = -150; // imgの右端からどれだけ食い込ませるか（負値=左寄せ）
       const anchorY = rect.top + rect.height * 0.1; // 吹き出しの基準Y（imgの上寄り）
 
-      popup.style.left = (rect.right + gap) + 'px';
-      popup.style.right = 'auto';
-      popup.style.top = '0';
-      popup.style.bottom = 'auto';
+      el.style.left = (rect.right + gap) + 'px';
+      el.style.right = 'auto';
+      el.style.top = '0';
+      el.style.bottom = 'auto';
 
       // 高さ取得後に縦位置を確定
       requestAnimationFrame(() => {
-        const ph = popup.offsetHeight;
+        const ph = el.offsetHeight;
         let top = anchorY - ph / 2;
         top = Math.max(8, Math.min(top, window.innerHeight - ph - 8));
-        popup.style.top = top + 'px';
-        popup.classList.add('is-open');
+        el.style.top = top + 'px';
+        el.classList.add('is-open');
       });
     } else {
-      popup.style.left = '10%';
-      popup.style.top = 'auto';
-      popup.style.bottom = '24px';
-      requestAnimationFrame(() => popup.classList.add('is-open'));
+      el.style.left = '10%';
+      el.style.top = 'auto';
+      el.style.bottom = '24px';
+      requestAnimationFrame(() => el.classList.add('is-open'));
     }
 
     if (hideTimer) clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
-      popup.classList.remove('is-open');
-      setTimeout(() => { popup.hidden = true; }, 240);
+      el.classList.remove('is-open');
+      setTimeout(() => { el.hidden = true; }, 240);
     }, 15000);
   }
 
@@ -96,6 +105,7 @@
   let curMy = 0;
   let curRot = 0;
   let rafId = 0;
+  let lastTransform = '';
 
   function renderTransform() {
     rafId = 0;
@@ -107,10 +117,15 @@
     const tx = curMx.toFixed(2);
     const ty = totalY.toFixed(2);
     const rot = curRot.toFixed(2);
+    const nextTransform = `translate3d(${tx}px, ${ty}px, 0) rotate(${rot}deg)`;
+    const isIdentity = curMx === 0 && totalY === 0 && curRot === 0;
 
-    targets.forEach(img => {
-      img.style.transform = `translate3d(${tx}px, ${ty}px, 0) rotate(${rot}deg)`;
-    });
+    if (!(lastTransform === '' && isIdentity) && nextTransform !== lastTransform) {
+      lastTransform = nextTransform;
+      targets.forEach(img => {
+        img.style.transform = nextTransform;
+      });
+    }
 
     const settled =
       Math.abs(targetMx - curMx) < 0.05 &&
@@ -131,10 +146,18 @@
     scheduleRender();
   }
 
+  function onLoad() {
+    const y = window.scrollY || window.pageYOffset || 0;
+    if (y > 0) {
+      scrollY = y;
+      scheduleRender();
+    }
+  }
+
   if (speed > 0 || enableMouseFollow) {
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
-    window.addEventListener('load', onScroll);
+    window.addEventListener('load', onLoad);
   }
 
   if (enableMouseFollow) {
@@ -169,10 +192,7 @@
     });
   });
 
-  popup.addEventListener('click', () => {
-    const url = popup.dataset.url;
-    if (url) window.location.href = url;
-  });
-
-  if (speed > 0 || enableMouseFollow) onScroll();
+  if ((speed > 0 || enableMouseFollow) && (window.scrollY || window.pageYOffset || 0) > 0) {
+    onScroll();
+  }
 })();
