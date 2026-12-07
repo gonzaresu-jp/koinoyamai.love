@@ -181,7 +181,10 @@ async function fetchJsonEndpoint(url, fetchImpl, timeoutMs) {
 }
 
 export async function fetchOriginBundle(env, fetchImpl = globalThis.fetch, timeoutMs = LIVE_FETCH_TIMEOUT_MS, nowMs = Date.now()) {
-  const baseUrl = String(env?.ORIGIN_BASE_URL || "https://koinoyamai.love").replace(/\/+$/, "");
+  let baseUrl = String(env?.ORIGIN_BASE_URL || "https://koinoyamai.love");
+  while (baseUrl.endsWith("/")) {
+    baseUrl = baseUrl.slice(0, -1);
+  }
   const [healthRes, sysRes, scraperRes, aiRes] = await Promise.all([
     fetchJsonEndpoint(`${baseUrl}/api/health`, fetchImpl, timeoutMs),
     fetchJsonEndpoint(`${baseUrl}/api/system-info`, fetchImpl, timeoutMs),
