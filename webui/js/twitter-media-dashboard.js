@@ -67,7 +67,7 @@
           : `<img src="${item.file_url}" alt="${escapeHtml((item.tweet_text || '恋乃夜まい メディア').slice(0, 80))}" loading="lazy">`;
 
         card.innerHTML = `
-          <div class="media-card-thumb" style="--bg-url: url('${item.file_url}')">${thumbHtml}</div>
+          <div class="media-card-thumb">${thumbHtml}</div>
           <div class="media-card-info">
             <div class="media-card-text">${escapeHtml(item.tweet_text || '')}</div>
             <div class="media-card-meta">
@@ -77,6 +77,8 @@
           </div>
         `;
 
+        const thumbEl = card.querySelector('.media-card-thumb');
+        if (thumbEl && item.file_url) thumbEl.style.setProperty('--bg-url', `url('${item.file_url}')`);
         card.addEventListener('click', () => openLightbox(item));
         return card;
       }
@@ -119,7 +121,7 @@
           const items = data.media || [];
           if (items.length === 0 && currentOffset === 0) {
             grid.innerHTML = `
-              <div class="media-empty" style="grid-column: 1 / -1;">
+              <div class="media-empty">
                 <i class="fa-regular fa-image"></i>
                 <div>まだメディアがありません</div>
               </div>`;
@@ -140,7 +142,7 @@
           console.error('Media load error:', err);
           if (currentOffset === 0) {
             grid.innerHTML = `
-              <div class="media-empty" style="grid-column: 1 / -1;">
+              <div class="media-empty">
                 <i class="fa-solid fa-triangle-exclamation"></i>
                 <div>読み込みに失敗しました</div>
               </div>`;
@@ -366,9 +368,9 @@
         lightboxContent.style.maxHeight = maxH + 'px';
         let html = '';
         if (isVideo) {
-          html = `<video src="${item.file_url}" controls autoplay style="max-width:${maxW}px;max-height:${maxH}px;"></video>`;
+          html = `<video src="${item.file_url}" controls autoplay></video>`;
         } else {
-          html = `<img src="${item.file_url}" alt="${escapeHtml((item.tweet_text || '恋乃夜まい メディア').slice(0, 80))}" style="max-width:${maxW}px;max-height:${maxH}px;object-fit:contain;">`;
+          html = `<img src="${item.file_url}" alt="${escapeHtml((item.tweet_text || '恋乃夜まい メディア').slice(0, 80))}">`;
         }
         html += `
           <div class="media-lightbox-actions">
@@ -377,6 +379,12 @@
           </div>
         `;
         lightboxContent.innerHTML = html;
+        const lbMediaEl = lightboxContent.querySelector('video, img');
+        if (lbMediaEl) {
+          lbMediaEl.style.maxWidth = maxW + 'px';
+          lbMediaEl.style.maxHeight = maxH + 'px';
+          if (!isVideo) lbMediaEl.style.objectFit = 'contain';
+        }
         if (!isVideo) {
           const img = lightboxContent.querySelector('img');
           if (img) {

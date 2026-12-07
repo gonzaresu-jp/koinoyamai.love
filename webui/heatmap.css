@@ -626,3 +626,12 @@
     .ns-legend-name { flex: 0 0 80px; }
     .ns-period { flex: 1 0 100%; text-align: right; font-size: .68rem; }
 }
+
+.heatmap-error { font-size: 11px; color: #888; text-align: center; }
+.heatmap-month-span2 { grid-column: span 2; }
+.heatmap-cell.future { visibility: hidden; }
+.heatmap-footer { display: flex; justify-content: flex-end; margin-top: 10px; }
+.heatmap-row-labels span.skeleton.heatmap-skel-day { width: 12px; }
+.heatmap-month-labels span.skeleton.heatmap-skel-month { grid-column: span 2; width: 24px; }
+.ns-skel-bw-title { width: 160px; }
+.ns-skel-bw-row { height: 18px; }

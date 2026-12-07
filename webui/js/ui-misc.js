@@ -66,11 +66,9 @@
       readOnly: true,
     });
 
-    ta.style.cssText = `
-      position:fixed;
-      top:-1000px;
-      left:-1000px;
-    `;
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.left = '-1000px';
 
     document.body.appendChild(ta);
     ta.select();

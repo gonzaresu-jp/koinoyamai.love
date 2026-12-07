@@ -255,7 +255,13 @@
     content.style.maxWidth = maxW + "px";
     content.style.maxHeight = maxH + "px";
     const safeSrc = String(src).replace(/"/g, "&quot;");
-    content.innerHTML = `<img src="${safeSrc}" style="max-width:${maxW}px;max-height:${maxH}px;object-fit:contain;"><div class="media-lightbox-info"></div>`;
+    content.innerHTML = `<img src="${safeSrc}"><div class="media-lightbox-info"></div>`;
+    const wkImg = content.querySelector("img");
+    if (wkImg) {
+      wkImg.style.maxWidth = maxW + "px";
+      wkImg.style.maxHeight = maxH + "px";
+      wkImg.style.objectFit = "contain";
+    }
     const info = content.querySelector(".media-lightbox-info");
     if (info) info.textContent = cap || "";
     const img = content.querySelector("img");

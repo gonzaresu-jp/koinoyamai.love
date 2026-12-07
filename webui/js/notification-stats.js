@@ -190,6 +190,7 @@
         : (canvas._hit || []).find(b => cx >= b.x && cx <= b.x + b.w && cy >= b.y - 6 && cy <= b.y + b.h + 6);
       if (!hit) { tip.style.display = 'none'; return; }
       tip.innerHTML = hit.html;
+      tip.querySelectorAll('[data-bg]').forEach(el => { el.style.background = el.dataset.bg; });
       tip.style.display = 'block';
       tip.style.left = (rect.left + window.scrollX + (hit.tx != null ? hit.tx : hit.x + hit.w / 2)) + 'px';
       tip.style.top = (rect.top + window.scrollY + (hit.ty != null ? hit.ty : hit.y)) + 'px';
@@ -277,7 +278,7 @@
 
       const detail = stacked
         ? (stacks.get(m.month) || []).slice(0, 6)
-            .map(s => `<span class="ns-tt-row"><i style="background:${metaOf(s.key).color}"></i>${metaOf(s.key).label} ${num(s.count)}</span>`)
+            .map(s => `<span class="ns-tt-row"><i data-bg="${metaOf(s.key).color}"></i>${metaOf(s.key).label} ${num(s.count)}</span>`)
             .join('')
         : '';
       hits.push({
@@ -384,7 +385,7 @@
       const pct = (hit.t.count / g.total * 100).toFixed(1);
       return {
         tx: px, ty: py - 8,
-        html: `<span class="ns-tt-row"><i style="background:${m.color}"></i><strong>${m.label}</strong></span>${num(hit.t.count)} 件（${pct}%）`,
+        html: `<span class="ns-tt-row"><i data-bg="${m.color}"></i><strong>${m.label}</strong></span>${num(hit.t.count)} 件（${pct}%）`,
       };
     });
   }
@@ -565,7 +566,7 @@
   /* ===== 流行語 ===== */
   function buzzwordsBodyHtml() {
     if (state.buzzwordsLoading) {
-      return '<div class="ns-buzzwords-loading"><span class="ns-skel ns-skel-title" style="width:160px"></span><div class="ns-buzzwords-skel">' + '<span class="ns-skel" style="height:18px"></span>'.repeat(5) + '</div></div>';
+      return '<div class="ns-buzzwords-loading"><span class="ns-skel ns-skel-title ns-skel-bw-title"></span><div class="ns-buzzwords-skel">' + '<span class="ns-skel ns-skel-bw-row"></span>'.repeat(5) + '</div></div>';
     }
     const bw = state.buzzwords;
     if (!bw) return '<p class="ns-buzzwords-empty">読み込み中…</p>';
@@ -584,7 +585,7 @@
       return `<li class="ns-buzzwords-item${ex ? ' has-ex' : ''}">`
         + `<span class="ns-bw-rank">${item.rank}</span>`
         + `<a class="ns-bw-word" href="${href}" target="_blank" rel="noopener">${esc(item.word)}</a>`
-        + `<span class="ns-bw-bar"><i style="width:${pct.toFixed(1)}%"></i></span>`
+        + `<span class="ns-bw-bar"><i data-w="${pct.toFixed(1)}%"></i></span>`
         // v2 は「何配信で使われたか」を主指標にする（旧データは回数で表示）
         + (item.doc_freq != null
           ? `<span class="ns-bw-count" title="${num(item.count)}回 / ${num(item.months || 0)}か月">${num(item.doc_freq)}<em>配信</em></span>`
@@ -642,6 +643,7 @@
       const body2 = document.getElementById('ns-buzzwords-body');
       if (body2) {
         body2.innerHTML = buzzwordsBodyHtml();
+        applyNsDataStyles(body2);
         const container = document.getElementById(state.containerId);
         if (container) bindBuzzwords(container);
       }
@@ -686,9 +688,9 @@
       const m = metaOf(t.key);
       const pct = (t.count / total * 100).toFixed(1);
       return `<li class="ns-legend-item">
-        <span class="ns-legend-dot" style="background:${m.color}"></span>
+        <span class="ns-legend-dot" data-bg="${m.color}"></span>
         <span class="ns-legend-name">${m.label}</span>
-        <span class="ns-legend-bar"><i style="width:${(t.count / max * 100).toFixed(1)}%;background:${m.color}"></i></span>
+        <span class="ns-legend-bar"><i data-w="${(t.count / max * 100).toFixed(1)}%" data-bg="${m.color}"></i></span>
         <span class="ns-legend-val">${num(t.count)}<em>${pct}%</em></span>
       </li>`;
     }).join('') + '</ul>';
@@ -703,6 +705,12 @@
       const attr = r.mode === 'year' ? `data-year="${r.year}"` : `data-years="${r.years}"`;
       return `<button type="button" class="ns-range-btn${on ? ' is-active' : ''}${r.mode === 'year' ? ' is-year' : ''}" ${attr} aria-pressed="${on}">${r.label}</button>`;
     }).join('') + '</div>';
+  }
+
+  function applyNsDataStyles(root) {
+    if (!root) return;
+    root.querySelectorAll('[data-bg]').forEach(el => { el.style.background = el.dataset.bg; });
+    root.querySelectorAll('[data-w]').forEach(el => { el.style.width = el.dataset.w; });
   }
 
   function render(container) {
@@ -765,6 +773,7 @@
         </section>
       </div>`;
 
+    applyNsDataStyles(container);
     bindRange(container);
     bindSeg(container);
     bindBuzzwords(container);
@@ -794,6 +803,7 @@
       btn.addEventListener('click', () => {
         state.buzzwordsExpanded = !state.buzzwordsExpanded;
         body.innerHTML = buzzwordsBodyHtml();
+        applyNsDataStyles(body);
         bindBuzzwords(container);
       });
     });

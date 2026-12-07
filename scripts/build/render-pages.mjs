@@ -112,7 +112,7 @@ function renderEvaluation(e) {
   const met = e.total >= e.target;
   const rows = e.rows.map((r) => `                                        <tr>
                                             <th scope="row">${h(r.name)}<span class="log-eval-weight">${h(r.weight)}%</span></th>
-                                            <td class="log-eval-score">${r.score == null ? '<span class="log-eval-na">未評価</span>' : `<span class="log-eval-bar" aria-hidden="true"><span style="width:${pct(r.score)}%"></span></span><strong>${h(fmt(r.score))}</strong>`}</td>
+                                            <td class="log-eval-score">${r.score == null ? '<span class="log-eval-na">未評価</span>' : `<span class="log-eval-bar" aria-hidden="true"><span data-w="${pct(r.score)}%"></span></span><strong>${h(fmt(r.score))}</strong>`}</td>
                                             <td class="log-eval-note">${h(r.note || "")}</td>
                                         </tr>`).join("\n");
   return `                            <section class="log-category log-eval">

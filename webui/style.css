@@ -1947,3 +1947,122 @@ body.lightbox-open {
 .mai-palette-row .path{margin-left:auto;flex:none;color:#999;font-size:.72rem;}
 .mai-palette-row.selected{background:#fbe9f3;}
 .mai-palette-row.hint{color:#888;cursor:default;}
+
+/* === CSP style-src-attr 'none' 移行用ユーティリティ・共通クラス === */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+:root .u-hidden.u-hidden { display: none; }
+.icon-mr-6 { margin-right: 6px; }
+.nav-oshi-heart { color: #e75480; font-size: 0.8rem; }
+.nav-logout-icon { margin-right: 6px; }
+.menu-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 999;
+  display: none;
+}
+
+/* iOS 通知設定ガイドモーダル / エラー（ios-helper.js） */
+.ios-guide-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.8);
+  z-index: 10000;
+  padding: 20px;
+  overflow-y: auto;
+}
+.ios-guide-modal {
+  background: white;
+  border-radius: 12px;
+  padding: 24px;
+  max-width: 400px;
+  margin: 40px auto;
+}
+.ios-guide-title { margin-top: 0; color: #333; }
+.ios-guide-steps { margin: 20px 0; }
+.ios-guide-share-icon { font-size: 20px; }
+.ios-guide-note {
+  background: #fff3cd;
+  border: 1px solid #ffc107;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 20px 0;
+}
+.ios-guide-note-text { margin: 0; font-size: 14px; color: #856404; }
+.ios-guide-close {
+  width: 100%;
+  padding: 12px;
+  background: #B11E7C;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ios-guide-error {
+  background: #f8d7da;
+  border: 1px solid #f5c6cb;
+  border-radius: 8px;
+  padding: 16px;
+  margin: 20px 0;
+}
+.ios-guide-error-text { margin: 0; color: #721c24; }
+
+/* 旧 Android アプリ更新通知バナー（main.js） */
+.app-update-bar {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  bottom: 12px;
+  z-index: 99999;
+  background: #fff;
+  border: 2px solid #b11e7c;
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  font-size: 14px;
+  line-height: 1.55;
+  color: #333;
+}
+.app-update-bar-title { font-weight: 800; color: #b11e7c; margin-bottom: 4px; }
+.app-update-bar-actions { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; }
+.app-update-bar-later {
+  border: 1px solid #ccc;
+  background: #fff;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.app-update-bar-dl {
+  background: #b11e7c;
+  color: #fff;
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* スケジュール読み込み・エラー表示（weekly-schedule.js） */
+.schedule-week-loading { color: #bbb; }
+.schedule-err-msg { text-align: center; padding: 30px; color: #e53935; }
+.schedule-empty-msg { text-align: center; padding: 20px; color: #bbb; }
+.schedule-err-msg--compact { text-align: center; padding: 20px; color: #e53935; }
+.schedule-thumb-label { font-size: 0.85em; color: #555; }
+
+/* 履歴スケルトン・動画リンク設定 */
+.skeleton-line--w80 { width: 80%; }

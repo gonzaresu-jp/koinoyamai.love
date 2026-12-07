@@ -14,8 +14,7 @@
     </section>
 
     <!-- SEO用 H1（デザインを損なわないよう視覚的に非表示、または整合性を保つ） -->
-    <h1
-        style="position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0;">
+    <h1 class="sr-only">
         恋乃夜まい 活動通知サービス（Koinoya Mai Notification）</h1>
 
     <!-- 左画像パネル -->
@@ -274,11 +273,10 @@
                                     <!-- ✅ aria-label を追加（アイコンのみのボタン対応） -->
                                     <button data-schedule-nav="-1" class="week-arrow" type="button"
                                         aria-label="前の週/月へ">
-                                        <i class="fa-solid fa-angle-left" style="color: #040300;"
-                                            aria-hidden="true"></i>
+                                        <i class="fa-solid fa-angle-left" aria-hidden="true"></i>
                                     </button>
 
-                                    <div style="display:flex;align-items:center;gap:8px;flex:1;justify-content:center;">
+                                    <div class="week-mode-wrap">
                                         <div class="view-mode-tabs" role="group" aria-label="表示切り替え">
                                             <button class="view-mode-btn is-active" id="view-btn-week" type="button"
                                                 data-schedule-view="week">週間</button>
@@ -289,12 +287,11 @@
 
                                     <button data-schedule-nav="1" class="week-arrow" type="button"
                                         aria-label="次の週/月へ">
-                                        <i class="fa-solid fa-angle-right" style="color: #040300;"
-                                            aria-hidden="true"></i>
+                                        <i class="fa-solid fa-angle-right" aria-hidden="true"></i>
                                     </button>
                                 </div>
 
-                                <div id="schedule-month-label" class="schedule-month-label" style="display:none;"></div>
+                                <div id="schedule-month-label" class="schedule-month-label u-hidden"></div>
                                 <div class="week-content">
                                     <button id="week-add-user-schedule" class="week-add-btn" type="button"
                                         aria-label="予定を追加">+</button>
@@ -362,12 +359,12 @@
                                     <div class="sub-canvas-wrap">
                                         <!-- ✅ canvas に role="img" + aria-label -->
                                         <canvas id="sub-main-canvas" role="img" aria-label="登録者数推移グラフ"></canvas>
-                                        <div id="sub-tooltip" class="sub-tooltip" style="display:none;" role="tooltip">
+                                        <div id="sub-tooltip" class="sub-tooltip u-hidden" role="tooltip">
                                             <div class="sub-tooltip-date" id="sub-tt-date"></div>
                                             <div class="sub-tooltip-val" id="sub-tt-val"></div>
                                         </div>
                                         <!-- ✅ aria-live でデータなし状態を通知 -->
-                                        <div id="sub-no-data" class="sub-no-data" style="display:none;" role="status"
+                                        <div id="sub-no-data" class="sub-no-data u-hidden" role="status"
                                             aria-live="polite">データなし</div>
                                     </div>
                                     <div class="sub-milestones-legend" aria-label="凡例">
@@ -563,17 +560,15 @@
                     </div>
 
                     <!-- リンク設定コンテナ -->
-                    <div id="link-settings-container" class="log-settings-container" aria-hidden="true"
-                        style="min-width: 260px;">
-                        <h3
-                            style="font-size: 0.9rem; margin-bottom: 10px; border-bottom: 1px solid var(--color-primary); padding-bottom: 4px;">
+                    <div id="link-settings-container" class="log-settings-container link-settings-box" aria-hidden="true">
+                        <h3 class="link-settings-title">
                             リンク先カスタム設定</h3>
-                        <p style="font-size: 0.75rem; color: #666; margin-bottom: 12px; line-height: 1.4;">
+                        <p class="link-settings-desc">
                             通知のリンク先を独自の形式に変換できます。<br>
                             <code>{url}</code> は元のURLに置換されます。<br>
                             例: <code>vnd.youtube://{url}</code>
                         </p>
-                        <ul class="view-list" role="list" style="gap: 12px;">
+                        <ul class="view-list link-settings-list" role="list">
                             <li>
                                 <label class="link-setting-item">
                                     <span class="filter-label">YouTube</span>
@@ -609,15 +604,14 @@
                                         placeholder="元のURLを使用" aria-label="その他プラットフォーム リンクテンプレート">
                                 </label>
                             </li>
-                            <li style="margin-top: 8px; text-align: right;">
-                                <button id="btn-save-links" class="load-more-btn"
-                                    style="margin: 0; padding: 6px 16px; font-size: 0.85rem; width: 100%;">設定を保存</button>
+                            <li class="link-settings-actions">
+                                <button id="btn-save-links" class="load-more-btn link-settings-save-btn">設定を保存</button>
                             </li>
                         </ul>
                     </div>
 
                     <!-- ✅ display:none の select はそのまま保持（JSから参照されるため） -->
-                    <select id="limit" style="display:none;" aria-hidden="true" tabindex="-1">
+                    <select id="limit" class="u-hidden" aria-hidden="true" tabindex="-1">
                         <option value="5">初期表示</option>
                         <option value="50">追加読み込み</option>
                     </select>

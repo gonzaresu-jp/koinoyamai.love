@@ -60,6 +60,12 @@
             return res;
         }
 
+        function applyBarStyles(root) {
+            if (!root) return;
+            root.querySelectorAll('[data-w]').forEach(el => { el.style.width = el.dataset.w; });
+            root.querySelectorAll('[data-h]').forEach(el => { el.style.height = el.dataset.h; });
+        }
+
         async function loadSystemInfo() {
             const grid = document.getElementById('resource-grid');
             try {
@@ -86,7 +92,7 @@
                             <div class="resource-value">${cpuPct}<span class="resource-unit">%</span></div>
                         </div>
                         <div class="resource-bar-wrap">
-                            <div class="resource-bar cpu ${barClass(cpuPct, 'cpu')}" style="width:${cpuPct}%"></div>
+                            <div class="resource-bar cpu ${barClass(cpuPct, 'cpu')}" data-w="${cpuPct}%"></div>
                         </div>
                         <div class="resource-sub">
                             <span>${cpu.count ?? '?'} vCPU</span>
@@ -115,7 +121,7 @@
                             <div class="resource-value">${memPct}<span class="resource-unit">%</span></div>
                         </div>
                         <div class="resource-bar-wrap">
-                            <div class="resource-bar mem ${barClass(memPct, 'mem')}" style="width:${memPct}%"></div>
+                            <div class="resource-bar mem ${barClass(memPct, 'mem')}" data-w="${memPct}%"></div>
                         </div>
                         <div class="resource-sub">
                             <span>使用: ${fmtBytes(mem.used ?? 0)}</span>
@@ -130,7 +136,7 @@
                             <div class="resource-value">${fmtBytes(proc.rss ?? 0)}</div>
                         </div>
                         <div class="resource-bar-wrap">
-                            <div class="resource-bar proc ${barClass(procPct, 'proc')}" style="width:${Math.min(procPct * 5, 100)}%"></div>
+                            <div class="resource-bar proc ${barClass(procPct, 'proc')}" data-w="${Math.min(procPct * 5, 100)}%"></div>
                         </div>
                         <div class="resource-sub">
                             <span>Heap: ${fmtBytes(proc.heapUsed ?? 0)} / ${fmtBytes(proc.heapTotal ?? 0)}</span>
@@ -142,13 +148,14 @@
                     <div class="resource-card">
                         <div class="resource-card-top">
                             <div class="resource-label"><i class="fa-solid fa-clock-rotate-left"></i>OS 稼働時間</div>
-                            <div class="resource-value" style="font-size:1.1rem">${fmtUptime(dOs.uptimeSec ?? 0)}</div>
+                            <div class="resource-value resource-value--uptime">${fmtUptime(dOs.uptimeSec ?? 0)}</div>
                         </div>
-                        <div class="resource-sub" style="margin-top:4px">
+                        <div class="resource-sub resource-sub--uptime">
                             <span>稼働: ${fmtUptime(dOs.uptimeSec ?? 0)}</span>
                         </div>
                     </div>
                 `;
+                applyBarStyles(grid);
             } catch (e) {
                 grid.innerHTML = '<div class="ai-muted">リソース情報を取得できませんでした</div>';
             }
@@ -163,7 +170,7 @@
                 const items = data.items || [];
 
                 if (items.length === 0) {
-                    grid.innerHTML = '<div class="ai-muted" style="grid-column:1/-1;text-align:center">No statistics reported yet. Processes might be starting...</div>';
+                    grid.innerHTML = '<div class="ai-muted ai-muted--empty">No statistics reported yet. Processes might be starting...</div>';
                     return;
                 }
 
@@ -229,7 +236,7 @@
                 const h = n > 0 ? Math.max(5, Math.round((n / max) * 26)) : 3;
                 return `<div class="ai-daily-cell" title="${esc(d.date)}: ${n} 件">
                     <div class="ai-daily-count${n ? '' : ' is-zero'}">${n}</div>
-                    <div class="ai-daily-barwrap"><div class="ai-daily-bar${n ? '' : ' is-zero'}" style="height:${h}px"></div></div>
+                    <div class="ai-daily-barwrap"><div class="ai-daily-bar${n ? '' : ' is-zero'}" data-h="${h}px"></div></div>
                     <div class="ai-daily-date">${esc(String(d.date).slice(5))}</div>
                 </div>`;
             }).join('') + `</div>`;
@@ -269,7 +276,7 @@
                             <div class="resource-value">${cfUsed}</div>
                         </div>
                         <div class="resource-bar-wrap">
-                            <div class="resource-bar cpu ${barClass(cfPct, 'cpu')}" style="width:${cfPct}%"></div>
+                            <div class="resource-bar cpu ${barClass(cfPct, 'cpu')}" data-w="${cfPct}%"></div>
                         </div>
                         <div class="resource-sub">
                             <span>残り <b>${cfRemain}</b> neurons（${cfPct}% 使用）</span>
@@ -324,6 +331,7 @@
                         ${dailyBars(chat.daily)}
                     </div>
                 `;
+                applyBarStyles(grid);
             } catch (e) {
                 grid.innerHTML = '<div class="ai-muted">AI 使用量を取得できませんでした</div>';
             }

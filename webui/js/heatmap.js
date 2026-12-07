@@ -36,7 +36,7 @@ async function loadNotificationHeatmap(containerId) {
         } catch (e) {
             if (attempt === maxAttempts) {
                 console.error('Failed to load heatmap:', e);
-                container.innerHTML = '<p style="font-size: 11px; color: #888; text-align: center;">統計データの読み込みに失敗しました</p>';
+                container.innerHTML = '<p class="heatmap-error">統計データの読み込みに失敗しました</p>';
                 return;
             }
             await new Promise(r => setTimeout(r, attempt * 2000));
@@ -76,7 +76,7 @@ function renderHeatmap(container, stats) {
     html += '<div class="heatmap-scroll-container">';
     
     // Month labels
-    html += `<div class="heatmap-month-labels" style="--hm-weeks: ${actualWeeks};">`;
+    html += `<div class="heatmap-month-labels">`;
     const monthNames = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
     let lastMonth = -1;
     const tempDate = new Date(startDate);
@@ -84,7 +84,7 @@ function renderHeatmap(container, stats) {
         const m = tempDate.getMonth();
         if (m !== lastMonth) {
             if (w < actualWeeks - 1) {
-                html += `<span style="grid-column: span 2">${monthNames[m]}</span>`;
+                html += `<span class="heatmap-month-span2">${monthNames[m]}</span>`;
                 lastMonth = m;
                 w++; 
                 tempDate.setDate(tempDate.getDate() + 7); 
@@ -99,7 +99,7 @@ function renderHeatmap(container, stats) {
     }
     html += '</div>';
 
-    html += `<div class="heatmap-container" style="--hm-weeks: ${actualWeeks};">`;
+    html += `<div class="heatmap-container">`;
 
     const currentDate = new Date(startDate);
     const dayCount = actualWeeks * 7;
@@ -112,7 +112,7 @@ function renderHeatmap(container, stats) {
         const isFuture = currentDate > now;
         
         if (isFuture) {
-            html += '<div class="heatmap-cell future" style="visibility: hidden;"></div>';
+            html += '<div class="heatmap-cell future"></div>';
         } else {
             const count = stats[dateStr] || 0;
             const level = getLevel(count);
@@ -130,7 +130,7 @@ function renderHeatmap(container, stats) {
     
     // Legend
     html += `
-        <div class="heatmap-footer" style="display: flex; justify-content: flex-end; margin-top: 10px;">
+        <div class="heatmap-footer">
             <div class="heatmap-legend">
                 <span>少ない</span>
                 <div class="legend-cells">
@@ -146,6 +146,8 @@ function renderHeatmap(container, stats) {
     `;
 
     container.innerHTML = html;
+    const hmFlex = container.querySelector('.heatmap-flex');
+    if (hmFlex) hmFlex.style.setProperty('--hm-weeks', String(actualWeeks));
     
     const scroller = container.querySelector('.heatmap-scroll-container');
     if (scroller) {
@@ -202,21 +204,21 @@ function renderHeatmapSkeleton(container) {
     // Day labels skeleton
     html += '<div class="heatmap-row-labels">';
     for (let i = 0; i < 7; i++) {
-        html += i % 2 === 0 ? '<span class="skeleton" style="width: 12px;"></span>' : '<span></span>';
+        html += i % 2 === 0 ? '<span class="skeleton heatmap-skel-day"></span>' : '<span></span>';
     }
     html += '</div>';
     
     html += '<div class="heatmap-scroll-container">';
     
     // Month labels skeleton
-    html += `<div class="heatmap-month-labels" style="--hm-weeks: ${weeks};">`;
+    html += `<div class="heatmap-month-labels">`;
     for (let w = 0; w < weeks; w++) {
-        if (w % 4 === 0) html += '<span class="skeleton" style="grid-column: span 2; width: 24px;"></span>';
+        if (w % 4 === 0) html += '<span class="skeleton heatmap-skel-month"></span>';
         else if (w % 4 !== 1) html += '<span></span>';
     }
     html += '</div>';
     
-    html += `<div class="heatmap-container" style="--hm-weeks: ${weeks};">`;
+    html += `<div class="heatmap-container">`;
     for (let i = 0; i < weeks * 7; i++) {
         html += '<div class="heatmap-cell skeleton"></div>';
     }
@@ -225,6 +227,8 @@ function renderHeatmapSkeleton(container) {
     html += '</div>';
     
     container.innerHTML = html;
+    const hmFlex = container.querySelector('.heatmap-flex');
+    if (hmFlex) hmFlex.style.setProperty('--hm-weeks', String(weeks));
     
     const scroller = container.querySelector('.heatmap-scroll-container');
     if (scroller) {

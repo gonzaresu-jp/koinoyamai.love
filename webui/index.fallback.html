@@ -67,7 +67,7 @@
      CSS / 基本アセット
      ===================================================== -->
 <link rel="preconnect" href="https://img.icons8.com" />
-<link rel="stylesheet" href="/style.min.css?v=acf654ed21" />
+<link rel="stylesheet" href="/style.min.css?v=0a68df1eb2" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
   data-async-style="1" crossorigin="anonymous" />
 <noscript>
@@ -77,7 +77,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="./top-card.min.css?v=27e4f62644" /><link rel="stylesheet" href="/css/index.css?v=c53eb57a1c" />
+<link rel="stylesheet" href="./top-card.min.css?v=27e4f62644" /><link rel="stylesheet" href="/css/index.css?v=577d89a2d8" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -93,7 +93,7 @@
 <!-- LCP 要素（上部のまいちゃん画像）を最優先で取得 -->
     <link rel="preload" href="./3dmai.webp" as="image" type="image/webp" fetchpriority="high" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./heatmap.min.css?v=91320357f2" />
+    <link rel="stylesheet" href="./heatmap.min.css?v=457b7dfbca" />
 
 
     <!-- =====================================================
@@ -107,7 +107,7 @@
          スクリプト
          ===================================================== -->
     <!-- iOS Helper を main.js より先に読み込む -->
-    <script src="/ios-helper.js?v=69b0a1e179" defer></script>
+    <script src="/ios-helper.js?v=15ffad78fe" defer></script>
 
     <!-- Fonts: 週間メッセージ/ボイス吹き出し専用の装飾フォント。
          <link> を直書きすると Cloudflare Fonts が約28KBの @font-face を HTML に展開するため、
@@ -141,7 +141,7 @@
         <!-- ログインボタン（ヘッダー右側に常時表示） -->
         <div class="header-auth fade" id="header-auth">
             <!-- 未ログイン時 -->
-            <button class="auth-login-btn google" id="header-login-btn" style="display:none;" data-auth-action="login"
+            <button class="auth-login-btn google u-hidden" id="header-login-btn" data-auth-action="login"
                 aria-label="Googleでログイン">
                 <svg width="16" height="16" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"
                     aria-hidden="true">
@@ -161,7 +161,7 @@
             </button>
 
             <!-- ログイン済み時 -->
-            <div class="auth-user-chip" id="header-user-chip" style="display:none;">
+            <div class="auth-user-chip u-hidden" id="header-user-chip">
                 <!-- src 属性は未ログイン時に空文字のままだと「不正」（一部ブラウザはページURLの再取得を誘発する）。
                      JS（header-auth.js）がログイン後に設定するため、属性自体を持たない -->
                 <img class="auth-avatar" id="header-avatar" alt="ユーザーアバター" width="28" height="28" />
@@ -204,7 +204,7 @@
             </li>
 
             <!-- ナビメニュー内のログイン情報（ログイン済み時のみ表示） -->
-            <li class="nav-setting-item nav-auth-info" id="nav-auth-info" style="display:none;">
+            <li class="nav-setting-item nav-auth-info u-hidden" id="nav-auth-info">
                 <div class="nav-user-info">
                     <img class="nav-auth-avatar" id="nav-avatar" alt="ユーザーアバター" width="36" height="36" />
                     <div class="nav-user-text">
@@ -213,8 +213,8 @@
                     </div>
                 </div>
                 <!-- 推し日数（ログイン時はサーバー保存値を表示） -->
-                <div class="nav-oshi-info" id="nav-oshi-info" style="display:none;">
-                    <i class="fa-solid fa-heart" style="color:#e75480;font-size:0.8rem;"></i>
+                <div class="nav-oshi-info u-hidden" id="nav-oshi-info">
+                    <i class="fa-solid fa-heart nav-oshi-heart" aria-hidden="true"></i>
                     <span id="nav-oshi-days-text"></span>
                 </div>
             </li>
@@ -237,10 +237,10 @@
                 </div>
             </li>
             <!-- ログアウトボタン（ログイン済み時のみ） -->
-            <li id="nav-logout-item" style="display:none;">
+            <li id="nav-logout-item" class="u-hidden">
                 <button data-auth-action="logout" class="nav-logout-btn">
                     <img id="nav-logout-avatar" class="nav-logout-avatar" alt="ユーザーアバター">
-                    <i class="fa-solid fa-right-from-bracket" style="margin-right:6px;"></i>ログアウト
+                    <i class="fa-solid fa-right-from-bracket nav-logout-icon" aria-hidden="true"></i>ログアウト
                 </button>
             </li>
 
@@ -256,9 +256,9 @@
                             <input id="subscriber-name-input" type="text" class="platform-name-input" aria-label="ユーザー名"
                                 placeholder="ユーザー名を入力">
 
-                            <img id="subscriber-linked-icon" class="subscriber-linked"
+                            <img id="subscriber-linked-icon" class="subscriber-linked u-hidden"
                                 src="https://img.icons8.com/?size=100&id=sz8cPVwzLrMP&format=png&color=000000"
-                                alt="連携済みアイコン" style="display:none;">
+                                alt="連携済みアイコン">
                         </div>
 
                         <button id="subscriber-name-submit" class="platform-setting-button">保存</button>
@@ -410,7 +410,7 @@
         </ul>
     </nav>
 
-    <div id="menu-overlay" style="position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 999; display: none;">
+    <div id="menu-overlay" class="menu-overlay">
     </div>
 </header>
 
@@ -422,8 +422,7 @@
     </section>
 
     <!-- SEO用 H1（デザインを損なわないよう視覚的に非表示、または整合性を保つ） -->
-    <h1
-        style="position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0;">
+    <h1 class="sr-only">
         恋乃夜まい 活動通知サービス（Koinoya Mai Notification）</h1>
 
     <!-- 左画像パネル -->
@@ -682,11 +681,10 @@
                                     <!-- ✅ aria-label を追加（アイコンのみのボタン対応） -->
                                     <button data-schedule-nav="-1" class="week-arrow" type="button"
                                         aria-label="前の週/月へ">
-                                        <i class="fa-solid fa-angle-left" style="color: #040300;"
-                                            aria-hidden="true"></i>
+                                        <i class="fa-solid fa-angle-left" aria-hidden="true"></i>
                                     </button>
 
-                                    <div style="display:flex;align-items:center;gap:8px;flex:1;justify-content:center;">
+                                    <div class="week-mode-wrap">
                                         <div class="view-mode-tabs" role="group" aria-label="表示切り替え">
                                             <button class="view-mode-btn is-active" id="view-btn-week" type="button"
                                                 data-schedule-view="week">週間</button>
@@ -697,12 +695,11 @@
 
                                     <button data-schedule-nav="1" class="week-arrow" type="button"
                                         aria-label="次の週/月へ">
-                                        <i class="fa-solid fa-angle-right" style="color: #040300;"
-                                            aria-hidden="true"></i>
+                                        <i class="fa-solid fa-angle-right" aria-hidden="true"></i>
                                     </button>
                                 </div>
 
-                                <div id="schedule-month-label" class="schedule-month-label" style="display:none;"></div>
+                                <div id="schedule-month-label" class="schedule-month-label u-hidden"></div>
                                 <div class="week-content">
                                     <button id="week-add-user-schedule" class="week-add-btn" type="button"
                                         aria-label="予定を追加">+</button>
@@ -770,12 +767,12 @@
                                     <div class="sub-canvas-wrap">
                                         <!-- ✅ canvas に role="img" + aria-label -->
                                         <canvas id="sub-main-canvas" role="img" aria-label="登録者数推移グラフ"></canvas>
-                                        <div id="sub-tooltip" class="sub-tooltip" style="display:none;" role="tooltip">
+                                        <div id="sub-tooltip" class="sub-tooltip u-hidden" role="tooltip">
                                             <div class="sub-tooltip-date" id="sub-tt-date"></div>
                                             <div class="sub-tooltip-val" id="sub-tt-val"></div>
                                         </div>
                                         <!-- ✅ aria-live でデータなし状態を通知 -->
-                                        <div id="sub-no-data" class="sub-no-data" style="display:none;" role="status"
+                                        <div id="sub-no-data" class="sub-no-data u-hidden" role="status"
                                             aria-live="polite">データなし</div>
                                     </div>
                                     <div class="sub-milestones-legend" aria-label="凡例">
@@ -819,7 +816,7 @@
                 </div>
             </a>
             <!-- JavaScript読み込み -->
-            <script src="./dist/weekly-schedule.min.js?v=54a1e59d0d" defer></script>
+            <script src="./dist/weekly-schedule.min.js?v=bd4a74f563" defer></script>
             <script src="/js/index-dashboard.js?v=917a8dfb66"></script>
 
             <!-- ✅ section + aria-labelledby（セマンティック改善） -->
@@ -971,17 +968,15 @@
                     </div>
 
                     <!-- リンク設定コンテナ -->
-                    <div id="link-settings-container" class="log-settings-container" aria-hidden="true"
-                        style="min-width: 260px;">
-                        <h3
-                            style="font-size: 0.9rem; margin-bottom: 10px; border-bottom: 1px solid var(--color-primary); padding-bottom: 4px;">
+                    <div id="link-settings-container" class="log-settings-container link-settings-box" aria-hidden="true">
+                        <h3 class="link-settings-title">
                             リンク先カスタム設定</h3>
-                        <p style="font-size: 0.75rem; color: #666; margin-bottom: 12px; line-height: 1.4;">
+                        <p class="link-settings-desc">
                             通知のリンク先を独自の形式に変換できます。<br>
                             <code>{url}</code> は元のURLに置換されます。<br>
                             例: <code>vnd.youtube://{url}</code>
                         </p>
-                        <ul class="view-list" role="list" style="gap: 12px;">
+                        <ul class="view-list link-settings-list" role="list">
                             <li>
                                 <label class="link-setting-item">
                                     <span class="filter-label">YouTube</span>
@@ -1017,15 +1012,14 @@
                                         placeholder="元のURLを使用" aria-label="その他プラットフォーム リンクテンプレート">
                                 </label>
                             </li>
-                            <li style="margin-top: 8px; text-align: right;">
-                                <button id="btn-save-links" class="load-more-btn"
-                                    style="margin: 0; padding: 6px 16px; font-size: 0.85rem; width: 100%;">設定を保存</button>
+                            <li class="link-settings-actions">
+                                <button id="btn-save-links" class="load-more-btn link-settings-save-btn">設定を保存</button>
                             </li>
                         </ul>
                     </div>
 
                     <!-- ✅ display:none の select はそのまま保持（JSから参照されるため） -->
-                    <select id="limit" style="display:none;" aria-hidden="true" tabindex="-1">
+                    <select id="limit" class="u-hidden" aria-hidden="true" tabindex="-1">
                         <option value="5">初期表示</option>
                         <option value="50">追加読み込み</option>
                     </select>
@@ -1198,12 +1192,12 @@
     <script src="./dist/mai-voice.min.js?v=acaf5e7162" defer></script>
     <script src="./dist/count-days.min.js?v=433fae3baa" defer></script>
     <script src="./dist/panel.min.js?v=4384eb3500" defer></script>
-    <script src="./dist/ui-misc.min.js?v=433f4b399d" defer></script>
-    <script src="./dist/subscribers.min.js?v=6e8c2ad43c" defer></script>
-    <script type="module" src="./dist/main.bundle.min.js?v=9b11291c57" defer></script>
+    <script src="./dist/ui-misc.min.js?v=3d711de22e" defer></script>
+    <script src="./dist/subscribers.min.js?v=b4f26473f2" defer></script>
+    <script type="module" src="./dist/main.bundle.min.js?v=4a8719fb2c" defer></script>
     <script src="./dist/auth-settings-bridge.min.js?v=733a2fe7d6" defer></script>
-    <script src="./dist/heatmap.min.js?v=05e53aeceb" defer></script>
-    <script src="./dist/notification-stats.min.js?v=a3f88a4494" defer></script>
+    <script src="./dist/heatmap.min.js?v=6d96d6a740" defer></script>
+    <script src="./dist/notification-stats.min.js?v=9a0dd0d795" defer></script>
     <!-- 配信開始アラームの設定（Android アプリのみ。ブラウザでは JS 側で非表示） -->
     <script src="./dist/stream-alarm.min.js?v=aaab20c766" defer></script>
 
