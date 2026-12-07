@@ -29,7 +29,7 @@ const SECURITY_HEADERS = Object.freeze({
     "frame-src https://challenges.cloudflare.com",
     "style-src 'self'",
     "style-src-attr 'none'",
-    "img-src 'self' blob:",
+    "img-src 'self'",
     "connect-src 'self' https://challenges.cloudflare.com",
     "frame-ancestors 'none'",
     "base-uri 'self'",
@@ -314,6 +314,7 @@ export function buildDiscordFormData(report, images = [], issueUrl = "") {
     "payload_json",
     JSON.stringify({
       username: "まいちゃん通知 不具合報告",
+      allowed_mentions: { parse: [] },
       embeds: [embed],
     })
   );
@@ -350,14 +351,14 @@ export function isAllowedOrigin(request, requestUrl, env) {
 export async function verifyTurnstile(token, clientIp, env, fetchImpl) {
   const secret = String(env?.TURNSTILE_SECRET_KEY || "").trim();
   if (!secret) {
-    return { ok: true, skipped: true };
+    return { ok: false, missingSecret: true, errorCodes: ["missing-secret"] };
   }
   if (!token) {
     return { ok: false, errorCodes: ["missing-input-response"] };
   }
 
   const body = new URLSearchParams({ secret, response: token });
-  if (clientIp) body.set("remoteip", clientIp);
+  if (clientIp && clientIp !== "unknown") body.set("remoteip", clientIp);
 
   try {
     const res = await fetchImpl("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
@@ -549,6 +550,16 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
 
     const turnstileToken = sanitizeText(formData.get("cf-turnstile-response"), 4096);
     const turnstileResult = await verifyTurnstile(turnstileToken, clientIp, env, fetchImpl);
+    if (turnstileResult.missingSecret) {
+      console.error(JSON.stringify({ event: "turnstile_secret_missing" }));
+      return jsonResponse(
+        {
+          ok: false,
+          error: "送信設定の準備中です（Turnstile 未設定）。しばらくしてからお試しいただくか GitHub Issues をご利用ください。",
+        },
+        503
+      );
+    }
     if (!turnstileResult.ok) {
       return jsonResponse(
         { ok: false, error: "ロボット確認（Turnstile）に失敗しました。画面を再読み込みしてもう一度お試しください。" },
@@ -586,23 +597,27 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
       fetchImpl
     );
 
-    if (!ghResult.ok && !discordResult.ok) {
-      console.error(
-        JSON.stringify({
-          event: "report_dispatch_failed",
-          githubAttempted: ghResult.attempted,
-          githubStatus: ghResult.status ?? null,
-          discordAttempted: discordResult.attempted,
-          discordStatus: discordResult.status ?? null,
-        })
-      );
-      return jsonResponse(
-        {
-          ok: false,
-          error: "現在送信先サーバーとの通信に失敗しています。しばらくしてから再試行するか、GitHub Issues からご報告ください。",
-        },
-        502
-      );
+    if (!ghResult.ok || !discordResult.ok) {
+      const logEvent = {
+        event: !ghResult.ok && !discordResult.ok ? "report_dispatch_failed" : "report_partial_failure",
+        githubAttempted: ghResult.attempted,
+        githubOk: ghResult.ok,
+        githubStatus: ghResult.status ?? null,
+        discordAttempted: discordResult.attempted,
+        discordOk: discordResult.ok,
+        discordStatus: discordResult.status ?? null,
+      };
+      if (!ghResult.ok && !discordResult.ok) {
+        console.error(JSON.stringify(logEvent));
+        return jsonResponse(
+          {
+            ok: false,
+            error: "現在送信先サーバーとの通信に失敗しています。しばらくしてから再試行するか、GitHub Issues からご報告ください。",
+          },
+          502
+        );
+      }
+      console.warn(JSON.stringify(logEvent));
     }
 
     return jsonResponse(

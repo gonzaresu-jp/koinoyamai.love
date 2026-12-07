@@ -121,11 +121,23 @@
       const li = document.createElement("li");
       li.className = "screenshot-item";
 
-      const img = document.createElement("img");
-      img.className = "screenshot-thumb";
-      img.src = item.objectUrl;
-      img.alt = `添付画像 ${index + 1}`;
-      li.appendChild(img);
+      const canvas = document.createElement("canvas");
+      canvas.className = "screenshot-thumb";
+      canvas.width = 56;
+      canvas.height = 56;
+      canvas.setAttribute("aria-label", `添付画像 ${index + 1}`);
+      if (typeof createImageBitmap === "function") {
+        createImageBitmap(item.file)
+          .then((bmp) => {
+            const ctx2d = canvas.getContext("2d");
+            if (ctx2d) {
+              ctx2d.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+            }
+            if (typeof bmp.close === "function") bmp.close();
+          })
+          .catch(() => {});
+      }
+      li.appendChild(canvas);
 
       const meta = document.createElement("div");
       meta.className = "screenshot-meta";
@@ -138,7 +150,6 @@
       rmBtn.className = "screenshot-remove";
       rmBtn.textContent = "削除";
       rmBtn.addEventListener("click", () => {
-        URL.revokeObjectURL(item.objectUrl);
         selectedFiles = selectedFiles.filter((_, i) => i !== index);
         renderScreenshots();
       });
@@ -196,7 +207,7 @@
         showBanner("error", "画像は 1 枚あたり 4MB 以下にしてください。");
         continue;
       }
-      selectedFiles.push({ file, objectUrl: URL.createObjectURL(file) });
+      selectedFiles.push({ file });
     }
     renderScreenshots();
   });
@@ -275,7 +286,6 @@
       form.reset();
       titleCountEl.textContent = "0";
       descCountEl.textContent = "0";
-      selectedFiles.forEach((item) => URL.revokeObjectURL(item.objectUrl));
       selectedFiles = [];
       renderScreenshots();
       if (window.turnstile && turnstileWidgetId !== null) {

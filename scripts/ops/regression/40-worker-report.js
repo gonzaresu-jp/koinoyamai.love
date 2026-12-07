@@ -37,10 +37,11 @@ module.exports = {
 
     // 2. wrangler.jsonc 必須設定＆機密値非混入確認
     ok(
-      "wrangler.jsonc に compatibility_date / nodejs_compat / assets / routes / ratelimits がある",
+      "wrangler.jsonc に compatibility_date / nodejs_compat / assets(html_handling:none) / routes / ratelimits がある",
       wranglerRaw.includes('"compatibility_date"') &&
         wranglerRaw.includes('"nodejs_compat"') &&
         wranglerRaw.includes('"assets"') &&
+        wranglerRaw.includes('"html_handling": "none"') &&
         wranglerRaw.includes('"koinoyamai.love/report*"') &&
         wranglerRaw.includes('"REPORT_RATE_LIMITER"') &&
         !/DISCORD_WEBHOOK_URL|TURNSTILE_SECRET_KEY|GITHUB_TOKEN/.test(
@@ -100,10 +101,15 @@ module.exports = {
         !pageHtml.includes("__TURNSTILE_SITE_KEY__")
     );
 
-    // 5. GET /report/style.css & /report/app.js
+    // 5. GET /report/style.css, /report/app.js & HEAD /report/
     const rCss = await handleRequest(new Request("https://koinoyamai.love/report/style.css"), baseEnv, {});
     const rJs = await handleRequest(new Request("https://koinoyamai.love/report/app.js"), baseEnv, {});
-    ok("GET /report/style.css と /report/app.js が 200 で返る", rCss.status === 200 && rJs.status === 200);
+    const rHead = await handleRequest(new Request("https://koinoyamai.love/report/", { method: "HEAD" }), baseEnv, {});
+    const headBody = await rHead.text();
+    ok(
+      "GET /report/style.css・app.js が 200 で返り、HEAD /report/ は空ボディ 200 を返す",
+      rCss.status === 200 && rJs.status === 200 && rHead.status === 200 && headBody === ""
+    );
 
     // 6. マジックバイト検査
     const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 1]);
@@ -180,7 +186,7 @@ module.exports = {
     );
     ok("ハニーポット入力時は外部 API を呼ばず 200 で受け流す", rHp.status === 200 && called === 0);
 
-    // 10. Turnstile 検証失敗 -> 400
+    // 10. Turnstile 検証失敗 -> 400 / シークレット未設定 -> fail-closed (503) / Content-Length超過 -> 413
     const rTsFail = await handleRequest(
       submitReq(makeValidForm({ turnstile: "bad-token" })),
       baseEnv,
@@ -189,7 +195,34 @@ module.exports = {
         fetch: async () => new Response(JSON.stringify({ success: false, "error-codes": ["invalid-input-response"] }), { status: 200 }),
       }
     );
-    ok("Turnstile 検証失敗時に 400 で拒否する", rTsFail.status === 400);
+    let missingSecretCalls = 0;
+    const rNoSecret = await handleRequest(
+      submitReq(makeValidForm()),
+      { ...baseEnv, TURNSTILE_SECRET_KEY: "" },
+      {},
+      {
+        fetch: async () => {
+          missingSecretCalls++;
+          return new Response("{}", { status: 200 });
+        },
+      }
+    );
+    const rTooLarge = await handleRequest(
+      new Request("https://koinoyamai.love/report/api/submit", {
+        method: "POST",
+        headers: {
+          Origin: "https://koinoyamai.love",
+          "Content-Length": String(11 * 1024 * 1024),
+        },
+        body: "too-large",
+      }),
+      baseEnv,
+      {}
+    );
+    ok(
+      "Turnstile 失敗(400)・シークレット未設定 fail-closed(503)・10MB 超過(413) を拒否する",
+      rTsFail.status === 400 && rNoSecret.status === 503 && missingSecretCalls === 0 && rTooLarge.status === 413
+    );
 
     // 11. バリデーション異常（偽装画像・3枚・短文タイトル）
     const rBadTitle = await validateReportPayload({ category: "notification", title: "ab", description: "1234567890" }, []);
@@ -235,7 +268,7 @@ module.exports = {
     });
     const rOk = await handleRequest(submitReq(formWithImages), baseEnv, {}, { fetch: mockFetchOk });
     const okJson = await rOk.json();
-    const ghCall = fetchCalls.find((c) => c.targetUrl.includes("api.github.com"));
+    const ghCall = fetchCalls.find((c) => new URL(c.targetUrl).hostname === "api.github.com");
     const discordCall = fetchCalls.find((c) => c.targetUrl === baseEnv.DISCORD_WEBHOOK_URL);
     const ghBodyObj = JSON.parse(ghCall.init.body);
     const discordPayload = JSON.parse(discordCall.init.body.get("payload_json"));
@@ -243,12 +276,14 @@ module.exports = {
     const discordFile1 = discordCall.init.body.get("files[1]");
 
     ok(
-      "正常送信で GitHub Issue に連絡先/画像を含めず起票し、Discord へ連絡先+画像2枚+Issue URL を送る",
+      "正常送信で GitHub Issue に連絡先/画像を含めず起票し、Discord へ連絡先+画像2枚+Issue URL+allowed_mentions:[] を送る",
       rOk.status === 200 &&
         okJson.ok === true &&
         okJson.issueNumber === 999 &&
         !ghBodyObj.body.includes("@private_user_contact_xyz") &&
         ghBodyObj.body.includes("2 枚の画像が添付されました") &&
+        Array.isArray(discordPayload.allowed_mentions?.parse) &&
+        discordPayload.allowed_mentions.parse.length === 0 &&
         discordPayload.embeds[0].fields.some((f) => f.value === "@private_user_contact_xyz") &&
         discordPayload.embeds[0].fields.some((f) => f.value.includes("/issues/999")) &&
         discordFile0 &&
@@ -272,34 +307,61 @@ module.exports = {
     );
     ok("buildGitHubIssuePayload が contact を絶対に出力しない", !builtGh.body.includes("SECRET_EMAIL_OR_HANDLE"));
 
-    // 14. 片側障害時（GitHub 500, Discord 204）でも 200 成功、両方失敗時は 502
-    const rPartial = await handleRequest(
+    // 14. 片側障害時（GitHub 500/Discord 204 および GitHub 201/Discord 500）は 200 成功、両方失敗時は 502
+    const rPartialGhFail = await handleRequest(
       submitReq(makeValidForm()),
       baseEnv,
       {},
       {
         fetch: async (u) => {
-          if (u.includes("turnstile")) return new Response(JSON.stringify({ success: true }), { status: 200 });
-          if (u.includes("api.github.com")) return new Response("error", { status: 500 });
+          const host = new URL(u).hostname;
+          if (host === "challenges.cloudflare.com") return new Response(JSON.stringify({ success: true }), { status: 200 });
+          if (host === "api.github.com") return new Response("error", { status: 500 });
           return new Response(null, { status: 204 });
         },
       }
     );
-    const partialJson = await rPartial.json();
+    const partialGhJson = await rPartialGhFail.json();
+    const rPartialDiscordFail = await handleRequest(
+      submitReq(makeValidForm()),
+      baseEnv,
+      {},
+      {
+        fetch: async (u) => {
+          const host = new URL(u).hostname;
+          if (host === "challenges.cloudflare.com") return new Response(JSON.stringify({ success: true }), { status: 200 });
+          if (host === "api.github.com") {
+            return new Response(
+              JSON.stringify({ number: 1000, html_url: "https://github.com/gonzaresu-jp/koinoyamai.love/issues/1000" }),
+              { status: 201 }
+            );
+          }
+          return new Response("discord error", { status: 500 });
+        },
+      }
+    );
+    const partialDiscordJson = await rPartialDiscordFail.json();
     const rBothFail = await handleRequest(
       submitReq(makeValidForm()),
       baseEnv,
       {},
       {
         fetch: async (u) => {
-          if (u.includes("turnstile")) return new Response(JSON.stringify({ success: true }), { status: 200 });
+          const host = new URL(u).hostname;
+          if (host === "challenges.cloudflare.com") return new Response(JSON.stringify({ success: true }), { status: 200 });
           return new Response("error", { status: 500 });
         },
       }
     );
     ok(
-      "片側失敗時は issueUrl 無しで 200 受付し、両方失敗時は 502 を返す",
-      rPartial.status === 200 && partialJson.ok === true && partialJson.issueUrl === undefined && rBothFail.status === 502
+      "片側失敗時（GitHub失敗・Discord失敗双方）は 200 受付し、両方失敗時は 502 を返す",
+      rPartialGhFail.status === 200 &&
+        partialGhJson.ok === true &&
+        partialGhJson.issueUrl === undefined &&
+        rPartialDiscordFail.status === 200 &&
+        partialDiscordJson.ok === true &&
+        partialDiscordJson.issueNumber === 1000 &&
+        rBothFail.status === 502
     );
   },
 };

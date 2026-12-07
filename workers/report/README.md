@@ -36,6 +36,8 @@ npx wrangler secret put TURNSTILE_SECRET_KEY  # Turnstile の Secret Key
 ### 4. ローカル検証・デプロイ
 ```bash
 # ローカル開発（.dev.vars を作成した場合は絶対にコミットしないこと）
+# ローカルでは Turnstile のシークレットも必須（fail-closed）のため、
+# .dev.vars にテスト用ダミーキー（1x0000000000000000000000000000000AA 等）を設定する
 npm run dev
 
 # 本番デプロイ前 dry-run
