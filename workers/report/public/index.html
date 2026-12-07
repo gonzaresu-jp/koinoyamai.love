@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <meta name="turnstile-site-key" content="__TURNSTILE_SITE_KEY__">
+  <title>不具合報告 | まいちゃん通知</title>
+  <link rel="stylesheet" href="/report/style.css">
+  <script src="/report/app.js" defer></script>
+</head>
+<body>
+  <header class="report-topbar">
+    <div class="report-topbar-inner">
+      <a class="report-back-link" href="/">&larr; まいちゃん通知トップへ戻る</a>
+      <span class="report-edge-badge">独立フォーム（本体停止時も受付可）</span>
+    </div>
+  </header>
+
+  <main class="report-main">
+    <section class="report-card">
+      <header class="report-hero">
+        <h1>不具合報告・ご要望</h1>
+        <p class="report-lead">
+          「通知が届かない」「表示がおかしい」「配信情報が間違っている」などをお知らせください。
+          このページは本体サーバーから独立して動作しているため、サーバー障害時にも送信できます。
+        </p>
+      </header>
+
+      <div id="status-banner" class="report-banner is-hidden" role="status" aria-live="polite"></div>
+
+      <form id="report-form" class="report-form" novalidate>
+        <div class="report-honeypot" aria-hidden="true">
+          <label for="field-website">Website（入力しないでください）</label>
+          <input id="field-website" name="website" type="text" tabindex="-1" autocomplete="off">
+        </div>
+
+        <div class="report-field">
+          <label for="field-category">
+            カテゴリ <span class="badge-required">必須</span>
+          </label>
+          <select id="field-category" name="category" required>
+            <option value="">選択してください</option>
+            <option value="notification">通知が届かない・遅れる</option>
+            <option value="display">表示崩れ・動作不良</option>
+            <option value="data">配信情報・アーカイブの誤り</option>
+            <option value="app">Android / Windows アプリ</option>
+            <option value="other">その他・要望</option>
+          </select>
+        </div>
+
+        <div class="report-field">
+          <label for="field-title">
+            概要タイトル <span class="badge-required">必須</span>
+          </label>
+          <input
+            id="field-title"
+            name="title"
+            type="text"
+            required
+            minlength="3"
+            maxlength="100"
+            placeholder="例: iPhone で配信開始通知が届かない"
+          >
+          <p class="field-hint">3〜100文字（<span id="title-count">0</span> / 100）</p>
+        </div>
+
+        <div class="report-field">
+          <label for="field-description">
+            詳しい内容 <span class="badge-required">必須</span>
+          </label>
+          <textarea
+            id="field-description"
+            name="description"
+            required
+            minlength="10"
+            maxlength="3000"
+            rows="6"
+            placeholder="いつ・どの画面で・どのような現象が起きたかをご記入ください。"
+          ></textarea>
+          <p class="field-hint">10〜3000文字（<span id="desc-count">0</span> / 3000）</p>
+        </div>
+
+        <div class="report-field">
+          <label for="field-steps">再現手順・発生状況（任意）</label>
+          <textarea
+            id="field-steps"
+            name="steps"
+            maxlength="1500"
+            rows="3"
+            placeholder="例: 1. 通知設定で YouTube のみ ON にする 2. 配信開始を待っても通知が出ない"
+          ></textarea>
+        </div>
+
+        <div class="report-field">
+          <label for="field-screenshots">スクリーンショット添付（任意・最大 2 枚）</label>
+          <input
+            id="field-screenshots"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            multiple
+          >
+          <p class="field-hint">PNG / JPEG / WebP / GIF、1 枚あたり 4MB まで。</p>
+          <ul id="screenshot-preview" class="screenshot-list"></ul>
+        </div>
+
+        <div class="report-field">
+          <label for="field-contact">返信用の連絡先（任意）</label>
+          <input
+            id="field-contact"
+            name="contact"
+            type="text"
+            maxlength="120"
+            placeholder="例: X (@your_id) / Discord ID など（公開されません）"
+          >
+        </div>
+
+        <div class="report-diag-box">
+          <label class="diag-toggle">
+            <input id="field-include-diag" type="checkbox" checked>
+            <span>通知許可・アプリ種別などの環境情報を自動添付する（調査が早くなります）</span>
+          </label>
+          <details class="diag-details">
+            <summary>添付される環境情報を確認する</summary>
+            <pre id="diag-preview" class="diag-preview">読み込み中...</pre>
+          </details>
+        </div>
+
+        <div class="report-privacy-note">
+          <strong>公開範囲についての大切なお知らせ</strong>
+          <p>
+            「カテゴリ」「概要タイトル」「詳しい内容」「再現手順」「環境情報」は、対応状況の透明性のため公開
+            <a href="https://github.com/gonzaresu-jp/koinoyamai.love/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>
+            にも自動起票されます。本文にお名前・メールアドレスなどの個人情報を含めないようご注意ください。<br>
+            <strong>「返信用の連絡先」と「添付スクリーンショット」は運営のみ閲覧できる非公開チャンネルにのみ送信され、GitHub には公開されません。</strong>
+          </p>
+        </div>
+
+        <div id="turnstile-container" class="turnstile-slot"></div>
+
+        <div class="report-actions">
+          <button id="submit-btn" type="submit" class="btn-submit">不具合を報告する</button>
+        </div>
+      </form>
+
+      <footer class="report-fallback">
+        <p>
+          送信がうまくいかない場合は、直接
+          <a href="https://github.com/gonzaresu-jp/koinoyamai.love/issues/new" target="_blank" rel="noopener noreferrer">GitHub Issues で新規報告</a>
+          もご利用いただけます。
+        </p>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

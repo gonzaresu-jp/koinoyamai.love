@@ -173,3 +173,8 @@ GEMINI.md
 .opencode/
 docs/agents/
 scripts/guard/
+
+# Cloudflare Workers (workers/report) のローカル依存・開発成果物
+workers/report/node_modules/
+workers/report/.wrangler/
+workers/report/.dev.vars

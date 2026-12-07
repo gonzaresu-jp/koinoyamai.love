@@ -371,6 +371,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | 管理画面/認証 | `routes/admin.js`, `lib/admin.js`, `lib/webauthn.js`, `webui/admin.html` |
 | ユーザー/購読/デバイス | `src/core/user-routes.js`, `routes/user-*.js`, `routes/subscriptions.js`, `routes/android.js` |
 | フロント UI | `webui/*.php`, `webui/js/`, `webui/css/` |
+| 不具合報告 Worker | `workers/report/`（Cloudflare Workers・`koinoyamai.love/report*` で Turnstile＋Discord/GitHub Issues 送信） |
 | DB スキーマ | `services/database.js`（`initDatabase()` がテーブル・索引・カラム追加まで担う） |
 | デプロイ/検証/回帰 | `scripts/*`, `AGENTS.md §4・§6・§7`, `docs/DEVELOPMENT-WORKFLOW.md` |
 | ハニーポット（偽物ファイル・可視化） | `scripts/security/honeypot-*.js`, `scripts/nginx/templates/nginx.conf.tmpl`（ハニー location）, `services/honeypot-report.js`, `services/geoip.js`, `routes/admin-honeypot.js`, `AGENTS.md §5.3` |
