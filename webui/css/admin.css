@@ -827,7 +827,7 @@ body::before {
     position: fixed;
     inset: 0;
     z-index: -2;
-    background: url('/bg.webp') center / cover no-repeat;
+    background: url('/bg-blur.webp') center / cover no-repeat;
 }
 body::after {
     content: "";

@@ -12,7 +12,7 @@
   --color-highlight-bg: #f7e0ef;
 
   /* 背景 */
-  --bg-image: url('./bg.webp');
+  --bg-image: url('./bg-blur.webp'); /* ぼかし済み（元画像は bg.webp） */
   --main-blur: 10px;
   --main-bg-rgba: #ABABAB33;
 
@@ -105,7 +105,7 @@ body {
 }
 
 .bg-blur {
-  backdrop-filter: blur(var(--main-blur));
+  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
 }
 
 /* メニュー開閉時のスクロール制御 */
@@ -161,8 +161,6 @@ body::after {
     background-image: var(--bg-image);
     background-size: cover;
     background-position: center;
-    filter: blur(10px) saturate(0.95);
-    transform: scale(1.06);
     pointer-events: none;
   }
 }
@@ -266,8 +264,7 @@ header::before {
   inset: 0;
   z-index: -1;
   background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
   pointer-events: none;
 }
 
@@ -962,8 +959,7 @@ main {
   transform: translateY(-4px);
   transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
   background-color: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
   border: 1px solid rgba(177, 30, 124, 0.2);
 }
 
@@ -1004,8 +1000,7 @@ main {
   overflow-x: hidden;
   overflow-y: auto; /* max-height(500px)を超えたら縦スクロール可能にする */
   max-height: 500px;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
 }
 
 .card .body {
@@ -1336,8 +1331,7 @@ footer .footer-links {
   background: rgba(52, 28, 60, 0.66);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 16px;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
 }
 
 .footer-nav-heading {

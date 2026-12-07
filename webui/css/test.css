@@ -33,8 +33,7 @@ main.test-main {
   margin: 0 auto 24px;
   padding: 28px 26px;
   background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
   border-radius: 20px;
   border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow:

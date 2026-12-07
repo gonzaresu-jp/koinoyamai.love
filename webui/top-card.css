@@ -132,8 +132,7 @@
   /* LCP 要素（.count-bg-mai）を含むので、opacity:0 / blur から始まる fadeInScale は使わない。
      見えない間は LCP が記録されず、演出が終わるまで LCP が遅れる（Lighthouse の LCP 5〜6 秒の主因。#178） */
   animation: statsCardLift 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
 }
 
 @keyframes statsCardLift {
@@ -1932,8 +1931,7 @@
     0 8px 24px -8px rgba(177, 30, 124, 0.16),
     0 2px 10px -3px rgba(138, 79, 255, 0.10),
     0 1px 0 rgba(255, 255, 255, 0.96) inset;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
   transition: transform .2s ease, box-shadow .25s ease, background-color .2s ease, border-color .2s ease;
 }
 #next-event.ne-card:hover {
@@ -1975,8 +1973,7 @@
     0 14px 38px -10px rgba(177, 30, 124, 0.17),
     0 4px 16px -4px rgba(138, 79, 255, 0.10),
     0 1px 0 rgba(255, 255, 255, 0.96) inset;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
   margin-bottom: 24px;
   animation: fadeInUp var(--dur-slow, 0.62s) var(--ease-mai, cubic-bezier(0.22, 1, 0.36, 1)) 0.08s both;
 }

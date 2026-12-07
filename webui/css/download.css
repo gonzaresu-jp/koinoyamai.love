@@ -20,8 +20,7 @@
     0 14px 38px -10px rgba(177, 30, 124, 0.17),
     0 4px 16px -4px rgba(138, 79, 255, 0.10),
     0 1px 0 rgba(255, 255, 255, 0.96) inset;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
   overflow: hidden;
   animation: fadeInScale var(--dur-slow, 0.62s) var(--ease-mai, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
