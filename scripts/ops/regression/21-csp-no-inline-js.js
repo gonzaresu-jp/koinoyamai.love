@@ -167,6 +167,19 @@ module.exports = {
     ok("nginx テンプレート（本番・staging）の CSP に 'unsafe-inline' が無く style-src-attr 'none' がある",
       vhostCspBad.length === 0, vhostCspBad.join(" | "));
 
+    // 旧 /info/ は /guide/ へ統合済み: /info・/info/・/info.php が /guide/ へ 301 リダイレクトしていること
+    const infoRedirectsBad = [];
+    for (const [label, conf] of [["本番", prodSection], ["staging", stgTmpl]]) {
+      for (const [loc, re] of [
+        ["location = /info", /location = \/info\s*\{[^}]*return 301 \/guide\/\$is_args\$args;/],
+        ["location /info/", /location \/info\/\s*\{[^}]*return 301 \/guide\/\$is_args\$args;/],
+        ["location = /info.php", /location = \/info\.php\s*\{[^}]*return 301 \/guide\/\$is_args\$args;/],
+      ]) {
+        if (!re.test(conf)) infoRedirectsBad.push(`${label}:${loc}`);
+      }
+    }
+    ok("/info・/info/・/info.php を /guide/ へ 301 リダイレクトしている", infoRedirectsBad.length === 0, infoRedirectsBad.join(" | "));
+
     // 脱 PHP 完了: テンプレートに fastcgi（php-fpm）参照が残っていないこと（php-fpm は 2026-11-29 停止・disable）
     ok("nginx テンプレート（本番・staging）に fastcgi_pass が無い（.php$ は 404）",
       !/fastcgi_pass/.test(prodTmpl) && !/fastcgi_pass/.test(stgTmpl));

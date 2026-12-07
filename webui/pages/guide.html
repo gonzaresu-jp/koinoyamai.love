@@ -1,7 +1,7 @@
 <!--page
 {
-  "title": "使い方・対応一覧",
-  "description": "恋乃夜まい（まいちゃん）の配信・活動をまとめて通知できるサービス「まいちゃん通知」の使い方解説。YouTube・TwitCasting・Twitter（X）・Pixiv Fanbox の配信や投稿を、PCやスマホ（PWA・Androidアプリ）でまとめて受け取れます。対応プラットフォーム・通知の設定方法・よくある質問を紹介。",
+  "title": "使い方・このサービスについて",
+  "description": "恋乃夜まい（まいちゃん）の配信・活動をまとめて通知できるサービス「まいちゃん通知」の使い方とサービス概要。YouTube・TwitCasting・Twitter（X）・Pixiv Fanbox の配信や投稿を、PCやスマホ（PWA・Androidアプリ）でまとめて受け取れます。対応プラットフォーム・通知の設定方法・保存する情報・よくある質問を紹介。",
   "canonicalPath": "/guide/",
   "extraHead": "<link rel=\"stylesheet\" href=\"/css/guide.css?v={{v:/css/guide.css}}\" />",
   "bodyAttrs": "id=\"app-body\"",
@@ -39,7 +39,7 @@
 
     <main>
         <section class="service-intro">
-            <h1>まいちゃん通知の使い方（対応プラットフォーム・設定方法）</h1>
+            <h1>まいちゃん通知の使い方・このサービスについて</h1>
 
             <p>
                 <strong>まいちゃん通知</strong> は、バーチャルYouTuber <strong>恋乃夜まい</strong>（Koinoya Mai / まいちゃん）の
@@ -121,7 +121,7 @@
                 <li><strong>Pixiv Fanbox</strong> ─ ファンクラブの新着投稿（約3分）</li>
                 <li><strong>記念日（ミルストーン）</strong> ─ 登録者数など節目のお知らせ</li>
             </ul>
-            <p>bilibili や Twitch は、配信があれば対応する予定です。最新の対応状況は<a href="/info/">このサービスについて</a>をご覧ください。</p>
+            <p>bilibili や Twitch は、配信があれば対応する予定です。</p>
 
             <h2>アーカイブや過去の配信を探したい場合</h2>
             <p>
@@ -212,6 +212,22 @@
                 <p id="api-key-error" class="api-key-error" hidden></p>
             </div>
 
+            <h2 id="service-info">保存する情報・アクセス統計・運営について</h2>
+            <h3>保存する情報について</h3>
+            <ul>
+                <li><strong>Web 通知を ON にしたとき</strong>：ブラウザが発行する通知の宛先（送信先の URL と暗号化の鍵）、この端末を見分けるためのランダムな ID、プラットフォームごとの通知 ON / OFF とリンク先の設定、登録日時を保存します。通知を OFF にすると、その端末の宛先は削除されます。宛先が無効になった（ブラウザ側で通知が解除された）場合も、送信時に自動で削除します。</li>
+                <li><strong>Android アプリ</strong>：通知の送信に使う端末のトークン、端末名、通知の設定、最後に接続した日時を保存します。</li>
+                <li><strong>ログインしたとき（Google / Discord）</strong>：アカウントの ID、メールアドレス、表示名、アイコン画像の URL を保存します。あわせて、ログイン中に設定した「推し始めた日」、登録した予定とリマインダー、ひも付けた端末の通知設定を保存します。ログインの状態は Cookie で保ちます。</li>
+                <li>これらの情報は、通知の送信と設定の同期のためだけに使います。法令に基づく場合を除き、第三者に提供・販売したり、広告に使ったりすることはありません。通知は各ブラウザやスマホの通知サービス（Android アプリは Google の Firebase Cloud Messaging）を経由して届きます。詳しい取り扱い・外部送信先・削除のご相談は<a href="/privacy/">プライバシーポリシー</a>をご覧ください。</li>
+            </ul>
+
+            <h3>アクセス統計について</h3>
+            <ul>
+                <li>サイトの改善のため、ページの閲覧数・おおよその国・端末の種類（スマホ / PC、OS、ブラウザ）・どこから来たか（サイトのドメインのみ）と表示速度（表示されるまでの時間・操作への反応の速さ・表示のずれ）を日ごとに集計しています。</li>
+                <li>IP アドレスや閲覧履歴は保存せず、Cookie も使いません。同じ日のアクセスを 1 人として数えるための符号は日付が変わると消え、「トラッキング拒否（GPC / Do Not Track）」を有効にしている場合は送信しません。</li>
+            </ul>
+            <p>本サイトはファンによる非公式サービスです。ソースコードや開発状況は <a href="https://github.com/gonzaresu-jp/koinoyamai.love" target="_blank" rel="noopener noreferrer">GitHub</a> で公開しています。</p>
+
             <h2>よくある質問</h2>
             <div class="faq-list">
                 {{faq}}
@@ -224,7 +240,6 @@
                 <a href="/twitter-media/">メディアアーカイブ</a>
                 <a href="/logs/">更新履歴</a>
                 <a href="/status/">システム稼働状況</a>
-                <a href="/info/">このサービスについて</a>
                 <a href="/future/">今後の開発予定</a>
                 <a href="/download/">アプリダウンロード（Android / Windows）</a>
                 <a href="/privacy/">プライバシーポリシー</a>

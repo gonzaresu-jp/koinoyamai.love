@@ -152,8 +152,11 @@ location /pushweb/test {
     include /etc/nginx/snippets/mai-security-headers.conf;
 }
 location /pushweb/info {
+    return 301 /pushweb/guide$is_args$args;
+}
+location /pushweb/guide {
     alias /var/www/html/koinoyamai.love/webui/;   # URL /pushweb/ → 実際の webui ディレクトリ
-    index info.html;
+    index guide.html;
     add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
     include /etc/nginx/snippets/mai-security-headers.conf;
 }
@@ -759,11 +762,8 @@ add_header X-XSS-Protection "0" always;
     # -------------------
     # 固定ページ
     # -------------------
-    location = /info { return 301 /info/; }
-    location /info/ {
-	index info.php;
-        try_files $uri $uri/ /info.php;
-    }
+    location = /info { return 301 /guide/$is_args$args; }
+    location /info/ { return 301 /guide/$is_args$args; }
 
     location = /test { return 301 /test/; }
     location /test/ {
@@ -1115,7 +1115,7 @@ add_header X-XSS-Protection "0" always;
     location = /wave.php { rewrite ^ /wave.html last; }
     location = /wiki.php { rewrite ^ /wiki.html last; }
     # .php の直リンク（旧 URL・ブックマーク）は正規 URL へ 301。.php の stub を消しても 404 にしない
-    location = /info.php { return 301 /info/$is_args$args; }
+    location = /info.php { return 301 /guide/$is_args$args; }
     location = /recap.php { return 301 /recap/$is_args$args; }
     location = /test.php { return 301 /test/$is_args$args; }
     location = /status.php { return 301 /status/$is_args$args; }
@@ -1243,12 +1243,8 @@ add_header X-XSS-Protection "0" always;
     # -------------------
     # 固定ページ
     # -------------------
-    location = /info { return 301 /info/; }
-    location /info/ {
-	# 静的化済み（脱 PHP）: webui/info.html（scripts/build/render-pages.mjs が生成）
-	index info.html;
-        try_files $uri $uri/ /info.html;
-    }
+    location = /info { return 301 /guide/$is_args$args; }
+    location /info/ { return 301 /guide/$is_args$args; }
 
     location = /recap { return 301 /recap/; }
     location /recap/ {

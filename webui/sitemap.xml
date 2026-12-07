@@ -17,7 +17,7 @@
     <priority>0.9</priority>
   </url>
 
-  <!-- 使い方・対応一覧（SEO用コンテンツページ） -->
+  <!-- 使い方・このサービスについて（SEO用コンテンツページ） -->
   <url>
     <loc>https://koinoyamai.love/guide/</loc>
     <lastmod>2026-11-28</lastmod>
@@ -63,14 +63,6 @@
     <lastmod>2026-11-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
-  </url>
-
-  <!-- このサービスについて -->
-  <url>
-    <loc>https://koinoyamai.love/info/</loc>
-    <lastmod>2026-11-28</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.5</priority>
   </url>
 
   <!-- 今後の開発予定 -->
