@@ -19,6 +19,12 @@ on:
     branches: [main, staging]
   workflow_dispatch:
 
+# 同じブランチ/PRへの連続 push では、古い実行をキャンセルして重複実行を防ぐ。
+# ただし main / staging への push は自動デプロイの CI ゲートが結果を見るため、キャンセルしない。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
