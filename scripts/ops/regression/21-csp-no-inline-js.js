@@ -170,8 +170,11 @@ module.exports = {
     // 旧 /info/ は /guide/ へ統合済み: /info・/info/・/info.php が /guide/ へ 301 リダイレクトしていること
     const infoRedirectsBad = [];
     for (const [label, conf] of [["本番", prodSection], ["staging", stgTmpl]]) {
-      for (const loc of ["location = /info", "location /info/", "location = /info.php"]) {
-        const re = new RegExp(`${loc.replace(/\//g, "\\/")}\\s*\\{[^}]*return 301 \\/guide\\/\\$is_args\\$args;`);
+      for (const [loc, re] of [
+        ["location = /info", /location = \/info\s*\{[^}]*return 301 \/guide\/\$is_args\$args;/],
+        ["location /info/", /location \/info\/\s*\{[^}]*return 301 \/guide\/\$is_args\$args;/],
+        ["location = /info.php", /location = \/info\.php\s*\{[^}]*return 301 \/guide\/\$is_args\$args;/],
+      ]) {
         if (!re.test(conf)) infoRedirectsBad.push(`${label}:${loc}`);
       }
     }

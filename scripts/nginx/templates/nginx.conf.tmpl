@@ -152,8 +152,11 @@ location /pushweb/test {
     include /etc/nginx/snippets/mai-security-headers.conf;
 }
 location /pushweb/info {
+    return 301 /pushweb/guide$is_args$args;
+}
+location /pushweb/guide {
     alias /var/www/html/koinoyamai.love/webui/;   # URL /pushweb/ → 実際の webui ディレクトリ
-    index info.html;
+    index guide.html;
     add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
     include /etc/nginx/snippets/mai-security-headers.conf;
 }
