@@ -140,7 +140,7 @@
       : `現在本体サーバーに接続できません（${summary.originError || "接続エラー"}）。`;
     span.textContent = `${snapText} お急ぎの場合は `;
     const link = document.createElement("a");
-    link.href = "/report/";
+    link.href = "https://koinoyamai.love/report/";
     link.textContent = "不具合報告フォーム（/report/）";
     const endSpan = document.createElement("span");
     endSpan.textContent = " からお知らせください。";
@@ -395,7 +395,7 @@
   async function loadAll() {
     if (refreshBtn) refreshBtn.disabled = true;
     try {
-      const res = await fetch("/status/api/summary", { cache: "no-store" });
+      const res = await fetch("/api/summary", { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const summary = await res.json();
 

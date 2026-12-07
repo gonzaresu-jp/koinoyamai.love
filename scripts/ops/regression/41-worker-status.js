@@ -43,6 +43,8 @@ module.exports = {
         wranglerRaw.includes('"nodejs_compat"') &&
         wranglerRaw.includes('"traces"') &&
         wranglerRaw.includes('"html_handling": "none"') &&
+        wranglerRaw.includes('"status.koinoyamai.love"') &&
+        wranglerRaw.includes('"custom_domain": true') &&
         wranglerRaw.includes('"koinoyamai.love/status*"') &&
         wranglerRaw.includes('"STATUS_KV"') &&
         wranglerRaw.includes('"*/5 * * * *"')
@@ -84,33 +86,41 @@ module.exports = {
       ORIGIN_BASE_URL: "https://koinoyamai.love",
     };
 
-    // 3. GET /status -> 301 /status/
-    const r301 = await handleRequest(new Request("https://koinoyamai.love/status?v=1"), baseEnv, {});
+    // 3. 旧パス GET /status・/status/ -> 301 https://status.koinoyamai.love/
+    const r301a = await handleRequest(new Request("https://koinoyamai.love/status?v=1"), baseEnv, {});
+    const r301b = await handleRequest(new Request("https://koinoyamai.love/status/"), baseEnv, {});
+    const r301c = await handleRequest(new Request("https://koinoyamai.love/status/style.css"), baseEnv, {});
     ok(
-      "GET /status が /status/ へクエリ付きで 301 リダイレクトする",
-      r301.status === 301 && r301.headers.get("Location") === "https://koinoyamai.love/status/?v=1"
+      "旧パス /status* が https://status.koinoyamai.love/ へクエリ付きで 301 リダイレクトする",
+      r301a.status === 301 &&
+        r301a.headers.get("Location") === "https://status.koinoyamai.love/?v=1" &&
+        r301b.status === 301 &&
+        r301b.headers.get("Location") === "https://status.koinoyamai.love/" &&
+        r301c.status === 301 &&
+        r301c.headers.get("Location") === "https://status.koinoyamai.love/style.css"
     );
 
-    // 4. GET /status/ -> 200 + 厳格 CSP
-    const rPage = await handleRequest(new Request("https://koinoyamai.love/status/"), baseEnv, {});
+    // 4. GET https://status.koinoyamai.love/ -> 200 + 厳格 CSP
+    const rPage = await handleRequest(new Request("https://status.koinoyamai.love/"), baseEnv, {});
     const pageHtml = await rPage.text();
     const csp = rPage.headers.get("Content-Security-Policy") || "";
     ok(
-      "GET /status/ が 200 で厳格 CSP を返す",
+      "GET https://status.koinoyamai.love/ が 200 で厳格 CSP を返す",
       rPage.status === 200 &&
         csp.includes("style-src-attr 'none'") &&
+        csp.includes("img-src 'self' https://koinoyamai.love") &&
         !csp.includes("'unsafe-inline'") &&
         pageHtml.includes("システム稼働状況")
     );
 
-    // 5. 静的アセット 200 & HEAD /status/ 空ボディ
-    const rCss = await handleRequest(new Request("https://koinoyamai.love/status/style.css"), baseEnv, {});
-    const rJs = await handleRequest(new Request("https://koinoyamai.love/status/app.js"), baseEnv, {});
-    const rIcon = await handleRequest(new Request("https://koinoyamai.love/status/icon.webp"), baseEnv, {});
-    const rHead = await handleRequest(new Request("https://koinoyamai.love/status/", { method: "HEAD" }), baseEnv, {});
+    // 5. 静的アセット 200 & HEAD / 空ボディ
+    const rCss = await handleRequest(new Request("https://status.koinoyamai.love/style.css"), baseEnv, {});
+    const rJs = await handleRequest(new Request("https://status.koinoyamai.love/app.js"), baseEnv, {});
+    const rIcon = await handleRequest(new Request("https://status.koinoyamai.love/icon.webp"), baseEnv, {});
+    const rHead = await handleRequest(new Request("https://status.koinoyamai.love/", { method: "HEAD" }), baseEnv, {});
     const headBody = await rHead.text();
     ok(
-      "GET /status/style.css・app.js・画像アセットが 200 で返り、HEAD /status/ は空ボディ 200 を返す",
+      "GET /style.css・app.js・icon.webp が明示 Content-Type 付き 200 で返り、HEAD / は空ボディ 200 を返す",
       rCss.status === 200 &&
         (rCss.headers.get("content-type") || "").includes("text/css") &&
         rJs.status === 200 &&
@@ -155,10 +165,10 @@ module.exports = {
         kvStore.has(KV_STATE_KEY)
     );
 
-    const liveRes = await handleRequest(new Request("https://koinoyamai.love/status/api/summary"), baseEnv, {}, { fetch: okFetch, now: new Date("2026-12-07T21:06:00Z") });
+    const liveRes = await handleRequest(new Request("https://status.koinoyamai.love/api/summary"), baseEnv, {}, { fetch: okFetch, now: new Date("2026-12-07T21:06:00Z") });
     const liveJson = await liveRes.json();
     ok(
-      "GET /status/api/summary (正常時) が live: true, overallStatus: operational を返す",
+      "GET /api/summary (正常時) が live: true, overallStatus: operational を返す",
       liveRes.status === 200 &&
         liveJson.ok === true &&
         liveJson.live === true &&
@@ -171,10 +181,10 @@ module.exports = {
       throw new Error("ECONNREFUSED");
     };
     const st2 = await runHealthCheck(baseEnv, failFetch, new Date("2026-12-07T21:10:00Z"));
-    const outageRes = await handleRequest(new Request("https://koinoyamai.love/status/api/summary"), baseEnv, {}, { fetch: failFetch, now: new Date("2026-12-07T21:11:00Z") });
+    const outageRes = await handleRequest(new Request("https://status.koinoyamai.love/api/summary"), baseEnv, {}, { fetch: failFetch, now: new Date("2026-12-07T21:11:00Z") });
     const outageJson = await outageRes.json();
     ok(
-      "障害時もスナップショットが失われず、GET /status/api/summary が live: false・overallStatus: outage・cached snapshot を返す",
+      "障害時もスナップショットが失われず、GET /api/summary が live: false・overallStatus: outage・cached snapshot を返す",
       st2.recent.length === 2 &&
         st2.recent[1].status === "outage" &&
         st2.lastSnapshot?.systemInfo?.cpu?.usagePercent === 12 &&
