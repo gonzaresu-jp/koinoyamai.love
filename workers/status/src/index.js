@@ -409,9 +409,9 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
   }
 
   const staticAssetMap = {
-    "/status/style.css": { file: "/style.css", cache: "public, max-age=300" },
-    "/status/app.js": { file: "/app.js", cache: "public, max-age=300" },
-    "/status/icon.webp": { file: "/icon.webp", cache: "public, max-age=86400" },
+    "/status/style.css": { file: "/style.css", contentType: "text/css; charset=UTF-8", cache: "public, max-age=300" },
+    "/status/app.js": { file: "/app.js", contentType: "application/javascript; charset=UTF-8", cache: "public, max-age=300" },
+    "/status/icon.webp": { file: "/icon.webp", contentType: "image/webp", cache: "public, max-age=86400" },
   };
   if (Object.prototype.hasOwnProperty.call(staticAssetMap, pathname)) {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -419,6 +419,7 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
     }
     const entry = staticAssetMap[pathname];
     return serveAsset(entry.file, request, env, {
+      "Content-Type": entry.contentType,
       "Cache-Control": entry.cache,
     });
   }

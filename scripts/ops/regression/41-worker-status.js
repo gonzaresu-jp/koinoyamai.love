@@ -56,7 +56,7 @@ module.exports = {
           return new Response(indexHtml, { headers: { "Content-Type": "text/html; charset=UTF-8" } });
         }
         if (p === "/style.css") {
-          return new Response(styleCss, { headers: { "Content-Type": "text/css; charset=UTF-8" } });
+          return new Response(styleCss);
         }
         if (p === "/app.js") {
           return new Response(appJs, { headers: { "Content-Type": "application/javascript; charset=UTF-8" } });
@@ -112,8 +112,11 @@ module.exports = {
     ok(
       "GET /status/style.css・app.js・画像アセットが 200 で返り、HEAD /status/ は空ボディ 200 を返す",
       rCss.status === 200 &&
+        (rCss.headers.get("content-type") || "").includes("text/css") &&
         rJs.status === 200 &&
+        (rJs.headers.get("content-type") || "").includes("javascript") &&
         rIcon.status === 200 &&
+        (rIcon.headers.get("content-type") || "").includes("image/webp") &&
         rHead.status === 200 &&
         headBody === ""
     );
