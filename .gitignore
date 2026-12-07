@@ -159,3 +159,17 @@ tools/watchdog/dist/
 tools/watchdog/mai-watchdog*
 !tools/watchdog/mai-watchdog.service
 !tools/watchdog/mai-watchdog.env.example
+
+# --- AI agent tooling (local only, not published) ---
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.agents/
+.claude/
+.codex/
+.cursor/
+.cursorignore
+.gemini/
+.opencode/
+docs/agents/
+scripts/guard/
