@@ -31,6 +31,7 @@ module.exports = {
     const inlineScriptHits = [];
     const inlineHandlerHits = [];
     const inlineStyleElHits = [];
+    const inlineStyleAttrHits = [];
 
     for (const { label: file, fullPath } of targetFiles) {
       const raw = fs.readFileSync(fullPath, "utf8");
@@ -47,8 +48,9 @@ module.exports = {
         }
       }
 
-      // <style> 要素（style="" 属性は段階 2 以降で扱うため対象外）
+      // <style> 要素およびインライン style="" 属性（CSP style-src-attr 'none' 準拠）
       if (/<style\b/i.test(cleaned)) inlineStyleElHits.push(file);
+      if (/(?<![a-zA-Z0-9_-])style\s*=\s*["']/i.test(noHtmlComments)) inlineStyleAttrHits.push(file);
 
       // インラインイベントハンドラ
       const handlerMatches = cleaned.match(/\bon(?:click|load|error|change|submit|input|keydown|keyup|focus|blur|mouseover|mouseout)\s*=/gi) || [];
@@ -60,15 +62,21 @@ module.exports = {
     ok("webui/*.php にインライン <script> が 0 件", inlineScriptHits.length === 0, inlineScriptHits.join(" | "));
     ok("webui/*.php にインラインイベントハンドラ（onclick/onload等）が 0 件", inlineHandlerHits.length === 0, inlineHandlerHits.join(" | "));
     ok("webui/*.php・admin/login.html に <style> 要素が 0 件", inlineStyleElHits.length === 0, inlineStyleElHits.join(" | "));
+    ok("webui/*.html・webui/*.php・admin/login.html にインライン style 属性が 0 件", inlineStyleAttrHits.length === 0, inlineStyleAttrHits.join(" | "));
 
     // webui/js（ソース）・webui 直下（/chat.js 等）・webui/dist（ビルド成果物）を対象にする
-    const jsStyleHits = ["js", ".", "dist"]
+    const jsFiles = ["js", ".", "dist"]
       .map((d) => path.join(webuiDir, d))
       .filter((d) => fs.existsSync(d))
-      .flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith(".js")).map((f) => path.join(d, f)))
+      .flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith(".js")).map((f) => path.join(d, f)));
+    const jsStyleHits = jsFiles
       .filter((f) => /createElement\(\s*['"`]style['"`]\s*\)|<style\b/i.test(fs.readFileSync(f, "utf8")))
       .map((f) => path.relative(projectDir, f));
+    const jsInlineStyleAttrHits = jsFiles
+      .filter((f) => /(?<![a-zA-Z0-9_-])style\s*=\s*["'`]|setAttribute\s*\(\s*["']style["']|\.style\.cssText\b/.test(fs.readFileSync(f, "utf8")))
+      .map((f) => path.relative(projectDir, f));
     ok("webui の JS（js/・直下・dist/）が <style> 要素を動的生成しない", jsStyleHits.length === 0, jsStyleHits.join(" | "));
+    ok("webui の JS（js/・直下・dist/）が style= / setAttribute('style') / cssText を使わない", jsInlineStyleAttrHits.length === 0, jsInlineStyleAttrHits.join(" | "));
     ok("webui/js/deferred-styles.js が存在する", fs.existsSync(path.join(webuiDir, "js", "deferred-styles.js")));
 
     const cspTmpl = fs.readFileSync(
@@ -80,9 +88,12 @@ module.exports = {
     ok("CSP script-src に 'unsafe-eval' が含まれない", Boolean(scriptSrc) && !scriptSrc.includes("'unsafe-eval'"), scriptSrc);
     ok("CSP script-src に 'unsafe-inline' が含まれない", Boolean(scriptSrc) && !scriptSrc.includes("'unsafe-inline'"), scriptSrc);
 
-    // style-src-elem（<style> 要素・外部 CSS）は 'unsafe-inline' なし。style="" 属性は style-src-attr で当面許可
+    const styleSrc = (cspLine.match(/style-src\s+([^;]+)/i) || [])[1] || "";
     const styleSrcElem = (cspLine.match(/style-src-elem\s+([^;]+)/i) || [])[1] || "";
+    const styleSrcAttr = (cspLine.match(/style-src-attr\s+([^;]+)/i) || [])[1] || "";
+    ok("CSP style-src が存在し 'unsafe-inline' を含まない", Boolean(styleSrc) && !styleSrc.includes("'unsafe-inline'"), styleSrc);
     ok("CSP style-src-elem が存在し 'unsafe-inline' を含まない", Boolean(styleSrcElem) && !styleSrcElem.includes("'unsafe-inline'"), styleSrcElem);
+    ok("CSP style-src-attr が 'none' に設定されている", styleSrcAttr.trim() === "'none'", styleSrcAttr);
 
     // koinoyamai.love 以外のアプリ（<style> を持つ外部ビルド成果物）は ext-security-headers.conf を使い、
     // deploy.sh がそれを配置すること（配置漏れは nginx -t 失敗＝全停止につながる）
@@ -137,6 +148,24 @@ module.exports = {
     const stgHtmlLoc = (stgTmpl.match(/location ~\* \\\.html\$ \{([^}]*)\}/) || [])[1] || "";
     ok("staging の .html location がセキュリティヘッダのスニペットと noindex を付ける",
       /include \/etc\/nginx\/snippets\/mai-security-headers\.conf;/.test(stgHtmlLoc) && /X-Robots-Tag "noindex, nofollow"/.test(stgHtmlLoc));
+
+    // server.js (Helmet) と nginx server ブロック（本番 1717 / staging）の CSP にも 'unsafe-inline' を残さない
+    const serverJs = fs.readFileSync(path.join(projectDir, "server.js"), "utf8");
+    const serverCspLine = serverJs.split(/\r?\n/).find((l) => l.includes("contentSecurityPolicy:")) || "";
+    ok("server.js の Helmet CSP に 'unsafe-inline' が無く style-src-attr 'none' がある",
+      Boolean(serverCspLine) && !serverCspLine.includes("unsafe-inline") && /"style-src-attr":\s*\[\s*"'none'"\s*\]/.test(serverCspLine),
+      serverCspLine.trim().slice(0, 120));
+    const vhostCspBad = [];
+    for (const [label, conf] of [["本番", prodSection], ["staging", stgTmpl]]) {
+      const lines = conf.split(/\r?\n/).filter((l) => /^\s*add_header\s+Content-Security-Policy\b/.test(l));
+      for (const l of lines) {
+        if (l.includes("'unsafe-inline'") || !l.includes("style-src-attr 'none'")) {
+          vhostCspBad.push(`${label}: ${l.trim().slice(0, 100)}`);
+        }
+      }
+    }
+    ok("nginx テンプレート（本番・staging）の CSP に 'unsafe-inline' が無く style-src-attr 'none' がある",
+      vhostCspBad.length === 0, vhostCspBad.join(" | "));
 
     // 脱 PHP 完了: テンプレートに fastcgi（php-fpm）参照が残っていないこと（php-fpm は 2026-11-29 停止・disable）
     ok("nginx テンプレート（本番・staging）に fastcgi_pass が無い（.php$ は 404）",

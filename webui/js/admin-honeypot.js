@@ -51,17 +51,17 @@
   }
 
   function card(label, icon, value, note, color) {
-    return `<div style="flex:1; min-width:150px; background:#faf5f8; border:1px solid #f0dae4; border-radius:12px; padding:12px 14px;">
-      <div style="font-size:.74rem; color:#8a5570; font-weight:700;"><i class="fa-solid ${icon}"></i> ${esc(label)}</div>
-      <div style="font-size:1.55rem; font-weight:800; color:${color || "#2c2c3e"}; line-height:1.25; font-variant-numeric:tabular-nums;">${esc(value)}</div>
-      <div style="font-size:.7rem; color:#888; line-height:1.45;">${esc(note)}</div>
+    return `<div class="adm-kpi-card">
+      <div class="adm-kpi-label adm-kpi-label--sm"><i class="fa-solid ${icon}"></i> ${esc(label)}</div>
+      <div class="adm-kpi-value adm-kpi-value--num"${color ? ` data-color="${esc(color)}"` : ""}>${esc(value)}</div>
+      <div class="adm-kpi-note adm-kpi-note--sm">${esc(note)}</div>
     </div>`;
   }
 
   function block(title, inner, note) {
-    return `<div style="background:#fff; border:1px solid #eee; border-radius:12px; padding:12px 14px; min-width:0;">
-      <div style="font-weight:800; font-size:.9rem; color:${C.sub}; margin-bottom:4px;">${esc(title)}</div>
-      ${note ? `<div style="color:#999; font-size:.7rem; margin-bottom:8px;">${esc(note)}</div>` : ""}
+    return `<div class="adm-card adm-card--clip">
+      <div class="adm-card-title adm-card-title--compact">${esc(title)}</div>
+      ${note ? `<div class="adm-card-note adm-card-note--hp">${esc(note)}</div>` : ""}
       ${inner}
     </div>`;
   }
@@ -74,32 +74,32 @@
     if (s.skipped) warn.push(`${s.skipped} 行を解釈できませんでした（ログ形式の変更？）`);
     if (!t.canaryConfigured) warn.push("canary の状態ファイルが無いため、canary 使用は検出できません");
     if (!warn.length) return "";
-    return `<div style="margin-top:10px; padding:10px 12px; background:#fff8e6; border:1px solid #f2dfae; border-radius:10px; color:#8a6100; font-size:.78rem;">
+    return `<div class="hp-notice">
       <i class="fa-solid fa-triangle-exclamation"></i> ${warn.map(esc).join("<br>")}
     </div>`;
   }
 
   function countryRows(list) {
-    if (!list.length) return `<div style="color:#999; font-size:.82rem;">データがありません</div>`;
+    if (!list.length) return `<div class="hp-nodata">データがありません</div>`;
     const max = Math.max(1, ...list.map((c) => c.events));
     return list.map((c) => {
       const org = c.orgs && c.orgs[0] ? esc(String(c.orgs[0].org).replace(/,\s*[A-Z]{2}$/, "")) : "";
       const sw = Math.round((c.stolen / max) * 100);
       const cw = Math.round(((c.canaryUsed || 0) / max) * 100);
       const pw = Math.round((c.probe / max) * 100);
-      return `<div style="margin:9px 0;">
-        <div style="display:flex; align-items:center; gap:8px; font-size:.84rem;">
-          <span style="width:22px; font-size:1.05rem; line-height:1;">${flag(c.cc)}</span>
-          <span style="font-weight:700; min-width:104px;">${esc(c.country)}</span>
-          <span style="flex:1; min-width:40px; height:11px; background:#f1eef3; border-radius:6px; overflow:hidden; display:flex;">
-            <span style="width:${cw}%; background:${C.canary};"></span>
-            <span style="width:${sw}%; background:${C.stolen};"></span>
-            <span style="width:${pw}%; background:${C.probe};"></span>
+      return `<div class="hp-country-row">
+        <div class="hp-country-head">
+          <span class="hp-flag">${flag(c.cc)}</span>
+          <span class="hp-country-name">${esc(c.country)}</span>
+          <span class="hp-bar-track">
+            <span class="hp-bar-seg--canary" data-w="${cw}%"></span>
+            <span class="hp-bar-seg--stolen" data-w="${sw}%"></span>
+            <span class="hp-bar-seg--probe" data-w="${pw}%"></span>
           </span>
-          <span style="width:52px; text-align:right; font-weight:700; font-variant-numeric:tabular-nums;">${esc(c.events)} 件</span>
+          <span class="hp-country-count">${esc(c.events)} 件</span>
         </div>
-        <div style="margin-left:30px; font-size:.7rem; color:#999;">
-          ${esc(c.ips)} IP${c.stolen ? ` ・ <span style="color:${C.stolen}; font-weight:700;">取得 ${esc(c.stolen)}</span>` : ""}${org ? ` ・ ${org}` : ""}
+        <div class="hp-country-meta">
+          ${esc(c.ips)} IP${c.stolen ? ` ・ <span class="hp-stolen-em">取得 ${esc(c.stolen)}</span>` : ""}${org ? ` ・ ${org}` : ""}
         </div>
       </div>`;
     }).join("");
@@ -107,7 +107,7 @@
 
   function dailyChart(series) {
     const daysArr = (series || []).slice(-14);
-    if (!daysArr.length) return `<div style="color:#999; font-size:.82rem;">データがありません</div>`;
+    if (!daysArr.length) return `<div class="hp-nodata">データがありません</div>`;
     const max = Math.max(1, ...daysArr.map((d) => d.events));
     const H = 96;
     const bars = daysArr.map((d, i) => {
@@ -115,69 +115,64 @@
       const hp = Math.round((d.probe / max) * H);
       const hc = Math.round((d.canaryUsed / max) * H);
       const label = i % 2 === 0 ? esc(d.date.slice(5)) : "&nbsp;";
-      return `<div style="flex:1; display:flex; flex-direction:column; justify-content:flex-end; align-items:stretch; min-width:0;"
+      return `<div class="hp-day-col"
           title="${esc(d.date)}: 取得 ${esc(d.stolen)} / 偵察 ${esc(d.probe)}${d.canaryUsed ? ` / canary ${esc(d.canaryUsed)}` : ""}">
-        <div style="flex:1; display:flex; flex-direction:column; justify-content:flex-end; height:${H}px;">
-          ${hc ? `<div style="height:${hc}px; background:${C.canary};"></div>` : ""}
-          ${hs ? `<div style="height:${hs}px; background:${C.stolen};"></div>` : ""}
-          ${hp ? `<div style="height:${hp}px; background:${C.probe};"></div>` : ""}
+        <div class="hp-day-stack" data-h="${H}px">
+          ${hc ? `<div class="hp-bar-seg--canary" data-h="${hc}px"></div>` : ""}
+          ${hs ? `<div class="hp-bar-seg--stolen" data-h="${hs}px"></div>` : ""}
+          ${hp ? `<div class="hp-bar-seg--probe" data-h="${hp}px"></div>` : ""}
         </div>
-        <div style="font-size:.6rem; color:#aaa; text-align:center; margin-top:3px; white-space:nowrap;">${label}</div>
+        <div class="hp-day-label">${label}</div>
       </div>`;
     }).join("");
-    return `<div style="display:flex; gap:3px; align-items:flex-end;">${bars}</div>
-      <div style="display:flex; gap:12px; flex-wrap:wrap; font-size:.7rem; color:#666; margin-top:6px;">
-        <span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${C.stolen};margin-right:4px;"></i>取得</span>
-        <span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${C.probe};margin-right:4px;"></i>偵察</span>
-        <span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${C.canary};margin-right:4px;"></i>canary 使用</span>
+    return `<div class="hp-daily-bars">${bars}</div>
+      <div class="adm-legend adm-legend--sm">
+        <span><i class="adm-legend-swatch hp-bar-seg--stolen"></i>取得</span>
+        <span><i class="adm-legend-swatch hp-bar-seg--probe"></i>偵察</span>
+        <span><i class="adm-legend-swatch hp-bar-seg--canary"></i>canary 使用</span>
       </div>`;
   }
 
   function pathRows(list) {
-    if (!list.length) return `<div style="color:#999; font-size:.82rem;">データがありません</div>`;
+    if (!list.length) return `<div class="hp-nodata">データがありません</div>`;
     const max = Math.max(1, ...list.map((p) => p.events));
     return list.map((p) => {
       const w = Math.round((p.events / max) * 100);
-      const col = p.stolen ? C.stolen : C.probe;
-      return `<div style="display:flex; align-items:center; gap:8px; margin:5px 0; font-size:.78rem;">
-        <span style="flex:1; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(p.path)}">${esc(p.path)}</span>
-        <span style="width:74px; height:8px; background:#f1eef3; border-radius:4px; overflow:hidden;">
-          <span style="display:block; width:${w}%; height:100%; background:${col};"></span>
+      const segCls = p.stolen ? "hp-bar-seg--stolen" : "hp-bar-seg--probe";
+      return `<div class="hp-path-row">
+        <span class="hp-path-name" title="${esc(p.path)}">${esc(p.path)}</span>
+        <span class="hp-path-track">
+          <span class="hp-path-fill ${segCls}" data-w="${w}%"></span>
         </span>
-        <span style="width:46px; text-align:right; font-variant-numeric:tabular-nums; color:#666;">${esc(p.events)} 件</span>
+        <span class="hp-path-count">${esc(p.events)} 件</span>
       </div>`;
     }).join("");
   }
 
   function kindBadge(kind) {
-    const map = {
-      stolen: { bg: "#fdecec", fg: "#b3261e", bd: "#f7c9c6" },
-      canary_used: { bg: "#7a1010", fg: "#fff", bd: "#7a1010" },
-      probe: { bg: "#eef1fe", fg: "#3b4fbb", bd: "#cfd6fb" },
-    };
-    const s = map[kind] || map.probe;
-    return `<span style="display:inline-block; padding:1px 7px; border-radius:99px; font-size:.68rem; font-weight:700; background:${s.bg}; color:${s.fg}; border:1px solid ${s.bd};">${esc(KIND_LABEL[kind] || kind)}</span>`;
+    const mod = (kind === "stolen" || kind === "canary_used" || kind === "probe") ? kind : "probe";
+    return `<span class="hp-kind-badge hp-kind--${mod}">${esc(KIND_LABEL[kind] || kind)}</span>`;
   }
 
   function eventTable(rows) {
-    if (!rows.length) return `<div style="color:#999; font-size:.82rem;">データがありません</div>`;
+    if (!rows.length) return `<div class="hp-nodata">データがありません</div>`;
     const body = rows.map((r) => `<tr>
-      <td style="white-space:nowrap; font-size:.74rem; color:#666;">${esc(clock(r.time))}</td>
-      <td style="white-space:nowrap;" title="${esc(r.country)}">${flag(r.cc)} <span style="font-size:.7rem; color:#888;">${esc(r.cc || "??")}</span></td>
-      <td style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.72rem; white-space:nowrap;">${esc(r.ip)}</td>
-      <td style="font-size:.7rem; color:#888; max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(r.org || "")}">${esc(orgShort(r.org))}</td>
+      <td class="hp-td-time">${esc(clock(r.time))}</td>
+      <td class="hp-td-country" title="${esc(r.country)}">${flag(r.cc)} <span class="hp-td-cc">${esc(r.cc || "??")}</span></td>
+      <td class="hp-td-ip">${esc(r.ip)}</td>
+      <td class="hp-td-org" title="${esc(r.org || "")}">${esc(orgShort(r.org))}</td>
       <td>${kindBadge(r.kind)}</td>
-      <td style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.72rem; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(r.path)}">${esc(r.path)}</td>
-      <td style="text-align:right; font-size:.72rem; color:#666;">${esc(r.status)}</td>
-      <td style="font-size:.68rem; color:#aaa; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(r.ua)}">${esc(r.ua)}</td>
+      <td class="hp-td-path" title="${esc(r.path)}">${esc(r.path)}</td>
+      <td class="hp-td-status">${esc(r.status)}</td>
+      <td class="hp-td-ua" title="${esc(r.ua)}">${esc(r.ua)}</td>
     </tr>`).join("");
-    return `<div style="overflow-x:auto;">
-      <table style="width:100%; border-collapse:collapse; font-size:.8rem;">
-        <thead><tr style="text-align:left; color:#888; font-size:.68rem; border-bottom:1px solid #eee;">
-          <th style="padding:4px 6px; font-weight:700;">時刻 (JST)</th><th style="padding:4px 6px; font-weight:700;">国</th>
-          <th style="padding:4px 6px; font-weight:700;">IP</th><th style="padding:4px 6px; font-weight:700;">組織</th>
-          <th style="padding:4px 6px; font-weight:700;">種別</th><th style="padding:4px 6px; font-weight:700;">パス</th>
-          <th style="padding:4px 6px; font-weight:700; text-align:right;">st</th><th style="padding:4px 6px; font-weight:700;">UA</th>
+    return `<div class="hp-table-wrap">
+      <table class="hp-table">
+        <thead><tr>
+          <th>時刻 (JST)</th><th>国</th>
+          <th>IP</th><th>組織</th>
+          <th>種別</th><th>パス</th>
+          <th class="hp-th-right">st</th><th>UA</th>
         </tr></thead>
         <tbody>${body}</tbody>
       </table>
@@ -186,12 +181,11 @@
 
   function header(d) {
     const hhmm = hms(d.generatedAt);
-    const btn = (v, label) => `<button type="button" class="btn-secondary hp-range" data-days="${v}"
-      style="padding:3px 10px; font-size:.76rem; ${days === v ? "border-color:#B11E7C; color:#B11E7C; font-weight:800;" : ""}">${label}</button>`;
-    return `<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+    const btn = (v, label) => `<button type="button" class="btn-secondary hp-range${days === v ? " is-active" : ""}" data-days="${v}">${label}</button>`;
+    return `<div class="hp-toolbar">
       ${btn(1, "24時間")}${btn(7, "7日")}${btn(30, "30日")}${btn(90, "90日")}
-      <span style="font-size:.72rem; color:#999; margin-left:auto;">最終更新 ${esc(hhmm)}（60秒ごと）</span>
-      <button type="button" class="btn-secondary" id="hp-reload" style="padding:3px 10px; font-size:.76rem;"><i class="fa-solid fa-rotate"></i> 更新</button>
+      <span class="hp-updated">最終更新 ${esc(hhmm)}（60秒ごと）</span>
+      <button type="button" class="btn-secondary hp-reload-btn" id="hp-reload"><i class="fa-solid fa-rotate"></i> 更新</button>
     </div>`;
   }
 
@@ -202,7 +196,7 @@
     const exact = s.firstSeen && s.lastSeen
       ? `期間内 ${clock(s.firstSeen)} 〜 ${clock(s.lastSeen)}`
       : "期間内のアクセスなし";
-    const kpis = `<div style="display:flex; gap:10px; flex-wrap:wrap;">
+    const kpis = `<div class="adm-kpi-row">
       ${card("総ヒット", "fa-shield-halved", t.events || 0, exact)}
       ${card("取得（偽物を渡した）", "fa-file-arrow-down", t.stolen || 0, "200 で配信", C.stolen)}
       ${card("canary 使用", "fa-bullseye", t.canaryUsed || 0, t.canaryUsed ? "窃取確定（中身を使った）" : "まだ使用なし", C.canary)}
@@ -210,18 +204,22 @@
       ${card("ユニーク IP", "fa-network-wired", t.ips || 0, `${t.countries || 0} か国（判明分）`)}
     </div>`;
 
-    const main = `<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(330px, 1fr)); gap:12px; margin-top:12px;">
+    const main = `<div class="hp-main-grid">
       ${block("どこから来ているか", countryRows(d.byCountry || []), "国・組織は Team Cymru の DNS（30 日キャッシュ）")}
       ${block("日別の推移", dailyChart(d.byDay || []), "赤=取得 / 青=偵察 / 濃赤=canary")}
     </div>`;
 
-    const paths = `<div style="margin-top:12px;">${block("よく狙われるパス", pathRows(d.topPaths || []), "上位 15 件")}</div>`;
-    const table = `<div style="margin-top:12px;">${block(`最近のヒット（${(d.recent || []).length} 件）`, eventTable(d.recent || []), "自機テスト（127.0.0.1 かつ Cloudflare ヘッダ無し）は除外")}</div>`;
+    const paths = `<div class="hp-section-mt">${block("よく狙われるパス", pathRows(d.topPaths || []), "上位 15 件")}</div>`;
+    const table = `<div class="hp-section-mt">${block(`最近のヒット（${(d.recent || []).length} 件）`, eventTable(d.recent || []), "自機テスト（127.0.0.1 かつ Cloudflare ヘッダ無し）は除外")}</div>`;
 
     root.innerHTML = header(d) + kpis + notices(d) + (empty
-      ? `<div style="margin-top:14px; padding:16px; background:#f7f7f9; border-radius:10px; color:#888; font-size:.86rem;">この期間のハニーポットへのアクセスはありません。</div>`
+      ? `<div class="hp-empty">この期間のハニーポットへのアクセスはありません。</div>`
       : main + paths + table) +
-      (d.note ? `<div style="font-size:.7rem; color:#aaa; margin-top:10px;">${esc(d.note)}</div>` : "");
+      (d.note ? `<div class="hp-note">${esc(d.note)}</div>` : "");
+
+    root.querySelectorAll("[data-color]").forEach((el) => { el.style.color = el.dataset.color; });
+    root.querySelectorAll("[data-w]").forEach((el) => { el.style.width = el.dataset.w; });
+    root.querySelectorAll("[data-h]").forEach((el) => { el.style.height = el.dataset.h; });
 
     root.querySelectorAll(".hp-range").forEach((b) => {
       b.addEventListener("click", () => requestDays(Number(b.dataset.days)));
@@ -248,13 +246,13 @@
     try {
       const res = await fetch(`/api/admin/honeypot?days=${days}`, { credentials: "same-origin" });
       if (!res.ok) {
-        root.innerHTML = `<div style="padding:14px; background:#fdecec; border:1px solid #f7c9c6; border-radius:10px; color:#b3261e; font-size:.85rem;">
+        root.innerHTML = `<div class="hp-error">
           取得に失敗しました（HTTP ${res.status}）。管理画面の認証・tailnet 接続を確認してください。</div>`;
         return;
       }
       render(await res.json());
     } catch (e) {
-      root.innerHTML = `<div style="padding:14px; background:#fdecec; border:1px solid #f7c9c6; border-radius:10px; color:#b3261e; font-size:.85rem;">取得に失敗しました: ${esc(e && e.message)}</div>`;
+      root.innerHTML = `<div class="hp-error">取得に失敗しました: ${esc(e && e.message)}</div>`;
     } finally {
       loading = false;
       if (pendingDays) {

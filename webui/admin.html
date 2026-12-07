@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>管理者通知パネル</title>
-    <link rel="stylesheet" href="/css/admin.css?v=20261201b" />
+    <link rel="stylesheet" href="/css/admin.css?v=20261208" />
 <link rel="stylesheet" href="/fontawesome-free-7.2.0-web/css/all.min.css" crossorigin="anonymous" />
 </head>
 <body>
@@ -67,7 +67,7 @@
                     <div class="preview-title" id="preview-title">タイトルがここに表示されます</div>
                     <div class="preview-body" id="preview-body">メッセージがここに表示されます</div>
                 </div>
-                <div class="preview-meta" id="preview-meta" style="margin-top:8px; font-size:.82rem; color:#777; display:flex; gap:8px; flex-wrap:wrap; align-items:center;"></div>
+                <div class="preview-meta" id="preview-meta"></div>
             </div>
              <div class="button-group">
                  <button type="button" class="btn-clear" id="btn-clear">クリア</button>
@@ -80,12 +80,12 @@
 
         <section class="sub-panel admin-panel" data-panel="weekly">
             <h2><i class="fa-solid fa-calendar-week"></i> 今週の一言</h2>
-            <div class="form-group" style="margin-bottom:12px;">
+            <div class="form-group adm-field-compact">
                 <label for="weekly-date">対象日（この日が含まれる週に保存）</label>
                 <input type="date" id="weekly-date" />
                 <div class="helper-text" id="weekly-week-info">対象週: -</div>
             </div>
-            <div class="form-group" style="margin-bottom:12px;">
+            <div class="form-group adm-field-compact">
                 <label for="weekly-message-text">メッセージ</label>
                 <textarea id="weekly-message-text" placeholder="例: 今週も一緒にがんばろう！"></textarea>
             </div>
@@ -99,7 +99,7 @@
         <section class="event-panel admin-panel" data-panel="events">
             <h2><i class="fa-solid fa-calendar-days"></i> イベント管理</h2>
             <div class="event-actions-toolbar">
-                <input type="text" id="event-filter" placeholder="イベントを絞り込み" style="flex:1; min-width:160px;" />
+                <input type="text" id="event-filter" class="adm-filter-input" placeholder="イベントを絞り込み" />
                 <button type="button" class="event-btn event-btn-main" id="btn-ev-create"><i class="fa-solid fa-plus"></i> 新規イベント作成</button>
                 <button type="button" class="event-btn event-btn-sub" id="btn-ev-reload"><i class="fa-solid fa-arrows-rotate"></i> 再読み込み</button>
             </div>
@@ -108,48 +108,48 @@
 
         <section class="sub-panel admin-panel" data-panel="ai">
             <h2><i class="fa-solid fa-robot"></i> まいAI</h2>
-            <p style="margin:0 0 10px; color:#666; font-size:.9rem;">通知履歴・配信予定・プロフィールに基づいてQ&Aできる専用チャットです。</p>
-            <a href="./chat.html" class="btn-primary" style="display:inline-block; text-decoration:none; padding:10px 18px; border-radius:999px;"><i class="fa-solid fa-comments"></i> まいAI チャットを開く</a>
+            <p class="adm-lead">通知履歴・配信予定・プロフィールに基づいてQ&Aできる専用チャットです。</p>
+            <a href="./chat.html" class="btn-primary adm-chat-link"><i class="fa-solid fa-comments"></i> まいAI チャットを開く</a>
 
-                <h3 style="margin:22px 0 4px;"><i class="fa-solid fa-volume-high"></i> 声テスト（テキスト → まいの声）</h3>
-                <p style="margin:0 0 10px; color:#666; font-size:.84rem;">入力したテキストをまいちゃんの声（Irodori-TTS・CPU生成）で読み上げます。チャットの自動読み上げと同じ音声パイプを通ります。</p>
-                <div class="form-group" style="margin-bottom:10px;">
+                <h3 class="adm-subhead"><i class="fa-solid fa-volume-high"></i> 声テスト（テキスト → まいの声）</h3>
+                <p class="adm-desc adm-desc--sm">入力したテキストをまいちゃんの声（Irodori-TTS・CPU生成）で読み上げます。チャットの自動読み上げと同じ音声パイプを通ります。</p>
+                <div class="form-group adm-field-tight">
                     <textarea id="tts-test-text" rows="4" placeholder="例: やっほー、だーりん！ 今日も一日がんばろうね♡">やっほー、だーりん！ 声のテストです。うまく聞こえてる？</textarea>
                     <div class="helper-text">1200文字以内（長いほど生成に時間がかかります）</div>
                 </div>
                 <div class="inline-actions">
-                    <label for="tts-steps" style="font-size:.85rem; color:#666;">品質:</label>
-                    <select id="tts-steps" style="padding:7px 8px; border:1px solid #ccc; border-radius:8px; font-size:.85rem;">
+                    <label for="tts-steps" class="tts-steps-label">品質:</label>
+                    <select id="tts-steps" class="tts-steps-select">
                         <option value="4" selected>高品質（4・約10秒）</option>
                         <option value="2">標準（2・約8秒）</option>
                         <option value="1">高速（1・約6秒）</option>
                     </select>
                     <button type="button" class="btn-primary" id="btn-tts-gen"><i class="fa-solid fa-volume-high"></i> まいの声で生成</button>
-                    <a id="tts-dl" class="btn-secondary" style="display:none; text-decoration:none; padding:8px 14px;" download="mai-tts.wav" href="#"><i class="fa-solid fa-download"></i> ダウンロード</a>
-                    <span id="tts-status" style="font-size:.85rem; color:#666;"></span>
+                    <a id="tts-dl" class="btn-secondary tts-dl u-hidden" download="mai-tts.wav" href="#"><i class="fa-solid fa-download"></i> ダウンロード</a>
+                    <span id="tts-status" class="tts-status"></span>
                 </div>
-                <audio id="tts-audio" controls style="display:none; width:100%; margin-top:10px;"></audio>
+                <audio id="tts-audio" class="tts-audio u-hidden" controls></audio>
 
-                <h3 style="margin:22px 0 4px;"><i class="fa-solid fa-chart-line"></i> ツイート統計（まいちゃんのX）</h3>
-                <p style="margin:0 0 12px; color:#666; font-size:.84rem;">過去ログとGemma/Gemini分析ラベルから集計。新着ツイートの分析結果は自動で蓄積されます。</p>
-                <div id="tw-stats" style="display:flex; flex-direction:column; gap:14px;">
-                    <div style="color:#999; font-size:.85rem;"><i class="fa-solid fa-spinner fa-spin"></i> 統計を読み込み中…</div>
+                <h3 class="adm-subhead"><i class="fa-solid fa-chart-line"></i> ツイート統計（まいちゃんのX）</h3>
+                <p class="adm-desc">過去ログとGemma/Gemini分析ラベルから集計。新着ツイートの分析結果は自動で蓄積されます。</p>
+                <div id="tw-stats" class="adm-stack">
+                    <div class="adm-loading-msg"><i class="fa-solid fa-spinner fa-spin"></i> 統計を読み込み中…</div>
                 </div>
 
-                <h3 style="margin:26px 0 4px;"><i class="fa-solid fa-heart-pulse"></i> まいちゃんの活動傾向（推定）</h3>
-                <p style="margin:0 0 12px; color:#666; font-size:.84rem;">配信・ツイートの量とタイミング、ツイートの感情ラベルから、ふだんとの違いと今後7日間の配信見込み、曜日ごとのプラットフォームの傾向を出しています。</p>
-                <div id="mai-state" style="display:flex; flex-direction:column; gap:14px;">
-                    <div style="color:#999; font-size:.85rem;"><i class="fa-solid fa-spinner fa-spin"></i> 活動傾向を読み込み中…</div>
+                <h3 class="adm-subhead adm-subhead--lg"><i class="fa-solid fa-heart-pulse"></i> まいちゃんの活動傾向（推定）</h3>
+                <p class="adm-desc">配信・ツイートの量とタイミング、ツイートの感情ラベルから、ふだんとの違いと今後7日間の配信見込み、曜日ごとのプラットフォームの傾向を出しています。</p>
+                <div id="mai-state" class="adm-stack">
+                    <div class="adm-loading-msg"><i class="fa-solid fa-spinner fa-spin"></i> 活動傾向を読み込み中…</div>
                 </div>
             </section>
 
         <section class="sub-panel admin-panel" data-panel="security">
             <h2><i class="fa-solid fa-key"></i> セキュリティ (パスキー)</h2>
-            <p style="margin:0 0 10px; color:#666; font-size:.9rem;">この端末の Windows Hello / TouchID / セキュリティキーを登録すると、次回からパスワード入力でログインしなくてよくなります。</p>
+            <p class="adm-lead">この端末の Windows Hello / TouchID / セキュリティキーを登録すると、次回からパスワード入力でログインしなくてよくなります。</p>
             <div class="inline-actions">
                 <button type="button" class="btn-primary" id="btn-passkey-register"><i class="fa-solid fa-key"></i> この端末にパスキーを登録</button>
             </div>
-            <div id="passkey-list" style="margin-top:12px; font-size:.85rem; color:#555;"></div>
+            <div id="passkey-list" class="passkey-list"></div>
             <div class="status-message" id="passkey-status"></div>
         </section>
 
@@ -186,18 +186,18 @@
 
         <section class="sub-panel admin-panel" data-panel="honeypot">
             <h2><i class="fa-solid fa-shield-halved"></i> ハニーポット</h2>
-            <p style="margin:0 0 10px; color:#666; font-size:.9rem;">
+            <p class="adm-lead">
                 偽の秘密ファイルへのアクセスを可視化します（<b>管理画面専用・tailnet 限定</b>）。
                 取得されたのは<b>偽物</b>で、実物の秘密値は含まれません。IP・UA・国は公開ページには出しません。
             </p>
             <div id="honeypot">
-                <div style="color:#888; font-size:.85rem;">読み込み中…</div>
+                <div class="adm-loading-msg adm-loading-msg--dim">読み込み中…</div>
             </div>
         </section>
 
         <section class="sub-panel admin-panel" data-panel="archive">
             <h2><i class="fa-solid fa-photo-film"></i> アーカイブ管理</h2>
-            <p style="margin:0 0 10px; color:#666; font-size:.9rem;">
+            <p class="adm-lead">
                 配信アーカイブのカテゴリ編集・YTから削除された動画の管理。
                 「deleted」にした動画は公開検索に出なくなり、AI（まいAIチャット）と要約生成だけが使えるようになります。
             </p>
@@ -219,7 +219,7 @@
                     </select>
                     <button type="button" class="event-btn event-btn-main" id="arc-cat-reload"><i class="fa-solid fa-arrows-rotate"></i> 再読み込み</button>
                 </div>
-                <div class="arc-batchbar" id="arc-batchbar" style="display:none;">
+                <div class="arc-batchbar u-hidden" id="arc-batchbar">
                     <input type="checkbox" id="arc-batch-selall" title="このページの全件を選択" />
                     <span class="sel-num" id="arc-batch-num">0 件選択</span>
                     <select id="arc-batch-cat" aria-label="一括適用するカテゴリ">
@@ -238,7 +238,7 @@
                 </div>
             </div>
 
-            <div class="arc-tabpane" id="arc-pane-deleted" style="display:none;">
+            <div class="arc-tabpane u-hidden" id="arc-pane-deleted">
                 <details class="arc-addform">
                     <summary><i class="fa-solid fa-plus"></i> YTから削除された動画を追加</summary>
                     <div class="arc-addform-body">
@@ -290,10 +290,10 @@
                         <option value="NIGHT">夜</option>
                         <option value="LATE_NIGHT">深夜</option>
                     </select>
-                    <small style="color:#888">選ぶと予定表に時刻ではなく「夜ごろ」等を表示します（曜日への配置には上の開始日時の日付を使います）。</small>
+                    <small class="ev-period-note">選ぶと予定表に時刻ではなく「夜ごろ」等を表示します（曜日への配置には上の開始日時の日付を使います）。</small>
                 </div>
 
-                <div class="form-group" id="ev-memo-date-group" style="display:none">
+                <div class="form-group u-hidden" id="ev-memo-date-group">
                     <label for="ev-memo-date">日付 *</label>
                     <input type="date" id="ev-memo-date">
                 </div>
@@ -358,13 +358,13 @@
         </div>
     </div>
     
-    <script src="/js/admin-dashboard.js?v=20260921"></script>
-    <script src="./js/admin-archive.js?v=20261130"></script>
-    <script src="./js/admin-ai.js?v=20260923c"></script>
-    <script src="./js/admin-mai-state.js?v=20261007a"></script>
-    <script src="./js/admin-tts.js?v=20261005b"></script>
-    <script src="./js/admin-honeypot.js?v=20261023a"></script>
-    <script src="./js/admin-visitors.js?v=20261201"></script>
+    <script src="/js/admin-dashboard.js?v=20261208"></script>
+    <script src="./js/admin-archive.js?v=20261208"></script>
+    <script src="./js/admin-ai.js?v=20261208"></script>
+    <script src="./js/admin-mai-state.js?v=20261208"></script>
+    <script src="./js/admin-tts.js?v=20261208"></script>
+    <script src="./js/admin-honeypot.js?v=20261208"></script>
+    <script src="./js/admin-visitors.js?v=20261208"></script>
     <script src="./js/admin-latency.js?v=20261201b"></script>
 </body>
 </html>

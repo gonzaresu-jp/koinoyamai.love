@@ -23,7 +23,7 @@
         `<rect x="${labelW}" y="${y}" width="${bw.toFixed(1)}" height="14" rx="3" fill="${color}" opacity=".85"></rect>` +
         `<text x="${w - 2}" y="${y + 14}" text-anchor="end" font-size="12" fill="#333">${esc(r.value)}${esc(o.unit)}</text>`;
     });
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;" role="img">${bars}</svg>`;
+    return `<svg class="ai-svg" viewBox="0 0 ${w} ${h}" role="img">${bars}</svg>`;
   }
 
   // 縦棒グラフ（24時間ヒストグラム用）
@@ -38,7 +38,7 @@
       bars += `<rect x="${x.toFixed(1)}" y="${(h - padB - bh).toFixed(1)}" width="${(bw - 4).toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${PRIMARY}" opacity=".85"></rect>` +
         `<text x="${(x + bw / 2 - 2).toFixed(1)}" y="${h - 4}" text-anchor="middle" font-size="9" fill="#666">${i}</text>`;
     });
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;" role="img" aria-label="時間帯別投稿数">${bars}</svg>`;
+    return `<svg class="ai-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="時間帯別投稿数">${bars}</svg>`;
   }
 
   // 月別縦棒
@@ -56,7 +56,7 @@
         `<text x="${(x + bw / 2 - 2).toFixed(1)}" y="${h - 4}" text-anchor="middle" font-size="9" fill="#666">${esc(m.slice(2))}</text>` +
         `<text x="${(x + bw / 2 - 2).toFixed(1)}" y="${(h - padB - bh - 3).toFixed(1)}" text-anchor="middle" font-size="9" fill="#333">${v}</text>`;
     });
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;" role="img">${bars}</svg>`;
+    return `<svg class="ai-svg" viewBox="0 0 ${w} ${h}" role="img">${bars}</svg>`;
   }
 
   // 積み上げ横棒（感情×期間の交差）。rows: [{label, slot:{POSITIVE,NEUTRAL,NEGATIVE}}]
@@ -81,20 +81,20 @@
       bars += `<text x="${w - 2}" y="${y + 13}" text-anchor="end" font-size="12" fill="#333">±${ns >= 0 ? "+" : ""}${ns.toFixed(2)} (${total})</text>`;
     });
     const h = rows.length * o.rowH + 6;
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;" role="img">${bars}</svg>`;
+    return `<svg class="ai-svg" viewBox="0 0 ${w} ${h}" role="img">${bars}</svg>`;
   }
 
   function card(title, icon, value, note) {
-    return `<div style="flex:1; min-width:150px; background:#faf5f8; border:1px solid #f0dae4; border-radius:12px; padding:12px 14px;">
-      <div style="font-size:.76rem; color:#8a5570; font-weight:700;"><i class="fa-solid ${icon}"></i> ${esc(title)}</div>
-      <div style="font-size:1.5rem; font-weight:800; color:#2c2c3e; line-height:1.3;">${esc(value)}</div>
-      <div style="font-size:.72rem; color:#999;">${esc(note)}</div>
+    return `<div class="adm-kpi-card">
+      <div class="adm-kpi-label"><i class="fa-solid ${icon}"></i> ${esc(title)}</div>
+      <div class="adm-kpi-value">${esc(value)}</div>
+      <div class="adm-kpi-note adm-kpi-note--muted">${esc(note)}</div>
     </div>`;
   }
 
   function block(title, inner) {
-    return `<div style="background:#fff; border:1px solid #eee; border-radius:12px; padding:12px 14px;">
-      <div style="font-weight:800; font-size:.9rem; color:${SUB}; margin-bottom:6px;">${esc(title)}</div>
+    return `<div class="adm-card">
+      <div class="adm-card-title">${esc(title)}</div>
       ${inner}
     </div>`;
   }
@@ -102,7 +102,7 @@
   function render(s) {
     const days = s.range.from && s.range.to ? s.range.from + " 〜 " + s.range.to : "-";
     const posN = Object.values(s.analysis.sentiment).reduce((a, b) => a + b, 0);
-    const cards = `<div style="display:flex; gap:10px; flex-wrap:wrap;">` +
+    const cards = `<div class="adm-kpi-row">` +
       card("総ツイート", "fa-feather", s.total.toLocaleString("ja-JP") + "件", `${s.main} Main / ${s.sub} Sub`) +
       card("画像付き", "fa-image", (s.total ? Math.round((s.withImage / s.total) * 1000) / 10 : 0) + "%", `${s.withImage} 件`) +
       card("POSITIVE", "fa-face-smile", (posN ? Math.round((s.analysis.sentiment.POSITIVE / posN) * 1000) / 10 : 0) + "%", `分析 ${s.analysis.assigned}/${s.total} (${s.analysis.coverage}%)`) +
@@ -110,7 +110,7 @@
       `</div>`;
 
     const hourRows = s.hours.map((v, i) => ({ label: i % 3 === 0 ? i + "時" : "", value: v }));
-    const hoursBlock = block("時間帯別（JST）", hourSvg(s.hours) + `<div style="color:#777; font-size:.72rem;">ピーク: ${s.hours.indexOf(Math.max(...s.hours))}時台（${Math.max(...s.hours)}件）</div>`);
+    const hoursBlock = block("時間帯別（JST）", hourSvg(s.hours) + `<div class="adm-subnote">ピーク: ${s.hours.indexOf(Math.max(...s.hours))}時台（${Math.max(...s.hours)}件）</div>`);
     const monthBlock = block("月別投稿数", monthSvg(s.months));
 
     const wdRows = s.weekdays.map((v, i) => ({ label: s.weekdaysJa[i], value: v, color: i === 0 || i === 6 ? SUB : PRIMARY }));
@@ -118,7 +118,7 @@
 
     const linkRows = Object.entries(s.links).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])
       .map(([k, v]) => ({ label: k, value: v }));
-    const linkBlock = block("リンク付きツイート", linkRows.length ? barSvg(linkRows, { rowH: 18, max: Math.max(...linkRows.map(r => r.value)) }) : "<div style='font-size:.84rem;color:#999;'>なし</div>");
+    const linkBlock = block("リンク付きツイート", linkRows.length ? barSvg(linkRows, { rowH: 18, max: Math.max(...linkRows.map(r => r.value)) }) : "<div class=\"adm-muted\">なし</div>");
 
     const catLabels = { LIVE: "配信", DAILY: "雑談", NEWS: "お知らせ", PROMOTION: "グッズ宣伝", MORNING: "あいさつ", OTHER: "その他", REPOST: "リポスト" };
     const catRows = Object.entries(s.analysis.categories).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: (catLabels[k] || k), value: v }));
@@ -129,7 +129,7 @@
     const phraseRows = Object.entries(s.phrases).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v }));
     const phraseBlock = block("フレーズ使用数", barSvg(phraseRows, { rowH: 18 }));
 
-    const tagInner = s.tags.length ? s.tags.map(t => `<span style="display:inline-block; background:#f7e9f0; color:${SUB}; font-size:.76rem; padding:3px 10px; border-radius:999px; margin:0 6px 6px 0;">${esc(t.tag)} <b>${t.count}</b></span>`).join("") : "<div style='color:#999;font-size:.84rem;'>なし</div>";
+    const tagInner = s.tags.length ? s.tags.map(t => `<span class="ai-tag-chip">${esc(t.tag)} <b>${t.count}</b></span>`).join("") : "<div class=\"adm-muted\">なし</div>";
     const tagBlock = block("ハッシュタグ Top", `<div>${tagInner}</div>`);
 
     const catBlock = catRows.length ? block("分析ラベル — カテゴリ", barSvg(catRows, { rowH: 18 })) : "";
@@ -168,10 +168,10 @@
   (async () => {
     try {
       const r = await fetch("/api/admin/twitter/stats", { credentials: "include" });
-      if (!r.ok) { root.innerHTML = `<div style="color:#c0392b; font-size:.84rem;">統計を取得できませんでした (HTTP ${r.status})</div>`; return; }
+      if (!r.ok) { root.innerHTML = `<div class="adm-error">統計を取得できませんでした (HTTP ${r.status})</div>`; return; }
       render(await r.json());
     } catch (e) {
-      root.innerHTML = `<div style="color:#c0392b; font-size:.84rem;">通信エラー: ${esc(e.message)}</div>`;
+      root.innerHTML = `<div class="adm-error">通信エラー: ${esc(e.message)}</div>`;
     }
   })();
 })();

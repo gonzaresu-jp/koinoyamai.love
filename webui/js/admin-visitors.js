@@ -105,7 +105,7 @@
     labels.forEach((d, i) => {
       svg += `<rect class="vs-hit" data-i="${i}" x="${x(i) - colW / 2}" y="${T}" width="${colW}" height="${H - T - B}"/>`;
     });
-    svg += `<line class="vs-cursor" x1="0" x2="0" y1="${T}" y2="${H - B}" style="display:none"/>`;
+    svg += `<line class="vs-cursor u-hidden" x1="0" x2="0" y1="${T}" y2="${H - B}"/>`;
     svg += "</svg>";
     return svg;
   }
@@ -117,13 +117,14 @@
     const show = (i, ev) => {
       const rect = svg.querySelector(`.vs-hit[data-i="${i}"]`);
       const cx = Number(rect.getAttribute("x")) + Number(rect.getAttribute("width")) / 2;
-      cursor.setAttribute("x1", cx); cursor.setAttribute("x2", cx); cursor.style.display = "";
+      cursor.setAttribute("x1", cx); cursor.setAttribute("x2", cx); cursor.classList.remove("u-hidden");
       let html = `<b>${esc(labels[i])}</b>`;
       series.forEach((s) => {
-        html += `<div><span class="vs-dot" style="background:${s.color}"></span>${esc(s.label)}: <b>${fmt(s.values[i])}</b></div>`;
+        html += `<div><span class="vs-dot" data-bg="${esc(s.color)}"></span>${esc(s.label)}: <b>${fmt(s.values[i])}</b></div>`;
       });
       if (extra) html += extra(i);
       tip.innerHTML = html;
+      tip.querySelectorAll(".vs-dot[data-bg]").forEach((el) => { el.style.background = el.dataset.bg; });
       tip.hidden = false;
       const box = wrap.getBoundingClientRect();
       const px = (ev.clientX - box.left);
@@ -134,11 +135,11 @@
       r.addEventListener("mousemove", (ev) => show(Number(r.dataset.i), ev));
       r.addEventListener("click", (ev) => show(Number(r.dataset.i), ev));
     });
-    svg.addEventListener("mouseleave", () => { tip.hidden = true; cursor.style.display = "none"; });
+    svg.addEventListener("mouseleave", () => { tip.hidden = true; cursor.classList.add("u-hidden"); });
   }
 
   function legend(series) {
-    return `<div class="vs-legend">${series.map((s) => `<span><span class="vs-dot" style="background:${s.color}"></span>${esc(s.label)}</span>`).join("")}</div>`;
+    return `<div class="vs-legend">${series.map((s) => `<span><span class="vs-dot" data-bg="${esc(s.color)}"></span>${esc(s.label)}</span>`).join("")}</div>`;
   }
 
   function dimCard(dim, rows) {
@@ -149,7 +150,7 @@
         const pct = total ? (r.n * 100) / total : 0;
         return `<div class="vs-bar-row">
             <div class="vs-bar-label" title="${esc(r.key)}">${esc(dimLabel(dim, r.key))}</div>
-            <div class="vs-bar-track"><div class="vs-bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+            <div class="vs-bar-track"><div class="vs-bar-fill" data-w="${pct.toFixed(1)}%"></div></div>
             <div class="vs-bar-num">${fmt(r.n)}<small>${pct.toFixed(pct < 10 ? 1 : 0)}%</small></div>
           </div>`;
       }).join("")
@@ -276,6 +277,8 @@
         国は Cloudflare の判定、端末・OS・ブラウザは User-Agent からの推定です。ボットと、追跡拒否（GPC / Do Not Track）を有効にしたブラウザは含みません。
       </p>`;
 
+    root.querySelectorAll(".vs-dot[data-bg]").forEach((el) => { el.style.background = el.dataset.bg; });
+    root.querySelectorAll(".vs-bar-fill[data-w]").forEach((el) => { el.style.width = el.dataset.w; });
     attachTooltip(root.querySelector("#vs-visit-chart"), labels, visitSeries);
     attachTooltip(root.querySelector("#vs-sub-chart"), labels, subSeries, (i) => (est[i] ? `<div class="vs-tip-note">推定値</div>` : ""));
     const vc = root.querySelector("#vs-vital-chart");

@@ -123,7 +123,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(helmet({
-  contentSecurityPolicy: { directives: { "default-src": ["'self'"], "script-src": ["'self'", "https://static.cloudflareinsights.com"], "style-src": ["'self'", "'unsafe-inline'"], "img-src": ["'self'", "data:", "https:"], "connect-src": ["'self'", "https:"], "font-src": ["'self'"], "frame-ancestors": ["'self'"], "form-action": ["'self'"], "base-uri": ["'self'"], "object-src": ["'none'"] } },
+  contentSecurityPolicy: { directives: { "default-src": ["'self'"], "script-src": ["'self'", "https://static.cloudflareinsights.com"], "style-src": ["'self'"], "style-src-elem": ["'self'"], "style-src-attr": ["'none'"], "img-src": ["'self'", "data:", "https:"], "connect-src": ["'self'", "https:"], "font-src": ["'self'"], "frame-ancestors": ["'self'"], "form-action": ["'self'"], "base-uri": ["'self'"], "object-src": ["'none'"] } },
   strictTransportSecurity: { maxAge: 63072000, includeSubDomains: true },
   xFrameOptions: { action: "deny" },
   referrerPolicy: { policy: "strict-origin-when-cross-origin" },

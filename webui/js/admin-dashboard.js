@@ -96,11 +96,11 @@
                 parts.push('<i class="fa-solid fa-bolt"></i> <b>即時送信</b>');
             }
             if (clientIdInput.value.trim()) {
-                parts.push(`<i class="fa-solid fa-bullseye"></i> 特定デバイス <code style="font-size:.78rem">${esc_html(clientIdInput.value.trim())}</code>`);
+                parts.push(`<i class="fa-solid fa-bullseye"></i> 特定デバイス <code class="preview-meta-code">${esc_html(clientIdInput.value.trim())}</code>`);
             } else {
                 parts.push('<i class="fa-solid fa-users"></i> 全員に通知');
             }
-            meta.innerHTML = parts.join('<span style="opacity:.3">|</span>');
+            meta.innerHTML = parts.join('<span class="preview-meta-sep">|</span>');
         }
 
         function esc_html(s) {
@@ -588,7 +588,7 @@
             evTimePeriodGroup.style.display = isMemo ? 'none' : '';
             if (isMemo) evTimePeriod.value = '';
             evStartTimeGroup.style.display = isMemo ? 'none' : '';
-            evMemoDateGroup.style.display  = isMemo ? '' : 'none';
+            evMemoDateGroup.classList.toggle('u-hidden', !isMemo);
             if (isMemo) {
                 evPlatform.value = 'other';
                 evUrl.value = '';
@@ -681,7 +681,7 @@
                         if (!pks.length) { listEl.textContent = '登録済みパスキー: なし'; return; }
                         listEl.innerHTML = '登録済みパスキー: ' + pks.map((p) => {
                             const dt = new Date(p.created_at).toLocaleDateString('ja-JP');
-                            return `<span style="margin-right:14px;"><i class="fa-solid fa-key"></i> ${p.label ? p.label : p.credential_id} (${dt})</span>`;
+                            return `<span class="passkey-item"><i class="fa-solid fa-key"></i> ${p.label ? p.label : p.credential_id} (${dt})</span>`;
                         }).join('');
                     })
                     .catch(() => {});
