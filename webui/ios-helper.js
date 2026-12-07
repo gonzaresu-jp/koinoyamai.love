@@ -56,12 +56,12 @@ class IOSHelper {
     // インストールガイドを表示
     showInstallGuide() {
         const guideHTML = `
-            <div id="ios-notification-guide" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); z-index: 10000; padding: 20px; overflow-y: auto;">
-                <div style="background: white; border-radius: 12px; padding: 24px; max-width: 400px; margin: 40px auto;">
-                    <h2 style="margin-top: 0; color: #333;">iOS通知設定ガイド</h2>
+            <div id="ios-notification-guide" class="ios-guide-overlay">
+                <div class="ios-guide-modal">
+                    <h2 class="ios-guide-title">iOS通知設定ガイド</h2>
                     
-                    <div style="margin: 20px 0;">
-                        <p><strong>ステップ1:</strong> Safariの共有ボタン <span style="font-size: 20px;">⎙</span> をタップ</p>
+                    <div class="ios-guide-steps">
+                        <p><strong>ステップ1:</strong> Safariの共有ボタン <span class="ios-guide-share-icon">⎙</span> をタップ</p>
                         <p><strong>ステップ2:</strong> 「ホーム画面に追加」を選択</p>
                         <p><strong>ステップ3:</strong> 「追加」をタップしてインストール</p>
                         <p><strong>ステップ4:</strong> ホーム画面のアイコンからアプリを開く</p>
@@ -70,13 +70,13 @@ class IOSHelper {
                         <p><strong>ステップ7:</strong> テスト通知を押して通知が届くか確認する</p>
                     </div>
                     
-                    <div style="background: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 12px; margin: 20px 0;">
-                        <p style="margin: 0; font-size: 14px; color: #856404;">
+                    <div class="ios-guide-note">
+                        <p class="ios-guide-note-text">
                             ⚠️ <strong>重要:</strong> iOSでは、ホーム画面に追加したアプリからのみ通知を受け取れます。Safariブラウザからは通知を受け取れません。
                         </p>
                     </div>
                     
-                    <button id="ios-guide-close" style="width: 100%; padding: 12px; background: #B11E7C; color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer;">
+                    <button id="ios-guide-close" class="ios-guide-close">
                         閉じる
                     </button>
                 </div>
@@ -106,8 +106,8 @@ class IOSHelper {
         if (!statusEl) return;
 
         const warningHTML = `
-            <div style="background: #f8d7da; border: 1px solid #f5c6cb; border-radius: 8px; padding: 16px; margin: 20px 0;">
-                <p style="margin: 0; color: #721c24;">
+            <div class="ios-guide-error">
+                <p class="ios-guide-error-text">
                     <strong>⚠️ 通知がブロックされています</strong><br>
                     iOSの設定アプリ → このアプリ → 通知 から通知を許可してください。
                 </p>

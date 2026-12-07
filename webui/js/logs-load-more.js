@@ -1,5 +1,8 @@
 
         document.addEventListener('DOMContentLoaded', () => {
+            document.querySelectorAll('.log-eval-bar [data-w]').forEach(el => {
+                el.style.width = el.dataset.w;
+            });
             const loadMoreBtn = document.getElementById('load-more-btn');
             if (loadMoreBtn) {
                 loadMoreBtn.addEventListener('click', () => {

@@ -426,3 +426,7 @@
         grid-template-columns: 1fr;
     }
 }
+
+.resource-value--uptime { font-size: 1.1rem; }
+.resource-sub--uptime { margin-top: 4px; }
+.ai-muted--empty { grid-column: 1 / -1; text-align: center; }

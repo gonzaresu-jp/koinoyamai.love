@@ -176,7 +176,7 @@ async function loadWeeklySchedule(containerId = 'weekly-schedule', targetDate = 
           <span>${DAY_NAMES[d.getDay()]}</span>
           <span class="week-date">${month}/${day}</span>
         </div>
-        <div class="week-events"><div class="event none" style="color:#bbb;">読み込み中...</div></div>
+        <div class="week-events"><div class="event none schedule-week-loading">読み込み中...</div></div>
       </div>`;
     }
     container.classList.add('weekly-list', 'is-loading');
@@ -215,7 +215,7 @@ async function loadWeeklySchedule(containerId = 'weekly-schedule', targetDate = 
       if (_ml) { _ml.textContent = ''; _ml.style.display = 'none'; }
     } catch (error) {
       console.error('Error loading weekly schedule:', error);
-      container.innerHTML = '<div style="text-align:center;padding:30px;color:#e53935;">エラーが発生しました</div>';
+      container.innerHTML = '<div class="schedule-err-msg">エラーが発生しました</div>';
       renderWeeklyMessage(null);
       toggleAddButton(false);
     } finally {
@@ -424,12 +424,12 @@ function ensureScheduleModal() {
             <input type="url" id="usm-thumbnail-url" maxlength="500" placeholder="https://...">
           </label>
           <div class="field field-wide">
-            <span style="font-size:0.85em;color:#555;">候補サムネ</span>
+            <span class="schedule-thumb-label">候補サムネ</span>
             <div id="usm-thumb-picker" class="usm-thumb-picker"></div>
           </div>
         </div>
         <div class="actions">
-          <button type="button" class="btn danger" id="usm-delete" style="display:none;">削除</button>
+          <button type="button" class="btn danger u-hidden" id="usm-delete">削除</button>
           <button type="button" class="btn sub" data-close-modal="1">キャンセル</button>
           <button type="submit" class="btn primary">保存</button>
         </div>
@@ -938,7 +938,7 @@ async function loadMonthlySchedule(containerId = 'weekly-schedule') {
   container.classList.remove('monthly-grid');
   container.style.display = 'block';
   container.style.width = '100%';
-  container.innerHTML = `<div style="text-align:center;padding:20px;color:#bbb;">読み込み中...</div>`;
+  container.innerHTML = `<div class="schedule-empty-msg">読み込み中...</div>`;
 
   updateCurrentLabel();
 
@@ -981,7 +981,7 @@ async function loadMonthlySchedule(containerId = 'weekly-schedule') {
 
   } catch (error) {
     console.error('Error loading monthly schedule:', error);
-    container.innerHTML = '<div style="text-align:center;padding:20px;color:#e53935;">エラーが発生しました</div>';
+    container.innerHTML = '<div class="schedule-err-msg--compact">エラーが発生しました</div>';
   }
 }
 

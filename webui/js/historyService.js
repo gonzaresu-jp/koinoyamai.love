@@ -494,7 +494,7 @@ function renderHistorySkeleton(count = 5) {
         <div class="skeleton-content">
           <div class="skeleton-box skeleton-line title"></div>
           <div class="skeleton-box skeleton-line"></div>
-          <div class="skeleton-box skeleton-line" style="width: 80%"></div>
+          <div class="skeleton-box skeleton-line skeleton-line--w80"></div>
           <div class="skeleton-box skeleton-line meta"></div>
         </div>
       </div>
@@ -800,15 +800,20 @@ document.addEventListener('click', (event) => {
     content.style.maxWidth = maxW + 'px';
     content.style.maxHeight = maxH + 'px';
     if (mediaType === 'video') {
-      content.innerHTML = `<video src="${mediaUrl}" controls autoplay style="max-width:${maxW}px; max-height:${maxH}px;"></video>`;
+      content.innerHTML = `<video src="${mediaUrl}" controls autoplay></video>`;
     } else {
-      content.innerHTML = `<img src="${mediaUrl}" style="max-width:${maxW}px; max-height:${maxH}px;" />`;
+      content.innerHTML = `<img src="${mediaUrl}" />`;
       const img = content.querySelector('img');
       if (img) {
         img.addEventListener('error', () => {
           content.innerHTML = `<div class="lightbox-error">画像を読み込めませんでした<br><a href="${mediaUrl}" target="_blank" rel="noopener">別タブで開く</a></div>`;
         }, { once: true });
       }
+    }
+    const mediaEl = content.querySelector('video, img');
+    if (mediaEl) {
+      mediaEl.style.maxWidth = maxW + 'px';
+      mediaEl.style.maxHeight = maxH + 'px';
     }
     lightbox.classList.add('is-open');
     document.body.classList.add('lightbox-open');

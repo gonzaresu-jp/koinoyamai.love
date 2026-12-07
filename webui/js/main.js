@@ -37,14 +37,13 @@ function showLegacyAndroidAppNotice() {
   try { if (Date.now() - Number(localStorage.getItem(KEY) || 0) < 3 * 86400000) return; } catch { }
   if (location.pathname.startsWith('/download')) return;
   const bar = document.createElement('div');
+  bar.className = 'app-update-bar';
   bar.setAttribute('role', 'alert');
-  bar.style.cssText = 'position:fixed;left:10px;right:10px;bottom:12px;z-index:99999;background:#fff;border:2px solid #b11e7c;' +
-    'border-radius:14px;padding:12px 14px;box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:14px;line-height:1.55;color:#333;';
-  bar.innerHTML = '<div style="font-weight:800;color:#b11e7c;margin-bottom:4px;">アプリの新しいバージョンがあります</div>' +
+  bar.innerHTML = '<div class="app-update-bar-title">アプリの新しいバージョンがあります</div>' +
     '<div>このアプリは古いバージョン（v1.0）です。新しいバージョンは自動で更新できないため、<b>一度アンインストールしてから</b>ダウンロードページの新しいアプリを入れてください。入れ直した後は、通知の設定をもう一度オンにしてください。</div>' +
-    '<div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end;">' +
-    '<button type="button" data-act="later" style="border:1px solid #ccc;background:#fff;border-radius:999px;padding:6px 14px;font-size:13px;">あとで</button>' +
-    '<a href="/download/" style="background:#b11e7c;color:#fff;border-radius:999px;padding:6px 16px;font-size:13px;font-weight:700;text-decoration:none;">ダウンロードページへ</a></div>';
+    '<div class="app-update-bar-actions">' +
+    '<button type="button" class="app-update-bar-later" data-act="later">あとで</button>' +
+    '<a href="/download/" class="app-update-bar-dl">ダウンロードページへ</a></div>';
   bar.querySelector('[data-act="later"]').addEventListener('click', () => {
     try { localStorage.setItem(KEY, String(Date.now())); } catch { }
     bar.remove();

@@ -18,7 +18,7 @@
         <!-- ログインボタン（ヘッダー右側に常時表示） -->
         <div class="header-auth fade" id="header-auth">
             <!-- 未ログイン時 -->
-            <button class="auth-login-btn google" id="header-login-btn" style="display:none;" data-auth-action="login"
+            <button class="auth-login-btn google u-hidden" id="header-login-btn" data-auth-action="login"
                 aria-label="Googleでログイン">
                 <svg width="16" height="16" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"
                     aria-hidden="true">
@@ -38,7 +38,7 @@
             </button>
 
             <!-- ログイン済み時 -->
-            <div class="auth-user-chip" id="header-user-chip" style="display:none;">
+            <div class="auth-user-chip u-hidden" id="header-user-chip">
                 <!-- src 属性は未ログイン時に空文字のままだと「不正」（一部ブラウザはページURLの再取得を誘発する）。
                      JS（header-auth.js）がログイン後に設定するため、属性自体を持たない -->
                 <img class="auth-avatar" id="header-avatar" alt="ユーザーアバター" width="28" height="28" />
@@ -81,7 +81,7 @@
             </li>
 
             <!-- ナビメニュー内のログイン情報（ログイン済み時のみ表示） -->
-            <li class="nav-setting-item nav-auth-info" id="nav-auth-info" style="display:none;">
+            <li class="nav-setting-item nav-auth-info u-hidden" id="nav-auth-info">
                 <div class="nav-user-info">
                     <img class="nav-auth-avatar" id="nav-avatar" alt="ユーザーアバター" width="36" height="36" />
                     <div class="nav-user-text">
@@ -90,8 +90,8 @@
                     </div>
                 </div>
                 <!-- 推し日数（ログイン時はサーバー保存値を表示） -->
-                <div class="nav-oshi-info" id="nav-oshi-info" style="display:none;">
-                    <i class="fa-solid fa-heart" style="color:#e75480;font-size:0.8rem;"></i>
+                <div class="nav-oshi-info u-hidden" id="nav-oshi-info">
+                    <i class="fa-solid fa-heart nav-oshi-heart" aria-hidden="true"></i>
                     <span id="nav-oshi-days-text"></span>
                 </div>
             </li>
@@ -114,10 +114,10 @@
                 </div>
             </li>
             <!-- ログアウトボタン（ログイン済み時のみ） -->
-            <li id="nav-logout-item" style="display:none;">
+            <li id="nav-logout-item" class="u-hidden">
                 <button data-auth-action="logout" class="nav-logout-btn">
                     <img id="nav-logout-avatar" class="nav-logout-avatar" alt="ユーザーアバター">
-                    <i class="fa-solid fa-right-from-bracket" style="margin-right:6px;"></i>ログアウト
+                    <i class="fa-solid fa-right-from-bracket nav-logout-icon" aria-hidden="true"></i>ログアウト
                 </button>
             </li>
 
@@ -133,9 +133,9 @@
                             <input id="subscriber-name-input" type="text" class="platform-name-input" aria-label="ユーザー名"
                                 placeholder="ユーザー名を入力">
 
-                            <img id="subscriber-linked-icon" class="subscriber-linked"
+                            <img id="subscriber-linked-icon" class="subscriber-linked u-hidden"
                                 src="https://img.icons8.com/?size=100&id=sz8cPVwzLrMP&format=png&color=000000"
-                                alt="連携済みアイコン" style="display:none;">
+                                alt="連携済みアイコン">
                         </div>
 
                         <button id="subscriber-name-submit" class="platform-setting-button">保存</button>
@@ -287,7 +287,7 @@
         </ul>
     </nav>
 
-    <div id="menu-overlay" style="position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 999; display: none;">
+    <div id="menu-overlay" class="menu-overlay">
     </div>
 </header>
 

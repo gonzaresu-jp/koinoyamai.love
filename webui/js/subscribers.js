@@ -229,7 +229,7 @@
 
     if (!data || data.length < 2) {
       canvas.style.display = 'none';
-      if (noData) noData.style.display = '';
+      if (noData) { noData.classList.remove('u-hidden'); noData.style.display = ''; }
       return;
     }
     canvas.style.display = '';
@@ -407,6 +407,7 @@
 
       ttDate.textContent = meta.data[nearest].date;
       ttVal.textContent  = formatVal(meta.data[nearest].val, meta.platform);
+      tip.classList.remove('u-hidden');
       tip.style.display  = '';
       tip.style.left     = meta.px(meta.xs[nearest]) + 'px';
       tip.style.top      = meta.py(meta.ys[nearest]) + 'px';
