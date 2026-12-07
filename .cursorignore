@@ -1,7 +1,0 @@
-# 秘密情報をエージェントのファイル読み取り対象から除外する（AGENTS.md §3, docs/GUARD.md）
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-id_rsa*
