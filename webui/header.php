@@ -293,6 +293,6 @@
 
 
 
-<script src="/js/header-auth.js?v=<?= @filemtime(__DIR__ . '/js/header-auth.js') ?: time(); ?>"></script>
+<script src="/js/header-auth.js?v=<?= @filemtime(__DIR__ . '/js/header-auth.js') ?: time(); ?>" defer></script>
 <script src="/js/header-jst.js?v=<?= @filemtime(__DIR__ . '/js/header-jst.js') ?: time(); ?>" defer></script>
 <script src="/js/header-app-info.js?v=<?= @filemtime(__DIR__ . '/js/header-app-info.js') ?: time(); ?>" defer></script>

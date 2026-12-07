@@ -12,29 +12,46 @@ let current = 0;
 let startX = 0;
 let startY = 0;
 let tracking = false;
+let updateRafId = 0;
+let lastTransform = '';
+let lastHeight = '';
 
 const pages = inner ? inner.querySelectorAll('.stats-page') : [];
 const maxPage = pages.length - 1;
 const threshold = 60;
 const dots = [];
 
-/** スライド位置・高さ・ドットをまとめて更新 */
+/** スライド位置・高さ・ドットをまとめて更新（読み取り先行で forced reflow 回避） */
 function update() {
   if (!inner || !carousel) return;
 
-  inner.style.transform = `translateX(calc(-${current * 100}% - ${current * 48}px))`;
+  const activePage = pages[current];
+  const nextHeight = activePage ? (activePage.scrollHeight + 'px') : '';
+  const nextTransform = `translateX(calc(-${current * 100}% - ${current * 48}px))`;
 
-  requestAnimationFrame(() => {
-    const activePage = pages[current];
-    if (activePage) {
-      carousel.style.height = activePage.scrollHeight + 'px';
-    }
-  });
+  if (nextTransform !== lastTransform) {
+    lastTransform = nextTransform;
+    inner.style.transform = nextTransform;
+  }
+
+  if (nextHeight && nextHeight !== lastHeight) {
+    lastHeight = nextHeight;
+    carousel.style.height = nextHeight;
+  }
 
   dots.forEach((d, i) => d.classList.toggle('active', i === current));
 
   if (arrowPrev) arrowPrev.disabled = current === 0;
   if (arrowNext) arrowNext.disabled = current === maxPage;
+}
+
+/** 同一フレーム内の複数更新を 1 回にまとめる */
+function scheduleUpdate() {
+  if (updateRafId) return;
+  updateRafId = requestAnimationFrame(() => {
+    updateRafId = 0;
+    update();
+  });
 }
 
 /** ドットボタンと左右矢印を生成 */
@@ -56,7 +73,7 @@ function initDots() {
   arrowPrev.addEventListener('click', () => {
     if (current > 0) {
       current--;
-      update();
+      scheduleUpdate();
     }
   });
   dotsWrap.appendChild(arrowPrev);
@@ -68,7 +85,7 @@ function initDots() {
     b.setAttribute('aria-label', `スライド ${i + 1}`);
     b.addEventListener('click', () => {
       current = i;
-      update();
+      scheduleUpdate();
     });
     dotsWrap.appendChild(b);
     dots.push(b);
@@ -83,7 +100,7 @@ function initDots() {
   arrowNext.addEventListener('click', () => {
     if (current < maxPage) {
       current++;
-      update();
+      scheduleUpdate();
     }
   });
   dotsWrap.appendChild(arrowNext);
@@ -122,7 +139,7 @@ carousel?.addEventListener('touchend', e => {
     if (dx > 0 && current > 0) current--;
   }
 
-  update();
+  scheduleUpdate();
 });
 
 // ネイティブ側にジェスチャを奪われた時（WebView の親レイアウトが intercept した等）の
@@ -176,7 +193,7 @@ window.addEventListener('mouseup', e => {
   tracking = false;
   document.body.style.userSelect = "";
 
-  update();
+  scheduleUpdate();
 });
 
 // 親パネルへの伝播遮断
@@ -188,8 +205,11 @@ window.addEventListener('mouseup', e => {
 // ===== ResizeObserver（高さ自動追従） =====
 
 if (window.ResizeObserver) {
-  const ro = new ResizeObserver(() => {
-    update();
+  const ro = new ResizeObserver((entries) => {
+    const activePage = pages[current];
+    if (!activePage || entries.some((entry) => entry.target === activePage)) {
+      scheduleUpdate();
+    }
   });
 
   pages.forEach(p => ro.observe(p));
@@ -199,8 +219,8 @@ if (window.ResizeObserver) {
 
 document.addEventListener('DOMContentLoaded', () => {
   initDots();
-  setTimeout(update, 100);
+  scheduleUpdate();
 });
 
-window.addEventListener('load', update);
-window.addEventListener('resize', update);
+window.addEventListener('load', scheduleUpdate);
+window.addEventListener('resize', scheduleUpdate);
