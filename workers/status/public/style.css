@@ -1,4 +1,4 @@
-/* まいちゃん通知 システム稼働状況 Worker (/status/)
+/* まいちゃん通知 システム稼働状況 Worker (status.koinoyamai.love)
    koinoyamai.love 本体・/report/ と共通のぼかし背景＋白いフロストガラスカードデザイン */
 :root {
   --color-primary: #B11E7C;
@@ -49,7 +49,7 @@ body::before {
   position: fixed;
   inset: 0;
   z-index: -2;
-  background-image: url('/report/bg-blur.webp');
+  background-image: url('https://koinoyamai.love/report/bg-blur.webp');
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;

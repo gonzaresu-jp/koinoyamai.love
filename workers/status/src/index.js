@@ -1,15 +1,17 @@
 /**
- * まいちゃん通知 システム稼働状況 Worker（https://koinoyamai.love/status/）
+ * まいちゃん通知 システム稼働状況 Worker（https://status.koinoyamai.love/）
  *
  * 責務:
- *   - GET /status               -> /status/ へ 301 リダイレクト
- *   - GET /status/              -> ASSETS から index.html を配信
- *   - GET /status/*             -> style.css, app.js, icon.webp を ASSETS から配信
- *   - GET /status/api/summary   -> オリジン API のライブ状態 + KV 監視履歴を統合返却
- *                                  （オリジン障害時は KV 内の直前正常スナップショットへフォールバック）
+ *   - GET https://status.koinoyamai.love/             -> ASSETS から index.html を配信
+ *   - GET https://status.koinoyamai.love/*            -> style.css, app.js, icon.webp を ASSETS から配信
+ *   - GET https://status.koinoyamai.love/api/summary  -> オリジン API のライブ状態 + KV 監視履歴を統合返却
+ *                                                        （オリジン障害時は KV 内の直前正常スナップショットへフォールバック）
+ *   - GET https://koinoyamai.love/status*             -> https://status.koinoyamai.love/ へ 301 リダイレクト
  *   - scheduled（Cron 5分ごと）-> オリジンを外部から定期死活監視し、KV (status:state) を更新
  */
 
+export const CANONICAL_HOST = "status.koinoyamai.love";
+export const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
 export const KV_STATE_KEY = "status:state";
 export const MAX_RECENT_ENTRIES = 288;
 export const MAX_DAILY_DAYS = 30;
@@ -22,7 +24,7 @@ const SECURITY_HEADERS = Object.freeze({
     "script-src 'self'",
     "style-src 'self'",
     "style-src-attr 'none'",
-    "img-src 'self'",
+    "img-src 'self' https://koinoyamai.love",
     "connect-src 'self'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
@@ -377,17 +379,35 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
   const url = new URL(request.url);
   const { pathname } = url;
 
-  // 正規 URL (/status/) への誘導
-  if (pathname === "/status") {
+  // 旧パス (koinoyamai.love/status*) からはサブドメインへ 301 リダイレクト
+  if (url.hostname !== CANONICAL_HOST) {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405);
     }
-    const target = new URL("/status/", url.origin);
+    if (pathname === "/status" || pathname === "/status/") {
+      const target = new URL("/", CANONICAL_ORIGIN);
+      target.search = url.search;
+      return withSecurityHeaders(Response.redirect(target.toString(), 301));
+    }
+    if (pathname.startsWith("/status/")) {
+      const subPath = pathname.slice("/status".length) || "/";
+      const target = new URL(subPath, CANONICAL_ORIGIN);
+      target.search = url.search;
+      return withSecurityHeaders(Response.redirect(target.toString(), 301));
+    }
+    return withSecurityHeaders(new Response("Not Found", { status: 404 }));
+  }
+
+  if (pathname === "/status" || pathname === "/status/") {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405);
+    }
+    const target = new URL("/", CANONICAL_ORIGIN);
     target.search = url.search;
     return withSecurityHeaders(Response.redirect(target.toString(), 301));
   }
 
-  if (pathname === "/status/") {
+  if (pathname === "/") {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405);
     }
@@ -412,9 +432,9 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
   }
 
   const staticAssetMap = {
-    "/status/style.css": { file: "/style.css", contentType: "text/css; charset=UTF-8", cache: "public, max-age=300" },
-    "/status/app.js": { file: "/app.js", contentType: "application/javascript; charset=UTF-8", cache: "public, max-age=300" },
-    "/status/icon.webp": { file: "/icon.webp", contentType: "image/webp", cache: "public, max-age=86400" },
+    "/style.css": { file: "/style.css", contentType: "text/css; charset=UTF-8", cache: "public, max-age=300" },
+    "/app.js": { file: "/app.js", contentType: "application/javascript; charset=UTF-8", cache: "public, max-age=300" },
+    "/icon.webp": { file: "/icon.webp", contentType: "image/webp", cache: "public, max-age=86400" },
   };
   if (Object.prototype.hasOwnProperty.call(staticAssetMap, pathname)) {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -427,7 +447,7 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
     });
   }
 
-  if (pathname === "/status/api/summary") {
+  if (pathname === "/api/summary") {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405);
     }

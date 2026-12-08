@@ -20,6 +20,10 @@
   },
   "routes": [
     {
+      "pattern": "status.koinoyamai.love",
+      "custom_domain": true
+    },
+    {
       "pattern": "koinoyamai.love/status*",
       "zone_name": "koinoyamai.love"
     }

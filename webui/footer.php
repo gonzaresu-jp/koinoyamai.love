@@ -134,7 +134,7 @@ foreach ($updateLogs as $log) {
     <div class="footer-nav-group">
       <p class="footer-nav-heading"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</p>
       <ul class="footer-nav-list">
-        <li><a href="/status/"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
+        <li><a href="https://status.koinoyamai.love/"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
         <li><a href="/download/"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード</a></li>
         <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
         <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ</a></li>
