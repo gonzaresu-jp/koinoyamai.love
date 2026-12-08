@@ -1023,6 +1023,13 @@ main {
   color: var(--color-primary);
 }
 
+/* 通知履歴カードの日時（.meta .time）。細く薄い表示で読みにくかったため太字・濃色にする。
+   他ページの .time / .platform などには影響させない（.card .meta にスコープ） */
+.card .meta .time {
+  font-weight: 600;
+  color: #4a4358;
+}
+
 .card.hidden-log {
   display: none;
 }
