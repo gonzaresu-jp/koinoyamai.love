@@ -74,6 +74,41 @@ jobs:
           path: Windows/mai-push-winui/installer/*.exe
           retention-days: 30
 
+      # Microsoft Store 提出用（Inno Setup 配布は移行案内の最終 EXE 版まで残すため並存させる）
+      - name: MSBuild セットアップ
+        uses: microsoft/setup-msbuild@v2
+
+      - name: MSIX（Store 提出用 .msixupload）ビルド
+        working-directory: Windows/mai-push-winui
+        shell: pwsh
+        run: |
+          # 署名は Store が行うため証明書は不要（UapAppxPackageBuildMode=StoreUpload）。
+          # dotnet build は AppxPackage ツール不足で失敗するため MSBuild を使う（build.ps1 と同じ理由）
+          msbuild MaiPushWinUI.csproj /restore -t:Build `
+            /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 `
+            /p:GenerateAppxPackageOnBuild=true /p:UapAppxPackageBuildMode=StoreUpload /p:AppxBundle=Never `
+            /p:EnableSourceControlManagerQueries=false
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          # 出力先は csproj の BaseOutputPath（%LOCALAPPDATA%）配下に出るため両方から探す
+          $found = @(Get-ChildItem -Path . , (Join-Path $env:LOCALAPPDATA "MaiPushWinUI") `
+            -Recurse -Filter *.msixupload -ErrorAction SilentlyContinue)
+          if ($found.Count -eq 0) {
+            Write-Error ".msixupload が見つかりません"
+            exit 1
+          }
+          $outDir = Join-Path (Get-Location) "msix-out"
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+          foreach ($f in $found) { Copy-Item $f.FullName -Destination $outDir }
+          Get-ChildItem $outDir | ForEach-Object { Write-Host "built: $($_.Name)" }
+
+      - name: MSIX をアップロード
+        uses: actions/upload-artifact@v4
+        with:
+          name: mai-push-msixupload
+          path: Windows/mai-push-winui/msix-out/*.msixupload
+          retention-days: 30
+
   release:
     name: GitHub Release 作成
     needs: build
