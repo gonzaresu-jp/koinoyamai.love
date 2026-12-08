@@ -57,7 +57,7 @@
              起動時は ActivationKind = StartupTask で届くので、トレイに格納して起動する（App.xaml.cs） -->
         <uap5:Extension
           Category="windows.startupTask"
-          Executable="$targetnametoken$.exe"
+          Executable="まいちゃん通知.exe"
           EntryPoint="Windows.FullTrustApplication">
           <uap5:StartupTask
             TaskId="MaiPushStartup"
