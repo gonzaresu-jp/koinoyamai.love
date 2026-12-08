@@ -65,8 +65,9 @@ public partial class App : Application
     {
         _window = new MainWindow();
 
-        // --hidden 引数があればトレイに格納したまま起動（自動起動時など）
-        if (Environment.GetCommandLineArgs().Contains("--hidden"))
+        // --hidden 引数（従来の EXE 版の自動起動）、または StartupTask による起動（パッケージ版の自動起動）は
+        // トレイに格納したまま起動する
+        if (Environment.GetCommandLineArgs().Contains("--hidden") || IsStartupTaskLaunch())
         {
             _window.HideToTray();
             return;
@@ -95,6 +96,23 @@ public partial class App : Application
             var activated = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
             return activated.Kind ==
                    Microsoft.Windows.AppLifecycle.ExtendedActivationKind.AppNotification;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// StartupTask（Windows 起動時の自動起動）による起動か。判定できない場合は false（通常の起動）。
+    /// </summary>
+    private static bool IsStartupTaskLaunch()
+    {
+        try
+        {
+            var activated = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
+            return activated.Kind ==
+                   Microsoft.Windows.AppLifecycle.ExtendedActivationKind.StartupTask;
         }
         catch
         {

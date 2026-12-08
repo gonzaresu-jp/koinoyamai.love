@@ -89,6 +89,13 @@ internal static class Diagnostics
     /// </summary>
     public static void RegisterWerDumpDirectory()
     {
+        // パッケージ版はレジストリ書込みが仮想化されて WER が読まないため登録しない（診断用のみ・本体機能に影響なし）
+        if (AppIdentity.IsPackaged)
+        {
+            Log("RegisterWerDumpDirectory", "パッケージ版のためスキップ");
+            return;
+        }
+
         try
         {
             var dumpFolder = Path.Combine(

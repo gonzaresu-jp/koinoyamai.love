@@ -11,6 +11,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Windows.AppNotifications;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Windows.ApplicationModel;
 using Windows.Graphics;
 using Windows.UI;
 
@@ -135,7 +136,7 @@ public sealed partial class MainWindow : Window
         _sseService = new SseNotificationService((title, body, image, url) =>
             EnqueueUi("SseNotify", () => NotificationHelper.ShowToast(title, body, image, url)));
         _sseService.Start();
-        _ = Task.Delay(3000).ContinueWith(_ => UpdateChecker.CheckAsync());
+        _ = RefreshStartupStateAsync();
     }
 
     // ---- タイトルバー ----
@@ -1480,13 +1481,78 @@ public sealed partial class MainWindow : Window
         })();
         """;
 
-    // ---- Windows 自動起動（レジストリ）----
+    // ---- Windows 自動起動 ----
+    // パッケージ版（Microsoft Store）: StartupTask（Package.appxmanifest の windows.startupTask）。
+    //   Run キーは MSIX でレジストリ書込みが仮想化されて効かないため使わない。
+    // 非パッケージ版（従来の Inno Setup EXE。Store 一本化までの間だけ残す）: 従来どおり HKCU の Run キー。
 
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValueName = "MaiPushDesktop";
     private const string LegacyRunValueName = "MaiPush";
+    // Package.appxmanifest の uap5:StartupTask/@TaskId と一致させること
+    private const string StartupTaskId = "MaiPushStartup";
 
-    private static bool IsAutoStartEnabled()
+    // パッケージ版で最後に読んだ StartupTask の状態（トレイメニューの表示用）。未取得は null
+    private StartupTaskState? _startupState;
+
+    private bool IsAutoStartEnabled()
+    {
+        if (AppIdentity.IsPackaged)
+            return _startupState is StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy;
+        return IsRunKeyAutoStartEnabled();
+    }
+
+    /// <summary>
+    /// パッケージ版の StartupTask 状態を読み直す。トレイメニューを開くたびに呼び、
+    /// 次に開いたときの表示へ反映する（タスクマネージャーで無効化された場合も含む）。
+    /// </summary>
+    private async Task RefreshStartupStateAsync()
+    {
+        if (!AppIdentity.IsPackaged) return;
+        try
+        {
+            var task = await StartupTask.GetAsync(StartupTaskId);
+            _startupState = task.State;
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Log("StartupTask.Refresh", ex);
+        }
+    }
+
+    /// <summary>パッケージ版: トレイメニューの「自動起動」を切り替える（押した時点の実状態で判断する）。</summary>
+    private async Task ToggleStartupTaskAsync()
+    {
+        try
+        {
+            var task = await StartupTask.GetAsync(StartupTaskId);
+            switch (task.State)
+            {
+                case StartupTaskState.Enabled:
+                    task.Disable();
+                    break;
+                case StartupTaskState.DisabledByUser:
+                    // 利用者が Windows 側で無効化したものはアプリから再有効化できない（設定画面で切り替えてもらう）
+                    _ = Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true });
+                    break;
+                case StartupTaskState.DisabledByPolicy:
+                case StartupTaskState.EnabledByPolicy:
+                    // 組織ポリシーで固定されているため変更しない
+                    break;
+                default:
+                    // Disabled: 有効化を要求する（Windows 側の同意が必要な場合がある）
+                    _startupState = await task.RequestEnableAsync();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Log("StartupTask.Toggle", ex);
+        }
+        await RefreshStartupStateAsync();
+    }
+
+    private static bool IsRunKeyAutoStartEnabled()
     {
         try
         {
@@ -1497,7 +1563,7 @@ public sealed partial class MainWindow : Window
         catch { return false; }
     }
 
-    private static void SetAutoStart(bool enable)
+    private static void SetRunKeyAutoStart(bool enable)
     {
         try
         {
@@ -1634,6 +1700,8 @@ public sealed partial class MainWindow : Window
 
     private void ShowTrayMenu()
     {
+        // 次回表示用に StartupTask の状態を読み直す（今回の表示は直前に読んだ値）
+        _ = RefreshStartupStateAsync();
         try
         {
             GetCursorPos(out var cpt);
@@ -1653,7 +1721,10 @@ public sealed partial class MainWindow : Window
                 case 1: BringToFront(); break;
                 case 2: ReloadActive(); break;
                 case 3: BringToFront(); AddNewTab(AppUrl); break;
-                case 4: SetAutoStart(!IsAutoStartEnabled()); break;
+                case 4:
+                    if (AppIdentity.IsPackaged) _ = ToggleStartupTaskAsync();
+                    else SetRunKeyAutoStart(!IsRunKeyAutoStartEnabled());
+                    break;
                 case 5: ExitApp(); break;
             }
         }

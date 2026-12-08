@@ -16,7 +16,8 @@
     <Platforms>x64</Platforms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWinUI>true</UseWinUI>
-    <WindowsPackageType>None</WindowsPackageType>
+    <!-- Microsoft Store（MSIX）配布。Identity は Package.appxmanifest の値を使う -->
+    <WindowsPackageType>MSIX</WindowsPackageType>
     <!-- self-contained publish で 0xc000027b クラッシュする既知問題の対策（必須） -->
     <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>

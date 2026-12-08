@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  まいちゃん通知（Microsoft Store 配布用 MSIX）のパッケージマニフェスト。
+  Identity（Name / Publisher）は Partner Center のアプリ予約で発行された実値
+  （docs/tasks/spec-msix-store.md「Partner Center 実値」）。変更すると Store 側の
+  アプリと一致しなくなるため、値を書き換えないこと。
+  Version は csproj の <Version>（1.8.13）に 4 桁目 .0 を足した値に揃える。
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap5 rescap">
+
+  <Identity
+    Name="Yuzuki17.18640B3AB0C50"
+    Publisher="CN=CD663CE6-D8AF-4E09-A09B-F322006FC8B4"
+    Version="1.8.13.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>まいちゃん通知</DisplayName>
+    <PublisherDisplayName>Yuzuki17</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="ja-JP" />
+  </Resources>
+
+  <Capabilities>
+    <!-- Win32（.NET デスクトップ）アプリとして実行するために必須 -->
+    <rescap:Capability Name="runFullTrust" />
+    <!-- SSE 常時接続・WebView2 での外部サイト表示・通知画像の取得 -->
+    <Capability Name="internetClient" />
+  </Capabilities>
+
+  <Applications>
+    <Application Id="App"
+      Executable="$targetnametoken$.exe"
+      EntryPoint="$targetentrypoint$">
+      <uap:VisualElements
+        DisplayName="まいちゃん通知"
+        Description="まいちゃん通知（Windows 版）"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- Windows 起動時の自動起動（既定は無効。設定はトレイメニューから切替える）。
+             起動時は ActivationKind = StartupTask で届くので、トレイに格納して起動する（App.xaml.cs） -->
+        <uap5:Extension
+          Category="windows.startupTask"
+          Executable="まいちゃん通知.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask
+            TaskId="MaiPushStartup"
+            Enabled="false"
+            DisplayName="まいちゃん通知" />
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

@@ -74,7 +74,7 @@ elif [ -n "$php_files" ]; then
 fi
 
 if [ "${SKIP_PREPUSH_VERSION:-0}" != "1" ]; then
-  echo "[check] アプリバージョンの3箇所整合（Windows csproj / installer.iss / UpdateChecker.cs）"
+  echo "[check] アプリバージョンの2箇所整合（Windows csproj / installer.iss）"
   # 1箇所だけ更新すると「最新版なのに更新通知が出ない/出る」事故になるため。
   bash scripts/ops/check-app-version.sh || fail=1
 else
