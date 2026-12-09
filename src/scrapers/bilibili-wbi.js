@@ -1,6 +1,6 @@
 /*****************************************************************
   bilibili WBI 署名モジュール（風控 -352 対策, 2026-12-01）
-  - nav API から img_key / sub_key を取得して mixin_key を生成（メモリキャッシュ）
+  - nav API から img_key / sub_key を取得して mixin_key を生成（メモリキャッシュ・TTL 1時間で先行リフレッシュ）
   - params に wts / w_rid を付与した署名済みリクエスト
   - レスポンス code=-352 のときはキーを再取得して 1 回だけリトライ
   - buvid3 取得ヘルパ（補完の要否判断・メモリ保持は呼び出し側）
@@ -27,8 +27,14 @@ const MIXIN_KEY_ENC_TAB = [
 const keyCache = {
   imgKey: null,
   subKey: null,
-  mixinKey: null
+  mixinKey: null,
+  fetchedAt: 0
 };
+
+// bilibili の WBI キーはローテーションされる。古いキーで署名したリクエストは
+// 風控（-352）で弾かれやすい（2026-12-08〜09 に再発して実測）。取得から1時間
+// 経ったキーは、-352 を待たずに先行して取り直す。
+const KEY_TTL_MS = 60 * 60 * 1000;
 
 /* =========================================================
    キー取得・mixin_key 生成
@@ -62,18 +68,23 @@ async function fetchWbiKeys(client) {
   keyCache.imgKey = imgKey;
   keyCache.subKey = subKey;
   keyCache.mixinKey = getMixinKey(imgKey, subKey);
+  keyCache.fetchedAt = Date.now();
   console.log('[bilibili-wbi] wbi keys refreshed (img/sub ファイル名から導出)');
   return keyCache.mixinKey;
 }
 
 async function getMixinKeyCached(client) {
-  return keyCache.mixinKey || (await fetchWbiKeys(client));
+  if (keyCache.mixinKey && Date.now() - keyCache.fetchedAt < KEY_TTL_MS) {
+    return keyCache.mixinKey;
+  }
+  return fetchWbiKeys(client);
 }
 
 function invalidateWbiKeys() {
   keyCache.imgKey = null;
   keyCache.subKey = null;
   keyCache.mixinKey = null;
+  keyCache.fetchedAt = 0;
 }
 
 /* =========================================================
@@ -140,5 +151,6 @@ module.exports = {
   getMixinKeyCached,
   invalidateWbiKeys,
   wbiSignedGet,
-  fetchBuvid3
+  fetchBuvid3,
+  KEY_TTL_MS
 };

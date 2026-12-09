@@ -155,6 +155,26 @@ module.exports = {
     ok("fetchWbiKeys wbi_img 無しはエラー（メッセージに code を含む）",
       !!navErr && /no wbi keys \(code=0\)/.test(navErr.message), navErr && navErr.message);
 
+    // --- getMixinKeyCached: TTL 内は再取得せず、TTL 超過で先行リフレッシュ ---
+    wbi.invalidateWbiKeys();
+    const ttlClient = makeStubClient({
+      navBodies: [navBody(keysA), navBody(keysB)],
+      feedHandler: () => ({ code: 0, data: { items: [] } })
+    });
+    const realNow = Date.now;
+    try {
+      await wbi.wbiSignedGet(ttlClient, FEED_URL, { host_mid: "1900434152" });
+      ok("TTL 初回は nav からキーを取得する", ttlClient.state.navCalls === 1, `nav=${ttlClient.state.navCalls}`);
+      Date.now = () => realNow() + wbi.KEY_TTL_MS - 60000;
+      await wbi.wbiSignedGet(ttlClient, FEED_URL, { host_mid: "1900434152" });
+      ok("TTL 内はキーを再取得しない", ttlClient.state.navCalls === 1, `nav=${ttlClient.state.navCalls}`);
+      Date.now = () => realNow() + wbi.KEY_TTL_MS + 60000;
+      await wbi.wbiSignedGet(ttlClient, FEED_URL, { host_mid: "1900434152" });
+      ok("TTL 超過でキーを先行リフレッシュする", ttlClient.state.navCalls === 2, `nav=${ttlClient.state.navCalls}`);
+    } finally {
+      Date.now = realNow;
+    }
+
     // --- fetchBuvid3 ---
     const spiClient = makeStubClient({ navBodies: [], feedHandler: () => ({ code: 0 }) });
     const b3 = await wbi.fetchBuvid3(spiClient);
