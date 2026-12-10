@@ -174,21 +174,18 @@ function r1(x) {
 }
 const digitsOnly = (s) => parseInt(String(s).replace(/[^0-9]/g, ""), 10) || 0;
 
-/** PHP の rawurlencode()（RFC 3986: 英数字と -_.~ 以外を %XX に） */
-function rawurlencode(s) {
-  return encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
-}
-
 /**
  * アプリ配布ページの差し込み値（download.php の移植）。値は HTML エスケープ済み。
- * 元データ: webui/dl/android.json（versionName / versionCode / notes / sizeBytes）と
- *           webui/dl/desktop.json（version / url / notes / sizeBytes）。
+ * 元データ: webui/dl/android.json（versionName / versionCode / notes / sizeBytes）。
+ * Windows 版は Microsoft Store 配布（2026-12-10 公開）のため、版表示のみ
+ * MaiPushWinUI.csproj の <Version> を読む。旧 EXE 配布 feed（dl/desktop.json）は廃止済み。
  * sizeBytes は配布ファイル（git 管理外）のバイト数。リリース時に更新する（docs/agents/10-apps.md）。
  */
 export function downloadValues() {
   const read = (name) => JSON.parse(readFileSync(join(WEBUI, "dl", name), "utf8"));
   const apk = read("android.json");
-  const win = read("desktop.json");
+  const csproj = readFileSync(join(ROOT, "Windows", "mai-push-winui", "MaiPushWinUI.csproj"), "utf8");
+  const winVersion = (csproj.match(/<Version>([^<]+)<\/Version>/) || [])[1] || "";
   const str = (v) => (v == null ? "" : String(v));
   const size = (v, name) => {
     if (v == null) return 0;
@@ -197,8 +194,6 @@ export function downloadValues() {
   };
   const apkVersion = str(apk.versionName), apkNotes = str(apk.notes);
   const apkBytes = size(apk.sizeBytes, "android.json");
-  const winVersion = str(win.version), winNotes = str(win.notes);
-  const winBytes = size(win.sizeBytes, "desktop.json");
   if (!Number.isInteger(apk.versionCode)) throw new Error("dl/android.json: versionCode は整数");
   // 配布ファイルが手元にある環境（本番・staging のツリー）では、実ファイルと feed の食い違いを検出する。
   // CI や開発機には配布ファイルが無い（git 管理外）ので素通りする。リリース時の sizeBytes / ?v= の書き忘れ対策
@@ -206,28 +201,6 @@ export function downloadValues() {
   const apkActual = actualSize("mai-notification.apk");
   if (apkActual != null && apkBytes && apkActual !== apkBytes) {
     throw new Error(`dl/android.json: sizeBytes（${apkBytes}）が webui/mai-notification.apk の実サイズ（${apkActual}）と違う。リリース時に更新すること`);
-  }
-  if (win.url) {
-    const u = new URL(String(win.url));
-    const rel = `dl/${decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "")}`;
-    let st = null;
-    try { st = statSync(join(WEBUI, rel)); } catch { /* 配布ファイルが無い環境 */ }
-    if (st) {
-      if (winBytes && st.size !== winBytes) {
-        throw new Error(`dl/desktop.json: sizeBytes（${winBytes}）が webui/${rel} の実サイズ（${st.size}）と違う。リリース時に更新すること`);
-      }
-      const mtime = String(Math.floor(st.mtimeMs / 1000));
-      if (u.searchParams.get("v") !== mtime) {
-        throw new Error(`dl/desktop.json: url の ?v=（${u.searchParams.get("v") ?? "なし"}）が webui/${rel} の mtime（${mtime}）と違う（docs/agents/10-apps.md）`);
-      }
-    }
-  }
-  let winHref = "";
-  if (win.url) {
-    const u = new URL(String(win.url));
-    const file = u.pathname.split("/").filter(Boolean).pop() || "";
-    // 同名ファイルの上書きでキャッシュに旧版が残らないよう、feed の url の ?v=（配置時の mtime）を引き継ぐ
-    if (file) winHref = `/dl/${rawurlencode(decodeURIComponent(file))}${u.searchParams.get("v") ? `?v=${u.searchParams.get("v")}` : ""}`;
   }
   const appLd = (name, os, version) => ({
     "@type": "SoftwareApplication",
@@ -242,14 +215,10 @@ export function downloadValues() {
     androidPill: apkVersion ? ` v${h(apkVersion)}` : "",
     windowsPill: winVersion ? ` v${h(winVersion)}` : "",
     apkBadge: apkVersion ? `v${h(apkVersion)}` : "APK",
-    winBadge: winVersion ? `v${h(winVersion)}` : "最新版",
     apkNotes: apkNotes ? h(apkNotes) : "",
-    winNotes: winNotes ? h(winNotes) : "",
     apkSizeMb: apkBytes ? h(`${r1(apkBytes / 1048576)} MB`) : "",
-    winSizeMb: winBytes ? h(`${Math.round(winBytes / 1048576)} MB`) : "",
     // APK は同名で上書き配布するため、versionCode でキャッシュを分ける（リリースごとに必ず変わる）
     apkVer: String(apk.versionCode),
-    winHref: winHref ? h(winHref) : "",
     jsonLd: jsonLd({
       "@context": "https://schema.org",
       "@graph": [
@@ -802,7 +771,7 @@ export function renderPage(file, { runtime = null } = {}) {
       })),
     })}</script>\n`;
   }
-  // アプリ配布ページ（meta.download）… dl/android.json・dl/desktop.json から版・更新内容・サイズ・リンクを差し込む
+  // アプリ配布ページ（meta.download）… dl/android.json から版・更新内容・サイズ・リンクを差し込む（Windows 版表示は csproj 由来）
   let downloadHead = "";
   if (meta.download) {
     const dl = downloadValues();
