@@ -99,44 +99,30 @@
                                 <h2>Windowsアプリ</h2>
                                 <div class="dl-badges">
                                     <span class="dl-badge dl-badge-win">
-                                        {{dl:winBadge}}
+                                        Microsoft Store
                                     </span>
                                     <span class="dl-badge dl-badge-sub">64bit / WinUI 3</span>
                                 </div>
                             </div>
                         </div>
 
-                        <p class="dl-card-desc">PC で常駐して使えるデスクトップアプリ。ブラウザ風のタブ操作や自動更新チェックに対応し、ログイン状態と通知監視をタブ間で共有します。</p>
+                        <p class="dl-card-desc">PC で常駐して使えるデスクトップアプリ。ブラウザ風のタブ操作に対応し、ログイン状態と通知監視をタブ間で共有します。Microsoft Store からインストールでき、更新も Store 経由で自動的に行われます。</p>
 
                         <ul class="dl-features">
                             <li><i class="fa-solid fa-table-columns" aria-hidden="true"></i><span>ブラウザ風タブ操作（Ctrl+T / Ctrl+W / Ctrl+Tab）</span></li>
-                            <li><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>起動時＋6時間毎の自動アップデートチェック</span></li>
+                            <li><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>Microsoft Store 経由の自動アップデート</span></li>
                             <li><i class="fa-solid fa-bell" aria-hidden="true"></i><span>タスクトレイ常駐＆Windows 起動時の自動起動対応</span></li>
                             <li><i class="fa-solid fa-box-open" aria-hidden="true"></i><span>.NET 8 同梱で追加ランタイム不要・管理者権限不要</span></li>
                         </ul>
 
-                        <!--dl-if:winNotes-->
-                            <div class="dl-notes">
-                                <span class="dl-notes-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> 最新版の更新内容</span>
-                                <p>{{dl:winNotes}}</p>
-                            </div>
-                        <!--dl-end-->
-
                         <div class="dl-card-foot">
                             <div class="dl-meta-chips">
-                                <!--dl-if:winSizeMb-->
-                                    <span class="dl-meta-chip"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> {{dl:winSizeMb}}</span>
-                                <!--dl-end-->
                                 <span class="dl-meta-chip"><i class="fa-solid fa-desktop" aria-hidden="true"></i> Windows 10/11 (64bit)</span>
                                 <span class="dl-meta-chip"><i class="fa-solid fa-check" aria-hidden="true"></i> 無料</span>
                             </div>
-                            <!--dl-if:winHref-->
-                                <a class="dl-btn dl-btn-windows" href="{{dl:winHref}}" target="_blank" rel="noopener noreferrer">
-                                    <i class="fa-solid fa-download" aria-hidden="true"></i> セットアップをダウンロード
-                                </a>
-                            <!--dl-else-->
-                                <p class="dl-preparing">ダウンロードの準備中です。しばらくしてから再度ご確認ください。</p>
-                            <!--dl-end-->
+                            <a class="dl-btn dl-btn-windows" href="https://apps.microsoft.com/detail/9NNMRJ7B5W77" target="_blank" rel="noopener noreferrer">
+                                <i class="fa-brands fa-microsoft" aria-hidden="true"></i> Microsoft Store で入手
+                            </a>
                         </div>
                     </article>
                 </div>
@@ -276,8 +262,8 @@
                     <div class="dl-help-card">
                         <h3><i class="fa-brands fa-windows is-windows" aria-hidden="true"></i> Windows の場合</h3>
                         <ol class="dl-step-list">
-                            <li><code>MaiPush-Setup</code> を実行してインストールします（管理者権限なしで導入でき、スタートメニューから起動できます）。</li>
-                            <li>Windows Defender SmartScreen の警告が出た場合は、「詳細情報」→「実行」でインストールを進められます。</li>
+                            <li>Microsoft Store の製品ページから「入手」を選んでインストールします（管理者権限は不要で、スタートメニューから起動できます）。</li>
+                            <li>アップデートは Microsoft Store 経由で自動的に行われるため、手動での更新作業は不要です。</li>
                             <li>Google ログインを使うと、スマホやブラウザ版と通知設定・推し日数をそのまま引き継げます。</li>
                         </ol>
                     </div>
