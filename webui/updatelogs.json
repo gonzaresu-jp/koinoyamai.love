@@ -1,5 +1,15 @@
 [
   {
+    "date": "2026-12-10",
+    "lines": "75,776",
+    "details": {
+      "change": [
+        "Windows アプリ「まいちゃん通知」が Microsoft Store で公開されました。",
+        "ダウンロードページの Windows アプリ入手先を、セットアップファイルの配布から Microsoft Store に変更しました。"
+      ]
+    }
+  },
+  {
     "date": "2026-12-09",
     "lines": "75,728",
     "details": {
