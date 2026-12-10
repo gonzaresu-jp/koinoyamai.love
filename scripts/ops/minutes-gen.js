@@ -23,6 +23,10 @@ const GROQ_API_URL = process.env.MINUTES_GROQ_URL || "https://api.groq.com/opena
 const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
 const GROQ_MODEL = process.env.MINUTES_GROQ_MODEL || "qwen/qwen3.8-27b";
 let provider = "cloudflare"; // 現在の要約生成経路（ensureNeurons が切り替える）
+let cfDisabled = false; // CF が設定エラー(モデル廃止等)を返したら、この実行中は CF に戻らない
+let abortError = null; // 設定エラー等で実行全体を止める理由（embed フェーズにも進まない）
+let droppedTotal = 0; // 実行全体のドロップ数（開始直後の全滅検知用）
+let successChunks = 0; // 成功チャンク数（同上）
 function activeCfg() {
   if (provider === "groq") return { name: "groq", url: GROQ_API_URL, key: GROQ_API_KEY, model: GROQ_MODEL };
   return { name: "cloudflare", url: API_URL, key: API_KEY, model: MODEL };
@@ -105,9 +109,28 @@ async function waitUntilNextUtcDay() {
   await sleepMs(waitMs);
   neuronState = loadNeuronState();
 }
+// 設定エラー(モデル廃止・認証等)の処理。Groq 予備経路へ固定できれば true、
+// できなければ実行全体の中止理由として abortError に記録して false を返す。
+function handleFatalConfig(e) {
+  if (provider === "cloudflare" && GROQ_API_KEY && !cfDisabled) {
+    cfDisabled = true;
+    provider = "groq";
+    console.error(`[provider] CF が設定エラー (api ${e.status}) → この実行中は Groq 予備経路に固定 (model=${GROQ_MODEL})`);
+    return true;
+  }
+  abortError = e;
+  console.error(`[fatal] 設定エラーのため実行を中止します: ${e.message}`);
+  return false;
+}
+
 async function ensureNeurons() {
   // UTC 日跨ぎで in-memory 使用量を更新し、CF 予算が翌日復活したら CF に戻す
   if (neuronState.day !== NEURON_STATE_DAY()) neuronState = loadNeuronState();
+  if (cfDisabled) {
+    // 設定エラーで無効化された CF には予算が戻っても戻らない（モデル廃止は日跨ぎで直らない）
+    if (GROQ_API_KEY) { provider = "groq"; return; }
+    throw new Error("Cloudflare 経路が設定エラーで無効化され、Groq 予備経路も使えません");
+  }
   if (neuronsLeft() > 0) {
     if (provider !== "cloudflare") {
       provider = "cloudflare";
@@ -185,6 +208,11 @@ async function summarize(chunk) {
         const bodyTxt = await res.text();
         aiQuota.record(cfg.name, res, null, { kind: "minutes", model: cfg.model, error: `api ${res.status}` });
         const err = new Error(`api ${res.status}: ${bodyTxt.slice(0, 300)}`);
+        err.status = res.status;
+        // モデル廃止(410)・モデル不存在(404)・認証エラー(401/403)はリトライしても直らない設定エラー。
+        // neurons を消費しないため予算切れ切替も踏まず、放置すると全チャンクを数日かけて
+        // ドロップし続ける（2026-12-05〜11: 11,689チャンク・items=0・embedで全コア占有）。
+        err.fatalConfig = [401, 403, 404, 410].includes(res.status);
         if (res.status === 429) {
           // Cloudflare の日次 neurons 枯渇は即察知して状態へ反映（ensureNeurons が即 Groq へ切替できるように）
           if (/daily free allocation|used up your daily/i.test(bodyTxt)) {
@@ -211,7 +239,7 @@ async function summarize(chunk) {
     } catch (e) {
       lastErr = e;
       if (!res) aiQuota.record(cfg.name, null, null, { kind: "minutes", model: cfg.model, error: e.message });
-      if (e.cfDailyExhausted) break; // リトライせず即終了 → 呼び出し側が経路を切り替える
+      if (e.cfDailyExhausted || e.fatalConfig) break; // リトライせず即終了 → 呼び出し側が経路を切り替える
       const is429 = /api 429|rate.?limit/i.test(e.message);
       if (is429) {
         // 毎分レート制限はヘッダの指示を尊重、無ければ指数バックオフ（20/40/80秒＋ジッター）
@@ -226,6 +254,8 @@ async function summarize(chunk) {
   if (lastErr) {
     finalErr.retryAfterMs = lastErr.retryAfterMs;
     finalErr.cfDailyExhausted = lastErr.cfDailyExhausted;
+    finalErr.fatalConfig = lastErr.fatalConfig;
+    finalErr.status = lastErr.status;
   }
   throw finalErr;
 }
@@ -473,21 +503,29 @@ async function main() {
     let index = 0;
     let droppedChunks = 0;
     const worker = async () => {
-      while (index < chunks.length) {
+      while (index < chunks.length && !abortError) {
         const ci = index++;
         const chunk = chunks[ci];
-        for (let attempt = 0; attempt < 2; attempt++) {
+        let attempt = 0;
+        while (attempt < 2 && !abortError) {
           try {
             await ensureNeurons();
             const parsed = await summarize(chunk);
             const { section, items } = normalizeResult(parsed, chunk);
             const inserted = await insertItems(db, { videoId, chunk, section, items, title, streamDateJst, url });
             totalItems += inserted;
+            successChunks++;
             console.log(`  [${ci + 1}/${chunks.length}] ${fmtJst(chunk.start)}${section ? ` | ${section}` : ""} items=${items.length} inserted=${inserted}`);
             await sleepMs(PACE_MS);
             break;
           } catch (e) {
             console.error(`  chunk ${ci} attempt ${attempt + 1} fail:`, e.message);
+            if (e.fatalConfig) {
+              // Groq へ固定できたら attempt を消費せず同じチャンクを予備経路で再試行。
+              // できなければ abortError が立ち、while 条件で全 worker が止まる。
+              handleFatalConfig(e);
+              continue;
+            }
             // 429（レート制限）はヘッダ指示／指数バックオフで間隔を空けてリトライ
             const is429 = /429|quota|rate.?limit/i.test(e.message);
             if (/tokens per day|TPD/i.test(e.message)) {
@@ -503,17 +541,28 @@ async function main() {
             } else {
               await sleepMs(3000);
             }
-            if (attempt === 0) continue;
+            attempt++;
+            if (attempt < 2) continue;
             await ensureNeurons();
-            const retryParsed = await summarize(chunk).catch(() => null);
+            let retryErr = null;
+            const retryParsed = await summarize(chunk).catch(err => { retryErr = err; return null; });
             if (retryParsed) {
               const r = normalizeResult(retryParsed, chunk);
               const inserted = await insertItems(db, { videoId, chunk, section: r.section, items: r.items, title, streamDateJst, url });
               totalItems += inserted;
+              successChunks++;
               console.log(`  [${ci + 1}/${chunks.length}] (retry ok) items=${r.items.length} inserted=${inserted}`);
             } else {
               droppedChunks++;
+              droppedTotal++;
               console.error(`  chunk ${ci} dropped`);
+              if (retryErr?.fatalConfig) {
+                handleFatalConfig(retryErr);
+              } else if (successChunks === 0 && droppedTotal >= 10 && !abortError) {
+                // 設定エラー以外の未知の障害でも、開始直後から全滅していたら数日回さず止める
+                abortError = new Error(`開始直後から ${droppedTotal} チャンク連続で失敗し成功が0件のため中止します（設定・API障害の疑い）`);
+                console.error(`[fatal] ${abortError.message}`);
+              }
             }
           }
         }
@@ -521,6 +570,7 @@ async function main() {
     };
     const workers = Array.from({ length: CONCURRENCY }, worker);
     await Promise.all(workers);
+    if (abortError) throw abortError; // マーカー記録も embed フェーズも行わず異常終了する
     // 全チャンク成功時のみマーカーへ（ドロップ1つでも欠損のまま残し、次回実行で自動補完）
     if (droppedChunks === 0) {
       console.log(`done: ${videoId} (${chunks.length} chunks)`);
