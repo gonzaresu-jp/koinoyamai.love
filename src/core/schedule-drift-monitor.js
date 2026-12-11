@@ -1,4 +1,4 @@
-const { analyzeTweet, extractUrlsFromTweet } = require('../scrapers/gemma-analyzer');
+const { analyzeTweet, extractUrlsFromTweet } = require('../scrapers/tweet-analyzer');
 const { fetchVideoStatus } = require('../scrapers/youtube');
 const { sendDiscordAlert } = require('./discord-alert');
 

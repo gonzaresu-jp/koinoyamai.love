@@ -93,7 +93,7 @@
 ### 3.3 週間スケジュール / 予定抽出
 - `weekly/` がプラットフォーム（youtube/twitch/twitcasting）を取得し `updateSchedule()` で `events` を upsert。
   **駆動は API プロセス（`server.js`）が5分周期**で行う（`main.js` は `weekly/` を require しない）。
-- Twitter 解析（`src/scrapers/gemma-analyzer.js` → `src/scrapers/twitter.js`）が配信告知から予定を抽出し `routes/user-schedules.js` 経由で登録。詳細は `docs/SCHEDULE-FEATURES.md`。
+- Twitter 解析（`src/scrapers/tweet-analyzer.js` → `src/scrapers/twitter.js`）が配信告知から予定を抽出し `routes/user-schedules.js` 経由で登録。詳細は `docs/SCHEDULE-FEATURES.md`。
 
 ### 3.4 アーカイブ / RAG
 - アーカイブ本体は **nassy の `api.py`（8766）**。`routes/archive.js` / `routes/admin-archive.js` は上流プロキシ（サーキットブレーカー付き）。仕様は `docs/ARCHIVE-ADMIN-SPEC.md`。
@@ -120,7 +120,7 @@
 `init(notifyConfig)` を持つのは youtube / gipt / ytcommunity の3つ、
 twitter・twitcasting は `{check,startWatcher}`、twitch は `startTwitchPolling`、
 fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
-`gemma-analyzer` は main.js ではなく twitter.js / events.js / schedule-drift-monitor.js から使う）
+`tweet-analyzer` は main.js ではなく twitter.js / events.js / schedule-drift-monitor.js から使う）
 | ファイル | 役割 |
 |---|---|
 | `youtube.js` | YouTube 監視。`startPolling/startWebhook/init/…`。nassy 依頼(`sendInternalUrl`) |
@@ -133,7 +133,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `ytcommunity.js` | YouTube コミュニティ投稿監視 |
 | `gipt.js` | gipt（チケット等）監視 |
 | `twitter-media-saver.js` | Twitter メディア保存 |
-| `gemma-analyzer.js` | Gemini でツイート解析（予定抽出）。`services/ai-quota` 使用 |
+| `tweet-analyzer.js` | Gemini でツイート解析（予定抽出）。`services/ai-client` 使用。AI 全体像は `docs/AI-PIPELINE.md` |
 
 **`src/core/`**（ルート／他層から共有されるコア）
 | ファイル | 役割 |
@@ -364,7 +364,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | 通知の署名/認証 | `src/core/notify-sign.js`, `routes/notify.js`, `AGENTS.md §3` |
 | 新プラットフォーム監視を足す | `main.js`（起動部）+ 新規 `src/scrapers/<platform>.js`（`init(notifyConfig)` 実装） |
 | YouTube 監視/Webhook | `src/scrapers/youtube.js`（`startPolling`/`startWebhook`/`init`） |
-| 予定抽出（Twitter解析） | `src/scrapers/gemma-analyzer.js`, `src/scrapers/twitter.js`, `routes/user-schedules.js`, `docs/SCHEDULE-FEATURES.md` |
+| 予定抽出（Twitter解析） | `src/scrapers/tweet-analyzer.js`, `src/scrapers/twitter.js`, `routes/user-schedules.js`, `docs/SCHEDULE-FEATURES.md` |
 | 週間スケジュール | `weekly/`, `events` テーブル, `routes/events.js` |
 | アーカイブ API | `routes/archive.js`, `routes/admin-archive.js`, `docs/ARCHIVE-ADMIN-SPEC.md` |
 | RAG/チャット/TTS | `routes/rag.js`, `services/embeddings.js`, `services/vectordb.js`, `AGENTS.md §9` |
