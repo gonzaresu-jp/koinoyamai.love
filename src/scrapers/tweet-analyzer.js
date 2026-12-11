@@ -1,3 +1,7 @@
+// tweet-analyzer.js - ツイート解析（予定抽出）。主経路 Gemini / 予備 Groq。
+// 旧名 gemma-analyzer（ローカル Gemma 時代の名残）を実態に合わせて改名（整理5/5）。
+// ログファイル名 logs/gemma.log は過去ログとの連続性のため据え置き
+// （services/twitter-stats.js / routes/ai-usage.js が解析する）。
 const fs = require('fs');
 const path = require('path');
 const aiClient = require('../../services/ai-client');

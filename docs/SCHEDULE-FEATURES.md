@@ -115,7 +115,7 @@ Response:
 
 ## 実装詳細
 
-### src/scrapers/gemma-analyzer.js の改善
+### src/scrapers/tweet-analyzer.js の改善
 
 ```javascript
 // 新関数: URL抽出

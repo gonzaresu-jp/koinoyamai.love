@@ -1,18 +1,18 @@
 // embeddings.js - テキスト埋め込み生成クライアント
 // OpenAI互換の /v1/embeddings エンドポイント（llama.cpp の --embedding サーバ等）を叩く。
-// 既存の回答用 llama-server(:8081, Gemma) とは別に、埋め込み専用モデルを立てる想定。
-//   例: llama-server --embedding -m multilingual-e5-small.gguf --port 8082
-//
-// 設定が無ければ isEnabled()=false となり、呼び出し側で無効化される（既存機能に影響なし）。
+// 本番は elza の llama-server :8082 で embeddinggemma-2（768次元）を常駐させている。
+// 既定値は本番構成に合わせてある（整理5/5）。モデルを変える場合は
+// EMBEDDING_MODEL / EMBEDDING_DIM / 接頭辞を揃えて変更し、既存ベクトルの再埋め込みが必要。
 
 
 const ENDPOINT = process.env.EMBEDDING_ENDPOINT || "http://localhost:8082/v1/embeddings";
-const MODEL = process.env.EMBEDDING_MODEL || "multilingual-e5-small";
-const DIM = parseInt(process.env.EMBEDDING_DIM || "384", 10);
+const MODEL = process.env.EMBEDDING_MODEL || "embeddinggemma-2";
+const DIM = parseInt(process.env.EMBEDDING_DIM || "768", 10);
 const TIMEOUT_MS = parseInt(process.env.EMBEDDING_TIMEOUT_MS || "30000", 10);
-// e5 系モデルは "query: " / "passage: " 接頭辞で精度が上がる。モデルに合わせて空にも変更可。
-const QUERY_PREFIX = process.env.EMBEDDING_QUERY_PREFIX ?? "query: ";
-const DOC_PREFIX = process.env.EMBEDDING_DOC_PREFIX ?? "passage: ";
+// EmbeddingGemma のタスク接頭辞（公式推奨形式）。e5 系なら "query: " / "passage: " 等、
+// モデルに合わせて EMBEDDING_QUERY_PREFIX / EMBEDDING_DOC_PREFIX で変更する。
+const QUERY_PREFIX = process.env.EMBEDDING_QUERY_PREFIX ?? "task: search result | query: ";
+const DOC_PREFIX = process.env.EMBEDDING_DOC_PREFIX ?? "title: none | text: ";
 
 function isEnabled() {
   return !!ENDPOINT;

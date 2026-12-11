@@ -1,7 +1,7 @@
 'use strict';
 // ai-client.js - OpenAI互換 chat completions の共通クライアント
 //
-// 背景（2026-12-12 整理）: AI 呼び出しが minutes-gen / gemma-analyzer / rag.js に
+// 背景（2026-12-12 整理）: AI 呼び出しが minutes-gen / tweet-analyzer / rag.js に
 // 散らばり、プロバイダ切替・リトライ・エラー判定を各所で再実装していた。
 // モデル廃止（410）を「予算切れ」として検知できず数日回り続けた事故
 // （2026-12-05〜11）を受け、エラー分類と経路切替をここへ一元化する。
