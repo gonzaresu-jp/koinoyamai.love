@@ -112,7 +112,9 @@ async function attemptRoute(route, opts, stream) {
         ...(route.headers || {}),
       },
       body: JSON.stringify(buildBody(route, opts, stream)),
-      signal: AbortSignal.timeout(opts.timeoutMs || 60000),
+      signal: opts.signal
+        ? AbortSignal.any([AbortSignal.timeout(opts.timeoutMs || 60000), opts.signal])
+        : AbortSignal.timeout(opts.timeoutMs || 60000),
     });
     if (!res.ok) {
       const bodyText = await res.text().catch(() => '');
@@ -222,6 +224,7 @@ async function chat(opts) {
   const r = await runRoutes(opts, false);
   return {
     content: r.content,
+    data: r.data,
     usage: r.usage,
     provider: r.provider,
     model: r.model,

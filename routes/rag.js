@@ -10,6 +10,7 @@ const path = require("path");
 const embeddings = require("../services/embeddings");
 const vectordb = require("../services/vectordb");
 const aiQuota = require("../services/ai-quota");
+const aiClient = require("../services/ai-client");
 const { dbGet, dbRun, dbAll } = require("./user-helpers");
 
 const KNOWLEDGE_FILE = process.env.KNOWLEDGE_FILE || path.join(__dirname, "..", "rag-knowledge.json");
@@ -68,13 +69,16 @@ const CHAT_TIMEOUT_MS = parseInt(process.env.RAG_CHAT_TIMEOUT_MS || "120000", 10
 const CHAT_MAX_TOKENS = parseInt(process.env.RAG_MAX_TOKENS || "384", 10);
 // 通常会話の温度。事実回答用の低すぎる温度だと「質問応答AI」になるため、雑談向けに 0.65〜0.75 を推奨。
 const CHAT_TEMPERATURE = parseFloat(process.env.RAG_TEMPERATURE || "0.7");
-// R18モード用のバックエンド（管理者専用）。Geminiは規約上NGなのでGroq(オープンウェイト)へ切り替える。
-// 要約生成と同じ MINUTES_* 設定を流用する。
-const GROQ_CHAT_ENDPOINT = process.env.MINUTES_API_URL || "";
-const GROQ_CHAT_API_KEY = process.env.MINUTES_API_KEY || "";
-const GROQ_CHAT_MODEL = process.env.MINUTES_MODEL || "";
-// qwen/qwen3.8-27b の無料枠は OTPM(分間出力) 1000 上限のため、Groq向けは max_tokens を抑える
-const GROQ_CHAT_MAX_TOKENS = parseInt(process.env.RAG_GROQ_MAX_TOKENS || "700", 10);
+// R18モード用のバックエンド（管理者専用）。Geminiは規約上NGなのでオープンウェイト系へ切り替える。
+// 専用設定は RAG_R18_*。未設定時は従来どおり要約生成の MINUTES_* を流用する（互換フォールバック）。
+// 実体は MINUTES_API_URL の接続先（現在は Cloudflare Workers AI）であり、
+// 旧変数名 GROQ_CHAT_* は実態とずれていたため改名した（整理3/5）。
+const R18_CHAT_ENDPOINT = process.env.RAG_R18_ENDPOINT || process.env.MINUTES_API_URL || "";
+const R18_CHAT_API_KEY = process.env.RAG_R18_API_KEY || process.env.MINUTES_API_KEY || "";
+const R18_CHAT_MODEL = process.env.RAG_R18_MODEL || process.env.MINUTES_MODEL || "";
+// 無料枠の分間出力上限に当たらないよう、R18向けは max_tokens を抑える
+const R18_CHAT_MAX_TOKENS = parseInt(process.env.RAG_R18_MAX_TOKENS || process.env.RAG_GROQ_MAX_TOKENS || "700", 10);
+const GEMINI_CHAT_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 // 要約ヒットから親字幕を引用する際の最低スコア（無関係な要約引用ノイズを減らす）
 // bge-m3 の実測で良質マッチ ~0.60、ノイズ 0.55〜0.60 なので 0.58 に設定
 const MINUTES_PARENT_MIN_SCORE = parseFloat(process.env.RAG_MINUTES_MIN_SCORE || "0.58");
@@ -522,108 +526,94 @@ async function saveGlobalPrefs(db, adminUser, prefs) {
   }
 }
 
-async function chat(messages, useGroq = false) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
-  try {
-    const useGemini = CHAT_PROVIDER === "gemini" && !!GEMINI_API_KEY;
-    const isNormalGemini = useGemini && !useGroq;
-    const endpoint = isNormalGemini ? "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" : useGroq ? GROQ_CHAT_ENDPOINT : CHAT_ENDPOINT;
-    const model = useGroq ? GROQ_CHAT_MODEL : CHAT_MODEL;
-    const payload = isNormalGemini
-      ? { model, messages, temperature: CHAT_TEMPERATURE, max_tokens: CHAT_MAX_TOKENS }
-      : useGroq
-        ? { model, messages, temperature: 0.9, max_tokens: GROQ_CHAT_MAX_TOKENS }
-        : { model, messages, temperature: CHAT_TEMPERATURE, max_tokens: CHAT_MAX_TOKENS, extra_body: { think: false } };
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(isNormalGemini ? { Authorization: `Bearer ${GEMINI_API_KEY}` } : { Authorization: `Bearer ${GROQ_CHAT_API_KEY}` }) },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-    // レート制限ヘッダと body.usage を記録して残量を後から見られるようにする。
-    // useGroq の先は GROQ_CHAT_ENDPOINT = MINUTES_API_URL = Cloudflare なので注意。
-    const provider = isNormalGemini ? "gemini" : (useGroq ? "cloudflare" : "ollama");
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      aiQuota.record(provider, res, null, { kind: "mai-ai-chat", model, error: `HTTP ${res.status}` });
-      throw new Error(`Chat server ${res.status}: ${detail.slice(0, 300)}`);
-    }
-    const data = await res.json();
-    aiQuota.record(provider, res, data, { kind: "mai-ai-chat", model });
-    return (data?.choices?.[0]?.message?.content || data?.choices?.[0]?.message?.reasoning_content || "").trim();
-  } finally {
-    clearTimeout(timer);
+// 回答生成の経路（主経路のみ・予備なし）。経路切替とエラー分類は
+// services/ai-client.js に一元化（整理3/5）。ユーザー応答の遅延を避けるため
+// リトライはしない（旧実装と同じ単発試行）。
+function chatRoute(useR18) {
+  if (useR18) {
+    return {
+      name: "cloudflare",
+      endpoint: R18_CHAT_ENDPOINT,
+      apiKey: R18_CHAT_API_KEY,
+      model: R18_CHAT_MODEL,
+      // gemma-4 等の思考で content が空になるのを避ける（minutes-gen と同じ対策）
+      body: { temperature: 0.9, max_tokens: R18_CHAT_MAX_TOKENS, chat_template_kwargs: { enable_thinking: false } },
+    };
   }
+  if (CHAT_PROVIDER === "gemini" && GEMINI_API_KEY) {
+    return {
+      name: "gemini",
+      endpoint: GEMINI_CHAT_ENDPOINT,
+      apiKey: GEMINI_API_KEY,
+      model: CHAT_MODEL,
+      body: { temperature: CHAT_TEMPERATURE, max_tokens: CHAT_MAX_TOKENS },
+    };
+  }
+  return {
+    name: "ollama",
+    endpoint: CHAT_ENDPOINT,
+    // 旧実装はローカル経路にも MINUTES_API_KEY を Authorization で送っていたため互換維持
+    apiKey: R18_CHAT_API_KEY,
+    model: CHAT_MODEL,
+    body: { temperature: CHAT_TEMPERATURE, max_tokens: CHAT_MAX_TOKENS, extra_body: { think: false } },
+  };
+}
+
+async function chat(messages, useR18 = false) {
+  const r = await aiClient.chat({
+    kind: "mai-ai-chat",
+    routes: [chatRoute(useR18)],
+    messages,
+    timeoutMs: CHAT_TIMEOUT_MS,
+    retries: 0,
+  });
+  return (r.content || r.data?.choices?.[0]?.message?.reasoning_content || "").trim();
 }
 
 // 回答生成をOpenAI互換SSEでストリーミングし、確定トークンを onDelta へ逐次渡す。
 // 戻り値は連結済みの完全なテキスト。cancelSignal でクライアント切断時などに上流を中断する。
-async function chatStream(messages, useGroq = false, onDelta, cancelSignal) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
-  const onCancel = () => controller.abort();
-  if (cancelSignal) {
-    if (cancelSignal.aborted) controller.abort();
-    else cancelSignal.addEventListener("abort", onCancel, { once: true });
-  }
-  try {
-    const useGemini = CHAT_PROVIDER === "gemini" && !!GEMINI_API_KEY;
-    const isNormalGemini = useGemini && !useGroq;
-    const endpoint = isNormalGemini ? "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" : useGroq ? GROQ_CHAT_ENDPOINT : CHAT_ENDPOINT;
-    const model = useGroq ? GROQ_CHAT_MODEL : CHAT_MODEL;
-    const payload = isNormalGemini
-      ? { model, messages, temperature: CHAT_TEMPERATURE, max_tokens: CHAT_MAX_TOKENS, stream: true }
-      : useGroq
-        ? { model, messages, temperature: 0.9, max_tokens: GROQ_CHAT_MAX_TOKENS, stream: true }
-        : { model, messages, temperature: CHAT_TEMPERATURE, max_tokens: CHAT_MAX_TOKENS, stream: true, extra_body: { think: false } };
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(isNormalGemini ? { Authorization: `Bearer ${GEMINI_API_KEY}` } : { Authorization: `Bearer ${GROQ_CHAT_API_KEY}` }) },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-    const provider = isNormalGemini ? "gemini" : (useGroq ? "cloudflare" : "ollama");
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      aiQuota.record(provider, res, null, { kind: "mai-ai-chat", model, error: `HTTP ${res.status}` });
-      throw new Error(`Chat server ${res.status}: ${detail.slice(0, 300)}`);
+async function chatStream(messages, useR18 = false, onDelta, cancelSignal) {
+  const route = chatRoute(useR18);
+  const { res } = await aiClient.chatStream({
+    kind: "mai-ai-chat",
+    routes: [route],
+    messages,
+    timeoutMs: CHAT_TIMEOUT_MS,
+    retries: 0,
+    signal: cancelSignal,
+  });
+  let full = "";
+  let usage = null;
+  const dec = new TextDecoder();
+  let buf = "";
+  const handleLine = (line) => {
+    if (!line.startsWith("data:")) return;
+    const payloadStr = line.slice(5).trim();
+    if (!payloadStr || payloadStr === "[DONE]") return;
+    let d;
+    try { d = JSON.parse(payloadStr); } catch { return; }
+    if (d.usage) usage = d.usage;
+    const delta = d?.choices?.[0]?.delta?.content || "";
+    if (delta) {
+      full += delta;
+      if (onDelta) onDelta(delta);
     }
-    let full = "";
-    let usage = null;
-    const dec = new TextDecoder();
-    let buf = "";
-    const handleLine = (line) => {
-      if (!line.startsWith("data:")) return;
-      const payloadStr = line.slice(5).trim();
-      if (!payloadStr || payloadStr === "[DONE]") return;
-      let d;
-      try { d = JSON.parse(payloadStr); } catch { return; }
-      if (d.usage) usage = d.usage;
-      const delta = d?.choices?.[0]?.delta?.content || "";
-      if (delta) {
-        full += delta;
-        if (onDelta) onDelta(delta);
-      }
-    };
-    // 標準 fetch の body は Web ReadableStream。
-    // async iterable として扱えるため for await で統一する。
-    for await (const chunk of res.body) {
-      buf += typeof chunk === "string" ? chunk : dec.decode(chunk, { stream: true });
-      let nl;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl);
-        buf = buf.slice(nl + 1);
-        handleLine(line);
-      }
+  };
+  // 標準 fetch の body は Web ReadableStream。
+  // async iterable として扱えるため for await で統一する。
+  for await (const chunk of res.body) {
+    buf += typeof chunk === "string" ? chunk : dec.decode(chunk, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl);
+      buf = buf.slice(nl + 1);
+      handleLine(line);
     }
-    if (buf) handleLine(buf);
-    aiQuota.record(provider, res, usage, { kind: "mai-ai-chat", model });
-    return full.trim();
-  } finally {
-    clearTimeout(timer);
-    if (cancelSignal) cancelSignal.removeEventListener?.("abort", onCancel);
   }
+  if (buf) handleLine(buf);
+  // ストリーム成功時の使用量記録（エラー時は ai-client 側で記録済み）
+  aiQuota.record(route.name, res, usage, { kind: "mai-ai-chat", model: route.model });
+  return full.trim();
 }
 
 function register(app, db) {
@@ -779,7 +769,7 @@ const r18Extra = r18
         },
       ];
 
-      const useGroqFlag = r18 && !!GROQ_CHAT_ENDPOINT && !!GROQ_CHAT_API_KEY && !!GROQ_CHAT_MODEL;
+      const useR18Flag = r18 && !!R18_CHAT_ENDPOINT && !!R18_CHAT_API_KEY && !!R18_CHAT_MODEL;
 
       // --- セッション永続化：質問と回答をDBへ保存（ストリーム/通常の両経路で共有） ---
       const persistTurn = async (answer) => {
@@ -830,7 +820,7 @@ const r18Extra = r18
         let answer = "";
         try {
           const tGen0 = Date.now();
-          answer = await chatStream(messages, useGroqFlag, (text) => send("delta", { text }), cancel.signal);
+          answer = await chatStream(messages, useR18Flag, (text) => send("delta", { text }), cancel.signal);
           console.log(`[ask] generation(stream)=${Date.now() - tGen0}ms`);
           const sessionTitle = await persistTurn(answer);
           send("done", { answer, sessionTitle });
@@ -843,7 +833,7 @@ const r18Extra = r18
       }
 
       const tGen0 = Date.now();
-      const answer = await chat(messages, useGroqFlag);
+      const answer = await chat(messages, useR18Flag);
       console.log(`[ask] generation=${Date.now() - tGen0}ms`);
       const sessionTitle = await persistTurn(answer);
 
