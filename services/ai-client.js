@@ -7,7 +7,8 @@
 // （2026-12-05〜11）を受け、エラー分類と経路切替をここへ一元化する。
 // 全体像は docs/AI-PIPELINE.md を参照。
 //
-// 経路(route) = { name, endpoint, apiKey, model, headers?, body? }
+// 経路(route) = { name, endpoint, apiKey, model, headers?, body?, kind? }
+//   kind   : ai-quota 記録用の種別（省略時は呼び出し側の opts.kind）
 //   name   : ai-quota 記録用のプロバイダ名（'cloudflare' | 'groq' | 'gemini' | 'ollama' 等）
 //   body   : 経路固有のリクエスト追加パラメータ
 //            （例: Cloudflare gemma-4 の chat_template_kwargs: { enable_thinking: false }）
@@ -116,7 +117,7 @@ async function attemptRoute(route, opts, stream) {
     if (!res.ok) {
       const bodyText = await res.text().catch(() => '');
       quotaImpl(route.name, res, null, {
-        kind: opts.kind, model: route.model, error: `api ${res.status}`,
+        kind: route.kind || opts.kind, model: route.model, error: `api ${res.status}`,
       });
       throw new AiClientError(`api ${res.status}: ${bodyText.slice(0, 300)}`, {
         classification: classifyHttpError(res.status, bodyText),
@@ -128,14 +129,14 @@ async function attemptRoute(route, opts, stream) {
     }
     if (stream) return { res, data: null };
     const data = await res.json();
-    quotaImpl(route.name, res, data, { kind: opts.kind, model: route.model });
+    quotaImpl(route.name, res, data, { kind: route.kind || opts.kind, model: route.model });
     return { res, data };
   } catch (e) {
     if (e instanceof AiClientError) throw e;
     // ネットワーク断・タイムアウト等。応答が無い失敗も quota に記録する
     if (!res) {
       quotaImpl(route.name, null, null, {
-        kind: opts.kind, model: route.model, error: e.message,
+        kind: route.kind || opts.kind, model: route.model, error: e.message,
       });
     }
     throw new AiClientError(e.message, {
