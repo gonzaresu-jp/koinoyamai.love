@@ -201,7 +201,14 @@ async function summarize(chunk) {
       res = await fetch(cfg.url, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` },
-        body: JSON.stringify({ model: cfg.model, messages, temperature: 0.2, max_tokens: MAX_TOKENS }),
+        body: JSON.stringify({
+          model: cfg.model, messages, temperature: 0.2, max_tokens: MAX_TOKENS,
+          // gemma-4 等の思考モデルは思考だけで max_tokens を使い切り content が空になる
+          // (2026-12-11 実測: finish=length / content 0文字 / 思考2,783文字、全チャンク
+          // "Unexpected end of JSON input" でドロップ)。Cloudflare 経路では思考を切る。
+          // Groq 経路には付けない (未対応パラメータによるエラー回避)。
+          ...(cfg.name === "cloudflare" ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+        }),
         signal: AbortSignal.timeout(90000),
       });
       if (!res.ok) {
