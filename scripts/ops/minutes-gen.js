@@ -11,7 +11,7 @@ require("dotenv").config({ path: path.join(__dirname, "../..", ".env") });
 const fs = require("fs");
 const os = require("os");
 const sqlite3 = require("../../services/sqlite-compat");
-const aiQuota = require(path.join(__dirname, "../..", "services", "ai-quota"));
+const aiClient = require(path.join(__dirname, "../..", "services", "ai-client"));
 
 const DB_PATH = process.env.RAG_DB_PATH || path.join(__dirname, "../..", "data.db");
 const ARCHIVE_API_BASE = process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766";
@@ -37,29 +37,6 @@ const MAX_RETRY = 3;
 const NO_TRANSCRIPT_RECHECK_DAYS = parseInt(process.env.MINUTES_NO_TRANSCRIPT_RECHECK_DAYS || "3", 10);
 const PACE_MS = parseInt(process.env.MINUTES_PACE_MS || "60000", 10); // 成功後のインターバル（Groq無料枠のOTPM 1000/分を踏まえた既定値）
 const MAX_TOKENS = parseInt(process.env.MINUTES_MAX_TOKENS || "900", 10); // 1回の出力が毎分枠(OTPM 1000)を超えない既定値
-// レート制限ヘッダ(retry-after / x-ratelimit-reset-*)を待機msへ変換する
-function parseRetryAfterMs(headers) {
-  const raw =
-    headers.get("retry-after") ||
-    headers.get("x-ratelimit-reset-tokens") ||
-    headers.get("x-ratelimit-reset-requests");
-  if (!raw) return null;
-  const s = String(raw).trim();
-  if (/^\d+(\.\d+)?$/.test(s)) return Math.min(Math.round(parseFloat(s) * 1000), 120000);
-  // Groq形式 "2h8m9.599s" / "3.179s"
-  let ms = 0;
-  let matched = false;
-  const re = /(\d+(?:\.\d+)?)(h|m|s)/g;
-  let m;
-  while ((m = re.exec(s))) {
-    matched = true;
-    const v = parseFloat(m[1]);
-    ms += m[2] === "h" ? v * 3600000 : m[2] === "m" ? v * 60000 : v * 1000;
-  }
-  if (!matched) return null;
-  return Math.min(Math.round(ms), 120000);
-}
-
 // --- Cloudflare Workers AI 日次無料枠(Neurons)管理 ----------------------------------
 // Workers AI は USD $0.011 / 1,000 neurons、無料枠は 10,000 neurons/日 (UTC 00:00 リセット)。
 // 使い切ったら Groq 予備経路へ自動切替（Groqキー未設定なら従来どおり翌日まで待機）。
@@ -193,61 +170,54 @@ async function summarize(chunk) {
     },
     { role: "user", content: `区間字幕（各行頭は先頭の [HH:MM:SS] 開始時刻）:\n${text}` },
   ];
+  // 経路切替の判断（neurons 予算・経路固定）は ensureNeurons / handleFatalConfig が持ち、
+  // ここでは現在の経路1本で呼ぶ。エラー分類・quota 記録は ai-client に一元化（整理4/5）。
   let lastErr;
   for (let i = 0; i < MAX_RETRY; i++) {
-    let res = null;
     const cfg = activeCfg(); // リトライ毎に再評価（ensureNeurons が経路を切り替えている場合がある）
     try {
-      res = await fetch(cfg.url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` },
-        body: JSON.stringify({
-          model: cfg.model, messages, temperature: 0.2, max_tokens: MAX_TOKENS,
+      const r = await aiClient.chat({
+        kind: "minutes",
+        routes: [{
+          name: cfg.name,
+          endpoint: cfg.url,
+          apiKey: cfg.key,
+          model: cfg.model,
           // gemma-4 等の思考モデルは思考だけで max_tokens を使い切り content が空になる
-          // (2026-12-11 実測: finish=length / content 0文字 / 思考2,783文字、全チャンク
-          // "Unexpected end of JSON input" でドロップ)。Cloudflare 経路では思考を切る。
+          // (2026-12-11 実測)。Cloudflare 経路では思考を切る。
           // Groq 経路には付けない (未対応パラメータによるエラー回避)。
-          ...(cfg.name === "cloudflare" ? { chat_template_kwargs: { enable_thinking: false } } : {}),
-        }),
-        signal: AbortSignal.timeout(90000),
-      });
-      if (!res.ok) {
-        const bodyTxt = await res.text();
-        aiQuota.record(cfg.name, res, null, { kind: "minutes", model: cfg.model, error: `api ${res.status}` });
-        const err = new Error(`api ${res.status}: ${bodyTxt.slice(0, 300)}`);
-        err.status = res.status;
-        // モデル廃止(410)・モデル不存在(404)・認証エラー(401/403)はリトライしても直らない設定エラー。
-        // neurons を消費しないため予算切れ切替も踏まず、放置すると全チャンクを数日かけて
-        // ドロップし続ける（2026-12-05〜11: 11,689チャンク・items=0・embedで全コア占有）。
-        err.fatalConfig = [401, 403, 404, 410].includes(res.status);
-        if (res.status === 429) {
-          // Cloudflare の日次 neurons 枯渇は即察知して状態へ反映（ensureNeurons が即 Groq へ切替できるように）
-          if (/daily free allocation|used up your daily/i.test(bodyTxt)) {
-            err.cfDailyExhausted = true;
-            neuronState = { day: NEURON_STATE_DAY(), used: NEURON_BUDGET };
+          body: cfg.name === "cloudflare" ? { chat_template_kwargs: { enable_thinking: false } } : {},
+        }],
+        messages,
+        temperature: 0.2,
+        maxTokens: MAX_TOKENS,
+        timeoutMs: 90000,
+        retries: 0, // リトライ間隔の制御はこちらのループが持つ
+        onUsage: ({ neurons }) => {
+          // Cloudflare Workers AI は usage.neurons に実消費量を返す（Groq には無い）
+          if (neurons != null) {
+            neuronState.used = Math.min(NEURON_BUDGET, neuronState.used + neurons);
             saveNeuronState();
-            console.error("[neurons] CF APIが日次枯渇を返しました → 状態を満杯に更新 (以降 Groq へ切替)");
+            console.log(`[neurons] +${neurons.toFixed(1)} (残 ${neuronsLeft().toFixed(0)})`);
           }
-          err.retryAfterMs = parseRetryAfterMs(res.headers);
-        }
-        throw err;
-      }
-      const data = await res.json();
-      aiQuota.record(cfg.name, res, data, { kind: "minutes", model: cfg.model });
-      // Cloudflare Workers AI は usage.neurons に実消費量を返す（Groq には無い）
-      if (data?.usage?.neurons != null) {
-        neuronState.used = Math.min(NEURON_BUDGET, neuronState.used + data.usage.neurons);
-        saveNeuronState();
-        console.log(`[neurons] +${data.usage.neurons.toFixed(1)} (残 ${neuronsLeft().toFixed(0)})`);
-      }
-      const out = (data.choices?.[0]?.message?.content || "").trim();
-      const cleaned = out.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+        },
+      });
+      const cleaned = (r.content || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
       return JSON.parse(cleaned);
     } catch (e) {
       lastErr = e;
-      if (!res) aiQuota.record(cfg.name, null, null, { kind: "minutes", model: cfg.model, error: e.message });
+      // Cloudflare の日次 neurons 枯渇は即察知して状態へ反映（ensureNeurons が即 Groq へ切替できるように）
+      if (e.classification === "dailyExhausted" && cfg.name === "cloudflare") {
+        e.cfDailyExhausted = true;
+        neuronState = { day: NEURON_STATE_DAY(), used: NEURON_BUDGET };
+        saveNeuronState();
+        console.error("[neurons] CF APIが日次枯渇を返しました → 状態を満杯に更新 (以降 Groq へ切替)");
+      }
+      // モデル廃止(410)等の設定エラーはリトライしても直らない。neurons を消費しないため
+      // 予算切れ切替も踏まず、放置すると全チャンクを数日かけてドロップし続ける
+      // （2026-12-05〜11: 11,689チャンク・items=0・embedで全コア占有）。
       if (e.cfDailyExhausted || e.fatalConfig) break; // リトライせず即終了 → 呼び出し側が経路を切り替える
-      const is429 = /api 429|rate.?limit/i.test(e.message);
+      const is429 = e.classification === "rateLimit" || e.classification === "dailyExhausted";
       if (is429) {
         // 毎分レート制限はヘッダの指示を尊重、無ければ指数バックオフ（20/40/80秒＋ジッター）
         const wait = e.retryAfterMs || Math.min(20000 * Math.pow(2, i), 80000);
@@ -263,6 +233,7 @@ async function summarize(chunk) {
     finalErr.cfDailyExhausted = lastErr.cfDailyExhausted;
     finalErr.fatalConfig = lastErr.fatalConfig;
     finalErr.status = lastErr.status;
+    finalErr.classification = lastErr.classification;
   }
   throw finalErr;
 }
