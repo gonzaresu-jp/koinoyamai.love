@@ -55,5 +55,8 @@
     "esbuild@0.28.2": true,
     "@firebase/util@1.15.3": true,
     "puppeteer@25.16.0": true
+  },
+  "overrides": {
+    "css-what": "^8.1.0"
   }
 }
