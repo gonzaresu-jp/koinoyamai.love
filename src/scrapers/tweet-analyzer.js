@@ -24,6 +24,15 @@ const gemmaLogger = {
   error: (...args) => { console.error(...args); writeLog('ERROR', ...args); }
 };
 
+// URL のホスト名が指定ドメイン（またはそのサブドメイン）かを判定する。
+// 部分一致（includes）だと evil-youtube.com や youtube.com.evil.example を
+// 本物と誤認するため、URL をパースして hostname で比べる（CodeQL #58/#59）。
+function hostIs(url, ...domains) {
+  let hostname;
+  try { hostname = new URL(url).hostname.toLowerCase(); } catch { return false; }
+  return domains.some(d => hostname === d || hostname.endsWith('.' + d));
+}
+
 // --- Gemini API 向け設定（ローカルllama.cpp負荷削減のためAPIへ移行） ---
 const SERVER_ENDPOINT = process.env.TWITTER_AI_URL || "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const MODEL = process.env.TWITTER_AI_MODEL || "gemini-3.5-flash-lite";
@@ -354,7 +363,7 @@ function extractScheduleFromAnalysis(analysis, tweetDate, urls = [], tweetText =
   // YouTube は本人チャンネルが youtube.js で個別に監視されており、ツイートから
   // 二重登録されるのを防ぐため通常はスキップする。ただし引用（コラボ）の場合は
   // 相手チャンネルの配信になるため youtube.js では検知できず、ここでの登録が必要。
-  const isYouTube = urls.some(u => u.includes('youtube.com') || u.includes('youtu.be')) || 
+  const isYouTube = urls.some(u => hostIs(u, 'youtube.com', 'youtu.be')) || 
                     (analysis.title && (analysis.title.toLowerCase().includes('youtube') || analysis.title.includes('待機所')));
   if (isYouTube && !quoteInfo) return null;
 
@@ -363,21 +372,21 @@ function extractScheduleFromAnalysis(analysis, tweetDate, urls = [], tweetText =
   if (quoteInfo) {
     // コラボ（引用）: 相手チャンネルの配信URLを優先して選ぶ（YouTube/Twitch/ツイキャス/Bilibili）。
     // x.com のリンクは告知文の中にしか無かった場合の最後の手段にする。
-    primaryUrl = urls.find(u => /youtu\.?be|youtube\.com/i.test(u))
-      || urls.find(u => u.includes('twitch.tv'))
-      || urls.find(u => u.includes('twitcasting.tv'))
-      || urls.find(u => u.includes('bilibili.com'))
-      || urls.find(u => !/x\.com|twitter\.com/i.test(u))
+    primaryUrl = urls.find(u => hostIs(u, 'youtube.com', 'youtu.be'))
+      || urls.find(u => hostIs(u, 'twitch.tv'))
+      || urls.find(u => hostIs(u, 'twitcasting.tv'))
+      || urls.find(u => hostIs(u, 'bilibili.com'))
+      || urls.find(u => !hostIs(u, 'x.com', 'twitter.com'))
       || urls[0] || null;
     platform = !primaryUrl ? 'twitter'
-      : /youtu\.?be|youtube\.com/i.test(primaryUrl) ? 'youtube'
-      : primaryUrl.includes('twitch') ? 'twitch'
-      : primaryUrl.includes('twitcasting') ? 'twitcasting'
-      : primaryUrl.includes('bilibili') ? 'bilibili'
+      : hostIs(primaryUrl, 'youtube.com', 'youtu.be') ? 'youtube'
+      : hostIs(primaryUrl, 'twitch.tv') ? 'twitch'
+      : hostIs(primaryUrl, 'twitcasting.tv') ? 'twitcasting'
+      : hostIs(primaryUrl, 'bilibili.com') ? 'bilibili'
       : 'twitter';
   } else {
-    primaryUrl = urls.find(u => u.includes('twitch.tv')) || urls.find(u => u.includes('twitcasting.tv')) || urls[0] || null;
-    platform = primaryUrl ? (primaryUrl.includes('twitch') ? 'twitch' : (primaryUrl.includes('twitcasting') ? 'twitcasting' : 'twitter')) : 'twitter';
+    primaryUrl = urls.find(u => hostIs(u, 'twitch.tv')) || urls.find(u => hostIs(u, 'twitcasting.tv')) || urls[0] || null;
+    platform = primaryUrl ? (hostIs(primaryUrl, 'twitch.tv') ? 'twitch' : (hostIs(primaryUrl, 'twitcasting.tv') ? 'twitcasting' : 'twitter')) : 'twitter';
   }
 
   let title = analysis.title || (analysis.status === 'LIVE_NOW' ? 'ライブ配信中' : '配信予定');
@@ -408,4 +417,4 @@ function periodToTime(period) {
   return PERIOD_DEFAULT_TIMES[period.toUpperCase()] || null;
 }
 
-module.exports = { analyzeTweet, extractScheduleFromAnalysis, extractUrlsFromTweet, periodToTime, PERIOD_DEFAULT_TIMES, isXOnlyActivity };
+module.exports = { analyzeTweet, extractScheduleFromAnalysis, extractUrlsFromTweet, periodToTime, PERIOD_DEFAULT_TIMES, isXOnlyActivity, hostIs };
