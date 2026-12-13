@@ -26,16 +26,16 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: .NET SDK セットアップ
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '9.0.x'
 
       # Microsoft Store 提出用（EXE 配布は 2026-12-10 に廃止し Store 一本化）
       - name: MSBuild セットアップ
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
 
       - name: MSIX（Store 提出用 .msixupload）ビルド
         working-directory: Windows/mai-push-winui
@@ -62,7 +62,7 @@ jobs:
           Get-ChildItem $outDir | ForEach-Object { Write-Host "built: $($_.Name)" }
 
       - name: MSIX をアップロード
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mai-push-msixupload
           path: Windows/mai-push-winui/msix-out/*.msixupload

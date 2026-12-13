@@ -1,0 +1,7 @@
+# GitHub Actions の SHA ピン留め更新専用（依存パッケージは週次手動運用のため対象外）
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
