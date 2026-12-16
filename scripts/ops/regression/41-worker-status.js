@@ -18,7 +18,15 @@ module.exports = {
     const wranglerPath = path.join(workerDir, "wrangler.jsonc");
 
     const mod = await import(pathToFileURL(indexPath).href);
-    const { handleRequest, runHealthCheck, computeOverallStatus, KV_STATE_KEY } = mod;
+    const { handleRequest, runHealthCheck, computeOverallStatus, maintenanceState, KV_STATE_KEY } = mod;
+
+    // 計画メンテナンス判定（予定・実施中・終了後）
+    ok(
+      "maintenanceState が予定・実施中・終了後を正しく判定する",
+      maintenanceState(Date.parse("2026-12-16T16:00:00+09:00"))?.state === "scheduled" &&
+        maintenanceState(Date.parse("2026-12-19T13:00:00+09:00"))?.state === "active" &&
+        maintenanceState(Date.parse("2026-12-19T15:00:00+09:00")) === null
+    );
 
     const indexHtml = fs.readFileSync(htmlPath, "utf8");
     const styleCss = fs.readFileSync(cssPath, "utf8");

@@ -15,6 +15,30 @@ export const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
 export const KV_STATE_KEY = "status:state";
 export const MAX_RECENT_ENTRIES = 288;
 export const MAX_DAILY_DAYS = 30;
+// 計画メンテナンス（事前告知＋実施中表示＋稼働率への不算入）
+export const MAINTENANCE_WINDOWS = Object.freeze([
+  Object.freeze({
+    start: "2026-12-19T12:00:00+09:00",
+    end: "2026-12-19T15:00:00+09:00",
+    message:
+      "サーバーメンテナンスのため、サイト・通知・アーカイブ検索を含む全サービスを停止しています。",
+  }),
+]);
+
+export function maintenanceState(nowMs = Date.now(), windows = MAINTENANCE_WINDOWS) {
+  for (const w of windows) {
+    const startMs = Date.parse(w.start);
+    const endMs = Date.parse(w.end);
+    if (nowMs >= startMs && nowMs < endMs) {
+      return { state: "active", start: w.start, end: w.end, message: w.message };
+    }
+    if (nowMs < startMs) {
+      return { state: "scheduled", start: w.start, end: w.end, message: w.message };
+    }
+  }
+  return null;
+}
+
 const LIVE_FETCH_TIMEOUT_MS = 4500;
 const CRON_FETCH_TIMEOUT_MS = 8000;
 
@@ -229,12 +253,14 @@ export async function runHealthCheck(env, fetchImpl = globalThis.fetch, now = ne
   const nowMs = nowDate.getTime();
   const prevState = await readKvState(env);
   const bundle = await fetchOriginBundle(env, fetchImpl, CRON_FETCH_TIMEOUT_MS, nowMs);
+  const maintenance = maintenanceState(nowMs);
+  const recordStatus = maintenance?.state === "active" ? "maintenance" : bundle.overallStatus;
 
   const nextRecent = [
     ...prevState.recent,
     {
       t: nowDate.toISOString(),
-      status: bundle.overallStatus,
+      status: recordStatus,
       ms: bundle.latencyMs,
       code: bundle.healthStatusCode,
     },
@@ -248,9 +274,10 @@ export async function runHealthCheck(env, fetchImpl = globalThis.fetch, now = ne
 
   const updatedDay = {
     total: (Number(prevDay.total) || 0) + 1,
-    ok: (Number(prevDay.ok) || 0) + (bundle.overallStatus === "operational" ? 1 : 0),
-    degraded: (Number(prevDay.degraded) || 0) + (bundle.overallStatus === "degraded" ? 1 : 0),
-    outage: (Number(prevDay.outage) || 0) + (bundle.overallStatus === "outage" ? 1 : 0),
+    ok: (Number(prevDay.ok) || 0) + (recordStatus === "operational" ? 1 : 0),
+    degraded: (Number(prevDay.degraded) || 0) + (recordStatus === "degraded" ? 1 : 0),
+    outage: (Number(prevDay.outage) || 0) + (recordStatus === "outage" ? 1 : 0),
+    maintenance: (Number(prevDay.maintenance) || 0) + (recordStatus === "maintenance" ? 1 : 0),
     latencySum:
       (Number(prevDay.latencySum) || 0) +
       (bundle.healthOk && Number.isFinite(bundle.latencyMs) ? bundle.latencyMs : 0),
@@ -466,6 +493,7 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
       ok: true,
       live: bundle.healthOk,
       overallStatus: bundle.overallStatus,
+      maintenance: maintenanceState(nowDate.getTime()),
       checkedAt: nowDate.toISOString(),
       latencyMs: bundle.latencyMs,
       originError: bundle.originError,
