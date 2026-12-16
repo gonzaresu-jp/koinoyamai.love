@@ -111,14 +111,32 @@
   }
 
   function renderOverallBanner(summary) {
-    overallBanner.classList.remove("is-loading", "is-operational", "is-degraded", "is-outage");
+    overallBanner.classList.remove(
+      "is-loading", "is-operational", "is-degraded", "is-outage", "is-maintenance"
+    );
     overallDetail.replaceChildren();
+
+    const maintenance = summary.maintenance;
+    if (maintenance?.state === "active") {
+      overallBanner.classList.add("is-maintenance");
+      overallTitle.textContent = "メンテナンス中です";
+      overallDetail.textContent =
+        `${maintenance.message} 終了予定は ${fmtDateTime(maintenance.end)} です。` +
+        "終了まではサービスをご利用いただけません。";
+      return;
+    }
+    const scheduledNote =
+      maintenance?.state === "scheduled"
+        ? ` なお、${fmtDateTime(maintenance.start)}〜${fmtDateTime(maintenance.end)} に` +
+          "サーバーメンテナンスを予定しており、全サービスを停止します。"
+        : "";
 
     const latText = Number.isFinite(summary.latencyMs) ? `（応答 ${summary.latencyMs} ms）` : "";
     if (summary.overallStatus === "operational") {
       overallBanner.classList.add("is-operational");
       overallTitle.textContent = `全システム正常稼働中 ${latText}`;
-      overallDetail.textContent = "本体サーバーおよびバックグラウンド監視プロセスは正常に動作しています。";
+      overallDetail.textContent =
+        "本体サーバーおよびバックグラウンド監視プロセスは正常に動作しています。" + scheduledNote;
       return;
     }
 

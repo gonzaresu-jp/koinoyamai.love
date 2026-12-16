@@ -298,6 +298,12 @@ header::before {
   color: var(--err-text);
 }
 
+.overall-banner.is-maintenance {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+}
+
 .overall-banner-main {
   display: flex;
   align-items: center;

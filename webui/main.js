@@ -1187,6 +1187,12 @@ function initLogFilterSettings($toggleNotify) {
 
 // --- Main Execution ---
 document.addEventListener('DOMContentLoaded', async () => {
+    // 計画メンテナンス告知は終了時刻を過ぎたら非表示
+    const $maintenanceNotice = document.getElementById('maintenance-notice');
+    if ($maintenanceNotice && Date.now() >= Date.parse('2026-12-19T15:00:00+09:00')) {
+        $maintenanceNotice.hidden = true;
+    }
+
     const $toggleNotify = document.getElementById('toggle-notify');
     const $logs = document.getElementById('logs');
     const $status = document.getElementById('status');

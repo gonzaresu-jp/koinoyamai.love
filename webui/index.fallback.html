@@ -77,7 +77,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="./top-card.min.css?v=27e4f62644" /><link rel="stylesheet" href="/css/index.css?v=577d89a2d8" />
+<link rel="stylesheet" href="./top-card.min.css?v=27e4f62644" /><link rel="stylesheet" href="/css/index.css?v=7b435bc885" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -420,6 +420,12 @@
 <script src="/js/header-jst.js?v=a032088c3f" defer></script>
 <script src="/js/header-app-info.js?v=061624eb23" defer></script>
     </section>
+
+    <!-- 計画メンテナンス告知（終了時刻を過ぎたら main.js が非表示にする） -->
+    <div id="maintenance-notice" class="maintenance-notice" role="status">
+        <strong>【お知らせ】12月19日（土）12:00〜15:00 サーバーメンテナンス</strong>
+        <span>メンテナンス中はサイト・通知・アーカイブ検索を含む全サービスを停止します。ご不便をおかけしますが、ご理解のほどよろしくお願いいたします。</span>
+    </div>
 
     <!-- SEO用 H1（デザインを損なわないよう視覚的に非表示、または整合性を保つ） -->
     <h1 class="sr-only">
@@ -1183,7 +1189,7 @@
       </ul>
     </div>
   </nav>
-  <p><a href="/logs/">Last updated 2026-12-10</a></p>
+  <p><a href="/logs/">Last updated 2026-12-16</a></p>
 </footer>
     </section>
 
