@@ -50,7 +50,8 @@ let onError = null;
 let onRecovery = null;
 
 if (fs.existsSync(STATE_FILE)) {
-  lastId = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')).lastId || null;
+  try { lastId = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')).lastId || null; }
+  catch (e) { console.warn('[bilibili-dynamic] state file is invalid; starting fresh:', e.message); }
 }
 
 /* =========================================================
@@ -193,7 +194,6 @@ function extractNewItems(list) {
   if (!lastId) {
     const first = list[0];
     lastId = first?.id_str || null;
-    saveState();
 
     // ★ ここ追加（最新投稿をログ出力）
     const parsed = parseDynamic(first);
@@ -216,7 +216,6 @@ function extractNewItems(list) {
 
   if (newItems.length) {
     lastId = newItems[0].id_str;
-    saveState();
   }
 
   return newItems.reverse();
@@ -227,12 +226,14 @@ function extractNewItems(list) {
 ========================================================= */
 
 async function fetchDynamic() {
+  const oldLastId = lastId;
   try {
     const list = await fetchDynamicList();
 
     if (!list.length) {
       console.log('[dynamic] empty');
       backoffMs = 0;
+      if (typeof onRecovery === 'function') onRecovery();
       return;
     }
 
@@ -240,7 +241,9 @@ async function fetchDynamic() {
 
     if (!newItems.length) {
       console.log('[no change]');
+      if (!oldLastId && lastId) saveState();
       backoffMs = 0;
+      if (typeof onRecovery === 'function') onRecovery();
       return;
     }
 
@@ -254,14 +257,18 @@ async function fetchDynamic() {
       console.log(parsed.text);
 
       if (notifyConfig?.apiUrl && notifyConfig?.token) {
-        await sendNotify(parsed);
+        const ok = await sendNotify(parsed);
+        if (!ok) { lastId = oldLastId; return; }
       }
     }
+
+    saveState();
 
     backoffMs = 0;
     if (typeof onRecovery === 'function') onRecovery();
 
   } catch (e) {
+    lastId = oldLastId;
     const status = e.response?.status;
 
     const retriable =
@@ -350,8 +357,10 @@ if (notifyConfig.hmacSecret) {
       timeout: 10000
     });
     console.log('[bilibili-dynamic] notify sent:', parsed?.id);
+    return true;
   } catch (e) {
     console.error('[bilibili-dynamic] notify failed:', e?.message || e);
+    return false;
   }
 }
 
@@ -389,11 +398,11 @@ function stopBilibiliDynamicWatcher() {
   timer = null;
 }
 
-process.on('SIGINT', () => {
+if (require.main === module) process.on('SIGINT', () => {
   if (timer) clearTimeout(timer);
   process.exit(0);
 });
-process.on('SIGTERM', () => {
+if (require.main === module) process.on('SIGTERM', () => {
   if (timer) clearTimeout(timer);
   process.exit(0);
 });

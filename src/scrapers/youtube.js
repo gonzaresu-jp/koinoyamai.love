@@ -13,6 +13,7 @@ const { deriveUploadsPlaylistId, parseRssEntries, parsePlaylistItems, decideDete
 const { sendDiscordAlert } = require('../core/discord-alert');
 const { upsertEvent, hasSentPreNotice } = require('../../weekly');
 const { startNotificationChannel } = require('../core/notify-channel');
+const { readJson, updateJson } = require('../../services/atomic-json');
 
 const CHANNEL_IDS = [
     'UCElHA6-5CBmgWODVWNxS8VA',
@@ -61,23 +62,22 @@ const DISABLE_INTERNAL_NOTIFY =
 const SENT_RECORDS_FILE = path.join(__dirname, '..', '..', 'sent_records.json');
 
 function loadSentRecords() {
-    try {
-        if (fs.existsSync(SENT_RECORDS_FILE)) {
-            const raw = fs.readFileSync(SENT_RECORDS_FILE, 'utf8');
-            return JSON.parse(raw || '{}');
-        }
-    } catch (e) {
-        console.error('Failed to load sent records:', e);
-    }
-    return {};
+    return readJson(SENT_RECORDS_FILE, {});
 }
 
 function saveSentRecords(records) {
-    try {
-        fs.writeFileSync(SENT_RECORDS_FILE, JSON.stringify(records, null, 2), 'utf8');
-    } catch (e) {
-        console.error('Failed to save sent records:', e);
-    }
+    // 保存直前にディスクの最新状態を再読込し、別経路が追加したフラグを保持する。
+    // 通知フラグは単調増加なので true / 値のある項目を優先する。
+    updateJson(SENT_RECORDS_FILE, latest => {
+        for (const [id, incoming] of Object.entries(records || {})) {
+            const current = latest[id] && typeof latest[id] === 'object' ? latest[id] : {};
+            latest[id] = { ...current, ...incoming };
+            for (const [key, value] of Object.entries(current)) {
+                if (value === true && incoming[key] !== false) latest[id][key] = true;
+            }
+        }
+        return latest;
+    }).catch(e => console.error('Failed to save sent records:', e.message || e));
 }
 
 /** YouTube Data API で動画情報を取得 */
@@ -586,7 +586,7 @@ function createWebhookApp(opts = {}) {
 
             // 1) 予定 (Upcoming) -> タイトルに【予定】付与して notify。一度だけ送る（plannedSent）
             // 判定ロジックを緩和: ライブ情報があり、かつPublishedから5分以内で、ライブ中でなければ【予定】として扱う
-            if (live && isVeryRecent && !isLive) {
+            if (live && live.scheduledStartTime && isVeryRecent && !isLive && !isArchivedFromLive) {
                 if (!rec.plannedSent) {
                     const payload = {
                         type: 'youtube',
@@ -597,8 +597,9 @@ function createWebhookApp(opts = {}) {
                             body: `${title}`,
                             url,
                             icon: ICON_URL,
-                            image: thumbnail,
-                            published: publishedStr || null
+                             image: thumbnail,
+                             published: publishedStr || null,
+                             start_time: live.scheduledStartTime
                         }
                     };
                     const ok = await sendNotifyApi(payload);

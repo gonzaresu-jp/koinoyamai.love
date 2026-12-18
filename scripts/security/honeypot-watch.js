@@ -149,7 +149,9 @@ function parseLine(line) {
     if (m) { out.method = m[1]; out.path = m[2]; }
   }
   // path が無ければ uri を使う（判定は uri 基準）
-  if (!out.path && out.uri) out.path = decodeURIComponent(out.uri);
+  if (!out.path && out.uri) {
+    try { out.path = decodeURIComponent(out.uri); } catch (_) { out.path = out.uri; }
+  }
   return out;
 }
 

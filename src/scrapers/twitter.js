@@ -9,6 +9,7 @@ const { analyzeTweet, extractScheduleFromAnalysis, extractUrlsFromTweet } = requ
 const { checkScheduleDrift } = require('../core/schedule-drift-monitor');
 const twitterMediaSaver = require('./twitter-media-saver');
 const { signNotifyPayload } = require('../core/notify-sign');
+const { readJson, updateJson } = require('../../services/atomic-json');
 
 const PROFILE_PATH = '/var/lib/mai-push/puppeteer-profile';
 const COOKIE_DB = path.join(PROFILE_PATH, 'cookies.sqlite');
@@ -41,20 +42,23 @@ const COOKIE_CACHE_TTL = 10 * 60 * 1000; // 10分間キャッシュ
 
 // --- seen.json の読み書き ---
 function loadSeen() {
-  try {
-    const raw = fs.readFileSync(SEEN_PATH, 'utf8');
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
+  return readJson(SEEN_PATH, {});
 }
 
 function saveSeen(state) {
-  try {
-    fs.writeFileSync(SEEN_PATH, JSON.stringify(state, null, 2));
-  } catch (e) {
-    console.error('seen.json write error:', e);
-  }
+  updateJson(SEEN_PATH, latest => {
+    const merged = { ...latest };
+    for (const [account, value] of Object.entries(state || {})) {
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const old = merged[account] && typeof merged[account] === 'object' ? merged[account] : {};
+        merged[account] = { ...old, ...value };
+        if (Array.isArray(old.ids) || Array.isArray(value.ids)) {
+          merged[account].ids = [...new Set([...(old.ids || []), ...(value.ids || [])])].slice(-2000);
+        }
+      } else if (merged[account] === undefined) merged[account] = value;
+    }
+    return merged;
+  }).catch(e => console.error('seen.json write error:', e.message || e));
 }
 
 // 🔧 改善: Cookie を直接 SQLite から読み込む（コピー不要）

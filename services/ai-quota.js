@@ -12,8 +12,8 @@
 // 保存先を DB にしない理由: 既存の minutes_neurons_state.json と同じ JSON 状態方式で
 // スキーマ移行が不要、書込みもデバウンス済みで呼び出し毎の IO を抑えるため。
 
-const fs = require('fs');
 const path = require('path');
+const { readJson, updateJson } = require('./atomic-json');
 
 const STATE_PATH = path.join(__dirname, '..', 'tmp', 'ai_quota_state.json');
 // レート制限に関係しうるヘッダだけ拾う（認証系ヘッダは絶対に書かない）
@@ -28,13 +28,7 @@ function load() {
   const now = Date.now();
   // 60秒以内なら同じ内容を返す（プロセス内で複数呼び出しが連発してもIOしない）
   if (cache && now - cacheAt < 60000) return cache;
-  try {
-    const raw = fs.readFileSync(STATE_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
-    cache = parsed && typeof parsed === 'object' ? parsed : { providers: {} };
-  } catch (e) {
-    cache = { providers: {} };
-  }
+  cache = readJson(STATE_PATH, { providers: {} });
   if (!cache.providers || typeof cache.providers !== 'object') cache.providers = {};
   cacheAt = now;
   return cache;
@@ -45,10 +39,20 @@ function save() {
   writeTimer = setTimeout(() => {
     writeTimer = null;
     try {
-      fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
-      cache.updatedAt = new Date().toISOString();
-      fs.writeFileSync(STATE_PATH, JSON.stringify(cache, null, 2), 'utf8');
-      cacheAt = Date.now();
+      const snapshot = cache;
+      updateJson(STATE_PATH, latest => {
+        latest.providers = latest.providers && typeof latest.providers === 'object' ? latest.providers : {};
+        for (const [name, incoming] of Object.entries(snapshot.providers || {})) {
+          const current = latest.providers[name] || {};
+          const merged = { ...current, ...incoming, statuses: { ...(current.statuses || {}), ...(incoming.statuses || {}) } };
+          for (const [status, count] of Object.entries(incoming.statuses || {})) {
+            merged.statuses[status] = Math.max(Number(current.statuses?.[status] || 0), Number(count || 0));
+          }
+          latest.providers[name] = merged;
+        }
+        latest.updatedAt = new Date().toISOString();
+        return latest;
+      }).then(saved => { cache = saved; cacheAt = Date.now(); }).catch(e => console.error('[ai-quota] save failed:', e.message));
     } catch (e) {
       console.error('[ai-quota] save failed:', e.message);
     }

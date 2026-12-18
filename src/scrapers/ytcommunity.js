@@ -143,7 +143,7 @@ function loadState() {
   if (stateCache) return stateCache;
 
   if (!fs.existsSync(stateFilePath)) {
-    stateCache = { initialized: false, known: {} };
+    stateCache = { handles: {} };
     return stateCache;
   }
 
@@ -157,12 +157,12 @@ function loadState() {
           known[p.postId] = new Date().toISOString();
         }
       });
-      stateCache = { initialized: false, known };
+      stateCache = { handles: { legacy: { initialized: false, known } } };
     } else {
-      stateCache = raw || { initialized: false, known: {} };
+      stateCache = raw || { handles: {} };
     }
   } catch (e) {
-    stateCache = { initialized: false, known: {} };
+    stateCache = { handles: {} };
   }
   
   return stateCache;
@@ -273,18 +273,21 @@ async function fetchPosts(handle) {
 
 async function pollAndNotify(handle) {
   const state = loadState();
+  state.handles = state.handles && typeof state.handles === 'object' ? state.handles : {};
+  const handleState = state.handles[handle] || { initialized: false, known: {} };
 
   const posts = await fetchPosts(handle);
 
-  const known = state.known || {};
+  const known = handleState.known || {};
   const now = new Date().toISOString();
 
   const newPosts = posts.filter(p => !known[p.postId]);
 
-  if (!state.initialized) {
+  if (!handleState.initialized) {
     posts.forEach(p => known[p.postId] = now);
-    state.initialized = true;
-    state.known = known;
+    handleState.initialized = true;
+    handleState.known = known;
+    state.handles[handle] = handleState;
     markStateDirty();
     flushState();
     return;
@@ -310,7 +313,8 @@ async function pollAndNotify(handle) {
       known[p.postId] = now;
     }
 
-    state.known = known;
+    handleState.known = known;
+    state.handles[handle] = handleState;
     markStateDirty();
     flushState();
   }
@@ -347,13 +351,13 @@ function init(cfg = {}) {
   }
 }
 
-process.on('SIGINT', async () => {
+if (require.main === module) process.on('SIGINT', async () => {
   flushState();
   await closeSharedBrowser({ userDataDir: profileDir }).catch(() => {});
   process.exit(0);
 });
 
-process.on('SIGTERM', async () => {
+if (require.main === module) process.on('SIGTERM', async () => {
   flushState();
   await closeSharedBrowser({ userDataDir: profileDir }).catch(() => {});
   process.exit(0);

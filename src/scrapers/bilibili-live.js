@@ -80,11 +80,11 @@ if (require.main === module) {
     }
   });
 
-  process.on('SIGINT', () => {
+  if (require.main === module) process.on('SIGINT', () => {
     console.log('[bilibili] stopped by SIGINT');
     process.exit(0);
   });
-  process.on('SIGTERM', () => {
+  if (require.main === module) process.on('SIGTERM', () => {
     console.log('[bilibili] stopped by SIGTERM');
     process.exit(0);
   });

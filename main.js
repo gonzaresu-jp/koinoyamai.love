@@ -1026,6 +1026,8 @@ startPromises.push((async () => {
 
 // 優雅なシャットダウン
 async function shutdown(signal) {
+  if (shutdown.inFlight) return shutdown.inFlight;
+  shutdown.inFlight = (async () => {
   console.log(`Shutting down due to ${signal}`);
   try {
     if (milestoneScheduler && typeof milestoneScheduler.stop === "function") {
@@ -1063,17 +1065,12 @@ async function shutdown(signal) {
     console.error("シャットダウン中のエラー:", e && e.message ? e.message : e);
     process.exit(1);
   }
+  })();
+  return shutdown.inFlight;
 }
 
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("uncaughtException", (err) => {
-  console.error("uncaughtException:", err && err.stack ? err.stack : err);
-  shutdown("uncaughtException");
-});
-process.on("unhandledRejection", (reason) => {
-  console.error("unhandledRejection:", reason);
-});
 
 main().catch((e) => {
   console.error("main 起動エラー:", e && e.message ? e.message : e);

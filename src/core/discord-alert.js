@@ -162,6 +162,8 @@ function startSystemMonitor(checkIntervalMs = 5 * 60 * 1000) {
  * 致命的エラー発生時に遺言を残す
  */
 function attachGlobalCrashHandlers() {
+  if (attachGlobalCrashHandlers.attached) return;
+  attachGlobalCrashHandlers.attached = true;
   process.on('uncaughtException', async (error) => {
     console.error('Uncaught Exception:', error);
     await sendDiscordAlert(
