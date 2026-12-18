@@ -47,7 +47,8 @@ function register(app, db) {
     const isDebug = isEmulatorDeviceName(trimmedDeviceName) ? 1 : 0;
     const upsertSql = `INSERT INTO android_devices (client_id, fcm_token, device_name, settings_json, updated_at, last_seen_at, is_debug) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?) ON CONFLICT(fcm_token) DO UPDATE SET client_id = excluded.client_id, device_name = excluded.device_name, settings_json = excluded.settings_json, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP, is_debug = MAX(COALESCE(android_devices.is_debug, 0), excluded.is_debug)`;
     const params = [trimmedClientId, trimmedToken, trimmedDeviceName, settingsJson, isDebug];
-    function linkUser() { if (req.userId) db.run("UPDATE android_devices SET user_id = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE fcm_token = ?", [req.userId, trimmedToken]); }
+    // 🔒 #282 SEC-04: 別ユーザーに紐付いた端末は付け替えない（未紐付けか自分の端末だけ）
+    function linkUser() { if (req.userId) db.run("UPDATE android_devices SET user_id = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE fcm_token = ? AND (user_id IS NULL OR user_id = ?)", [req.userId, trimmedToken, req.userId]); }
     db.run(upsertSql, params, function (err) {
       if (!err) { linkUser(); return res.json({ success: true, message: "Android device registered" }); }
       db.run("UPDATE android_devices SET client_id = ?, device_name = ?, settings_json = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE fcm_token = ?", [trimmedClientId, trimmedDeviceName, settingsJson, trimmedToken], function (updateErr) {

@@ -418,8 +418,15 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
     }
     if (pathname.startsWith("/status/")) {
       const subPath = pathname.slice("/status".length) || "/";
-      const target = new URL(subPath, CANONICAL_ORIGIN);
+      // 🔒 #282 SEC-12: new URL(subPath, origin) だと "/status//evil.example" の subPath "//evil.example" が
+      //  プロトコル相対 URL として解決され、外部ドメインへ 301 していた（Open Redirect）。
+      //  pathname に代入してホストを固定し、念のため解決後のオリジンも確認する。
+      const target = new URL(CANONICAL_ORIGIN);
+      target.pathname = subPath.replace(/^\/+/, "/");
       target.search = url.search;
+      if (target.origin !== CANONICAL_ORIGIN) {
+        return withSecurityHeaders(new Response("Not Found", { status: 404 }));
+      }
       return withSecurityHeaders(Response.redirect(target.toString(), 301));
     }
     return withSecurityHeaders(new Response("Not Found", { status: 404 }));

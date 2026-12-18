@@ -1,7 +1,11 @@
 'use strict';
 
 const auth = require('../src/core/auth');
-const { dbGet, dbRun, dbAll, mergeSettings, DEFAULT_PLATFORM_SETTINGS, migrateSubscription } = require('./user-helpers');
+const { dbGet, dbRun, dbAll, mergeSettings, DEFAULT_PLATFORM_SETTINGS, migrateSubscription, isClientOwnedByOtherUser } = require('./user-helpers');
+
+// 🔒 #282 SEC-04: client_id / fcm_token を知っているだけで、**別ユーザーに紐付いた**端末を
+//  自分のアカウントへ付け替えたり、その設定を読み書きしたりできないようにする。
+//  （未紐付けの匿名購読は従来どおり client_id が持ち主の証明＝匿名 API と同じ扱い）
 
 function register(app, db) {
   app.get('/api/user/me', auth.requireAuth, async (req, res) => {
@@ -37,7 +41,7 @@ function register(app, db) {
       const row = await dbGet(db, 'SELECT settings_json FROM user_subscriptions WHERE user_id = ? LIMIT 1', [req.userId]);
       if (row) return res.json(mergeSettings(row.settings_json));
       const clientId = req.query.clientId;
-      if (clientId) {
+      if (clientId && !(await isClientOwnedByOtherUser(db, clientId, req.userId))) {
         const anonRow = await dbGet(db, 'SELECT settings_json FROM subscriptions WHERE client_id = ?', [clientId]);
         if (anonRow) return res.json(mergeSettings(anonRow.settings_json));
       }
@@ -66,6 +70,9 @@ function register(app, db) {
       } else {
         const clientId = req.query.clientId || req.body.clientId;
         const json = JSON.stringify({ ...DEFAULT_PLATFORM_SETTINGS, ...filtered });
+        if (clientId && await isClientOwnedByOtherUser(db, clientId, req.userId)) {
+          return res.status(409).json({ error: 'This device is linked to another account' });
+        }
         if (clientId) await dbRun(db, 'UPDATE subscriptions SET settings_json = ? WHERE client_id = ?', [json, clientId]).catch(() => {});
         return res.json({ success: true, settings: { ...DEFAULT_PLATFORM_SETTINGS, ...filtered }, updated_devices: 0, note: 'Saved to anonymous subscription. Will sync on next migration.' });
       }
@@ -103,7 +110,8 @@ function register(app, db) {
     const { client_id, device_name } = req.body;
     if (!client_id) return res.status(400).json({ error: 'client_id required' });
     try {
-      await migrateSubscription(db, client_id, req.userId);
+      const result = await migrateSubscription(db, client_id, req.userId);
+      if (result === 'owned_by_other') return res.status(409).json({ error: 'This device is linked to another account' });
       if (device_name) await dbRun(db, 'UPDATE user_subscriptions SET device_name = ? WHERE client_id = ? AND user_id = ?', [device_name.slice(0, 100), client_id, req.userId]).catch(() => {});
       res.json({ success: true });
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -113,12 +121,18 @@ function register(app, db) {
     try {
       const { clientId, fcmToken } = req.body || {};
       if (!clientId && !fcmToken) return res.status(400).json({ error: 'clientId or fcmToken required' });
-      const sql = fcmToken
-        ? 'UPDATE android_devices SET user_id = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE fcm_token = ?'
-        : 'UPDATE android_devices SET user_id = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE client_id = ?';
+      const col = fcmToken ? 'fcm_token' : 'client_id';
       const param = fcmToken ? String(fcmToken).trim() : String(clientId).trim();
-      const result = await dbRun(db, sql, [req.userId, param]);
-      res.json(result.changes === 0 ? { success: true, updated: false, message: 'No android device found' } : { success: true, updated: true });
+      // 未紐付け（user_id IS NULL）か自分の端末だけを更新する。別ユーザーの端末は付け替えない
+      const result = await dbRun(db,
+        `UPDATE android_devices SET user_id = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE ${col} = ? AND (user_id IS NULL OR user_id = ?)`,
+        [req.userId, param, req.userId]);
+      if (result.changes === 0) {
+        const other = await dbGet(db, `SELECT 1 AS x FROM android_devices WHERE ${col} = ? AND user_id IS NOT NULL AND user_id != ? LIMIT 1`, [param, req.userId]);
+        if (other) return res.status(409).json({ error: 'This device is linked to another account' });
+        return res.json({ success: true, updated: false, message: 'No android device found' });
+      }
+      res.json({ success: true, updated: true });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 }

@@ -145,24 +145,20 @@ location /pushweb/ {
     # ここにあった add_header は全て削除します。
 }
 
-location /pushweb/test {
-    alias /var/www/html/koinoyamai.love/webui/;   # URL /pushweb/ → 実際の webui ディレクトリ
-    index test.html;
+# 🔒 #282 SEC-05: 旧定義は「location /pushweb/test（末尾スラッシュ無し）＋ alias …/webui/（末尾スラッシュ有り）」で、
+#   location の後ろに続く文字列がそのまま alias に連結されるため webui/ の親ディレクトリを参照できた。
+#   /pushweb/test・/pushweb/guide（末尾スラッシュ有無）だけに一致する正規表現 + キャプチャでファイルを直接指す。
+location ~ ^/pushweb/(test|guide)/?$ {
+    alias /var/www/html/koinoyamai.love/webui/$1.html;
+    default_type text/html;
     add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
     include /etc/nginx/snippets/mai-security-headers.conf;
 }
 location /pushweb/info {
     return 301 /pushweb/guide$is_args$args;
 }
-location /pushweb/guide {
-    alias /var/www/html/koinoyamai.love/webui/;   # URL /pushweb/ → 実際の webui ディレクトリ
-    index guide.html;
-    add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
-    include /etc/nginx/snippets/mai-security-headers.conf;
-}
-location /pushweb/mai_animation_data.json {
-    alias /var/www/html/koinoyamai.love/webui/;   # URL /pushweb/ → 実際の webui ディレクトリ
-    index mai_animation_data.json;
+location = /pushweb/mai_animation_data.json {
+    alias /var/www/html/koinoyamai.love/webui/mai_animation_data.json;
     add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
     include /etc/nginx/snippets/mai-security-headers.conf;
 }
@@ -246,7 +242,16 @@ location ^~ /api/admin {
     proxy_set_header Connection 'upgrade';
     proxy_set_header Host $http_host;
     proxy_set_header X-Tailnet-Admin $tailnet_admin;
+    # 送信元 IP の判定（lib/admin.js / visitor-stats.js の clientIp）にクライアント由来の値を使わせない（#282 SEC-01）
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header CF-Connecting-IP "";
     add_header Cache-Control "no-store" always;
+}
+# 🔒 #282 SEC-01: 上の ^~ /api/admin は大文字小文字を区別する。/api/Admin 等のゆれは /api/ 側へ流れて
+#   IP 制限を素通りしていたため、正規の綴り以外は拒否する（Express 側でも 404 にしている）。
+location ~* ^/api/admin {
+    deny all;
 }
 # admin 静的リソース（elza vhost の root は /var/www/html のため webui を明示）
 location ^~ /css/ {
@@ -269,6 +274,10 @@ location /api/ {
     proxy_set_header Connection 'upgrade';
     proxy_set_header Host $host;
     proxy_set_header X-Tailnet-Admin $tailnet_admin;
+    # 送信元 IP はクライアント由来のヘッダではなく接続元で上書きする（#282 SEC-01）
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header CF-Connecting-IP "";
     proxy_cache_bypass $http_upgrade;
 }
 
@@ -282,11 +291,10 @@ location /api/photo/ {
     proxy_set_header X-Forwarded-Proto $scheme;
 }
 
+# 🔒 #282 SEC-05: 旧 /pushweb/login は admin/ を IP 制限なしで（かつ末尾スラッシュ不一致の alias で）配信していた。
+#   管理ログインは IP 制限付きの /admin/login/ に一本化する。
 location /pushweb/login {
-    alias /var/www/html/koinoyamai.love/admin/;   # URL /pushweb/ → 実際の webui ディレクトリ
-    index login.html;
-    add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
-    include /etc/nginx/snippets/mai-security-headers.conf;
+    return 301 /admin/login/;
 }
 
 # YouTube Webhook リバースプロキシ
@@ -1221,6 +1229,8 @@ add_header X-XSS-Protection "0" always;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $http_host;
+        # 公開 vhost では tailnet 自動認証を絶対に成立させない（クライアントが付けたヘッダも消す #282 SEC-01）
+        proxy_set_header X-Tailnet-Admin "";
         add_header Cache-Control "no-store" always;
         add_header Pragma "no-cache" always;
         add_header Expires "0" always;
@@ -1235,6 +1245,7 @@ add_header X-XSS-Protection "0" always;
 	    proxy_set_header X-Real-IP $remote_addr;
 	    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 	    proxy_set_header X-Forwarded-Proto $scheme;
+	    proxy_set_header X-Tailnet-Admin "";   # #282 SEC-01: クライアントが付けた自動認証ヘッダを通さない
 	    add_header Cache-Control "no-store" always;
 	    proxy_no_cache 1;
 	    proxy_cache_bypass 1;
@@ -1388,9 +1399,16 @@ add_header X-XSS-Protection "0" always;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $http_host;
+        # 公開 vhost では tailnet 自動認証を絶対に成立させない（クライアントが付けたヘッダも消す #282 SEC-01）
+        proxy_set_header X-Tailnet-Admin "";
         add_header Cache-Control "no-store" always;
         proxy_no_cache 1;
         proxy_cache_bypass 1;
+    }
+    # 🔒 #282 SEC-01: ^~ /api/admin は大文字小文字を区別する。/api/Admin 等のゆれは /api/ 側へ流れて
+    #   IP 制限を素通りしていたため、正規の綴り以外は拒否する（Express 側でも 404 にしている）。
+    location ~* ^/api/admin {
+        deny all;
     }
 
     # -------------------

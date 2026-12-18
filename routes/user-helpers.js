@@ -63,11 +63,18 @@ function normalizeReminderMinutes(value, fallback = 30) {
   return n;
 }
 
+/**
+ * 匿名購読（subscriptions）をログインユーザーへ紐付ける。
+ * 🔒 #282 SEC-04: 既に**別ユーザー**へ紐付いている端末は上書きしない（client_id を知っているだけで
+ *   他人の端末の通知先・設定を自分のアカウントへ付け替えられたため）。戻り値で結果を返す。
+ * @returns {Promise<'linked'|'not_found'|'owned_by_other'|'noop'>}
+ */
 async function migrateSubscription(db, clientId, userId) {
-  if (!clientId || !userId) return;
+  if (!clientId || !userId) return 'noop';
   const anon = await dbGet(db, 'SELECT * FROM subscriptions WHERE client_id = ?', [clientId]);
-  if (!anon) return;
-  const existing = await dbGet(db, 'SELECT id FROM user_subscriptions WHERE client_id = ?', [clientId]);
+  if (!anon) return 'not_found';
+  const existing = await dbGet(db, 'SELECT id, user_id FROM user_subscriptions WHERE client_id = ?', [clientId]);
+  if (existing && Number(existing.user_id) !== Number(userId)) return 'owned_by_other';
   if (existing) {
     await dbRun(db,
       `UPDATE user_subscriptions SET user_id = ?, endpoint = ?, subscription_json = ?, settings_json = COALESCE(?, settings_json) WHERE client_id = ?`,
@@ -79,6 +86,16 @@ async function migrateSubscription(db, clientId, userId) {
       [userId, anon.client_id, anon.endpoint, anon.subscription_json, anon.settings_json || '{}']
     );
   }
+  return 'linked';
+}
+
+/**
+ * client_id が他ユーザーのアカウントへ紐付いているか（#282 SEC-04）
+ */
+async function isClientOwnedByOtherUser(db, clientId, userId) {
+  if (!clientId) return false;
+  const row = await dbGet(db, 'SELECT user_id FROM user_subscriptions WHERE client_id = ?', [String(clientId)]);
+  return !!row && Number(row.user_id) !== Number(userId);
 }
 
 async function unlinkUserDevices(db, userId, { clientId, fcmToken } = {}) {
@@ -94,60 +111,94 @@ async function unlinkUserDevices(db, userId, { clientId, fcmToken } = {}) {
   }
 }
 
-async function upsertUser(db, googleUser) {
-  let existing = await dbGet(db, 'SELECT * FROM users WHERE google_id = ?', [googleUser.googleId]);
-  if (!existing && googleUser.email) {
-    existing = await dbGet(db, 'SELECT * FROM users WHERE email = ?', [googleUser.email]);
+/**
+ * OAuth ログイン時のユーザー作成・更新（Google / Discord 共通）。
+ *
+ * 🔒 メールアドレスでの既存アカウント名寄せ（#282 SEC-03）:
+ *   以前は provider ID が未登録なら、メールが一致する既存ユーザーへ無条件に紐付けていた。
+ *   未確認メール（Discord の verified=false、Google の email_verified=false）を名乗るだけで
+ *   他人のアカウントへログインでき、逆に「被害者のメールを名乗る未確認アカウント」を先に作っておけば
+ *   後から来た本人のログインを攻撃者側の行へ吸い寄せることもできた。
+ *   そこで次の両方を満たすときだけ名寄せする:
+ *     1. 今回のログインのメールが provider で確認済み（emailVerified === true）
+ *     2. 紐付け先の行のメールも確認済みとして記録されている（users.email_verified = 1）
+ *   email_verified 列は今回追加した列で、既存行は NULL（不明）。NULL の行は名寄せ対象にしないが、
+ *   その行の持ち主が自分の provider で一度ログインすれば値が入り、以後は名寄せできる。
+ */
+async function upsertOAuthUser(db, idColumn, providerId, profile) {
+  const verified = profile.emailVerified === true ? 1 : 0;
+  let existing = await dbGet(db, `SELECT * FROM users WHERE ${idColumn} = ?`, [providerId]);
+  if (!existing && profile.email && verified) {
+    existing = await dbGet(db,
+      `SELECT * FROM users WHERE email = ? AND email_verified = 1 AND ${idColumn} IS NULL ORDER BY id LIMIT 1`,
+      [profile.email]);
   }
   if (existing) {
+    // 自分の provider ID で見つかった行: その provider の最新プロフィールで更新する。
+    // メールで名寄せした行: 確認済み同士なので同じ値。email_verified も最新に揃える。
     await dbRun(db,
-      `UPDATE users SET google_id = COALESCE(google_id, ?), email = ?, display_name = ?, avatar_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      [googleUser.googleId, googleUser.email, googleUser.displayName, googleUser.avatarUrl, existing.id]
+      `UPDATE users SET ${idColumn} = COALESCE(${idColumn}, ?), email = ?, email_verified = ?, display_name = ?, avatar_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [providerId, profile.email, verified, profile.displayName, profile.avatarUrl, existing.id]
     );
-    return { ...existing, google_id: existing.google_id || googleUser.googleId, email: googleUser.email, display_name: googleUser.displayName, avatar_url: googleUser.avatarUrl };
+    return { ...existing, [idColumn]: existing[idColumn] || providerId, email: profile.email, email_verified: verified, display_name: profile.displayName, avatar_url: profile.avatarUrl };
   }
   const result = await dbRun(db,
-    `INSERT INTO users (google_id, email, display_name, avatar_url) VALUES (?, ?, ?, ?)`,
-    [googleUser.googleId, googleUser.email, googleUser.displayName, googleUser.avatarUrl]
+    `INSERT INTO users (${idColumn}, email, email_verified, display_name, avatar_url) VALUES (?, ?, ?, ?, ?)`,
+    [providerId, profile.email, verified, profile.displayName, profile.avatarUrl]
   );
-  return { id: result.lastID, google_id: googleUser.googleId, ...googleUser };
+  return { id: result.lastID, [idColumn]: providerId, email_verified: verified, ...profile };
+}
+
+async function upsertUser(db, googleUser) {
+  return upsertOAuthUser(db, 'google_id', googleUser.googleId, googleUser);
 }
 
 async function upsertDiscordUser(db, discordUser) {
-  let existing = await dbGet(db, 'SELECT * FROM users WHERE discord_id = ?', [discordUser.discordId]);
-  if (!existing && discordUser.email) {
-    existing = await dbGet(db, 'SELECT * FROM users WHERE email = ?', [discordUser.email]);
-  }
-  if (existing) {
-    await dbRun(db,
-      `UPDATE users SET discord_id = COALESCE(discord_id, ?), email = ?, display_name = ?, avatar_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      [discordUser.discordId, discordUser.email, discordUser.displayName, discordUser.avatarUrl, existing.id]
-    );
-    return { ...existing, discord_id: existing.discord_id || discordUser.discordId, email: discordUser.email, display_name: discordUser.displayName, avatar_url: discordUser.avatarUrl };
-  }
-  const result = await dbRun(db,
-    `INSERT INTO users (discord_id, email, display_name, avatar_url) VALUES (?, ?, ?, ?)`,
-    [discordUser.discordId, discordUser.email, discordUser.displayName, discordUser.avatarUrl]
-  );
-  return { id: result.lastID, discord_id: discordUser.discordId, ...discordUser };
+  return upsertOAuthUser(db, 'discord_id', discordUser.discordId, discordUser);
+}
+
+/**
+ * 自サイト内の相対パスだけを返す（それ以外は '/'）。#282 SEC-12
+ * 以前は「'/' で始まり '//' で始まらない」だけを見ており、バックスラッシュ始まりや
+ * 制御文字（タブ・改行。ブラウザは除去してから解釈する）を挟んだ値で外部へ飛ばせた。
+ * 制御文字・バックスラッシュを拒否したうえで URL として解決し、オリジンが変わらないことを確認する。
+ */
+const SAFE_REDIRECT_BASE = 'https://redirect-check.invalid';
+function sanitizeRedirectPath(url) {
+  if (typeof url !== 'string' || url.length === 0 || url.length > 2048) return '/';
+  if (!url.startsWith('/') || url.startsWith('//')) return '/';
+  if (/[\u0000-\u001f\u007f\\]/.test(url)) return '/';
+  let resolved;
+  try { resolved = new URL(url, SAFE_REDIRECT_BASE); } catch { return '/'; }
+  if (resolved.origin !== SAFE_REDIRECT_BASE) return '/';
+  const out = resolved.pathname + resolved.search + resolved.hash;
+  // '/..//x' のようにドットセグメント解決後に '//' 始まり（＝プロトコル相対 URL）になるものも拒否する
+  if (!out.startsWith('/') || out.startsWith('//')) return '/';
+  return out;
 }
 
 function safeRedirect(res, url) {
-  const target = (typeof url === 'string' && url.startsWith('/') && !url.startsWith('//')) ? url : '/';
-  res.redirect(target);
+  res.redirect(sanitizeRedirectPath(url));
 }
 
 function initUserTables(db) {
   db.serialize(() => {
     db.run(`CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT, google_id TEXT UNIQUE, discord_id TEXT UNIQUE,
-      email TEXT NOT NULL, display_name TEXT, avatar_url TEXT,
+      email TEXT NOT NULL, email_verified INTEGER, display_name TEXT, avatar_url TEXT,
       oshi_since DATE, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`, err => { if (err) console.error('[users] create err:', err.message); else console.log('[users] table ensured'); });
 
     db.all("PRAGMA table_info(users)", [], (err, columns) => {
       if (err) return;
       const names = new Set((columns || []).map(c => c.name));
+      // メール確認状態（OAuth のメール名寄せ判定用 #282 SEC-03）。既存行は NULL（不明＝名寄せしない）
+      if (!names.has('email_verified')) {
+        db.run("ALTER TABLE users ADD COLUMN email_verified INTEGER", (alterErr) => {
+          if (alterErr) console.error('[users] email_verified add err:', alterErr.message);
+          else console.log('[users] email_verified column added');
+        });
+      }
       if (!names.has('discord_id')) {
         db.serialize(() => {
           db.run("ALTER TABLE users ADD COLUMN discord_id TEXT", (alterErr) => {
@@ -196,6 +247,6 @@ module.exports = {
   MAX_SCHEDULE_TITLE_LEN, MAX_SCHEDULE_TEXT_LEN, MAX_SCHEDULE_URL_LEN,
   DEFAULT_PLATFORM_SETTINGS, mergeSettings,
   normalizeOptionalText, normalizeRequiredTitle, normalizeOptionalHttpUrl, normalizeReminderMinutes,
-  migrateSubscription, unlinkUserDevices, upsertUser, upsertDiscordUser,
-  safeRedirect, initUserTables,
+  migrateSubscription, isClientOwnedByOtherUser, unlinkUserDevices, upsertUser, upsertDiscordUser,
+  safeRedirect, sanitizeRedirectPath, initUserTables,
 };
