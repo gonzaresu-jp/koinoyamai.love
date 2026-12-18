@@ -21,7 +21,7 @@ send_alert() {
     local color=16776960
     [ "$level" = "ERROR" ] && color=16711680
     curl -s -H "Content-Type: application/json" \
-         -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
+         -K <(printf 'header = "Authorization: Bot %s"\n' "$DISCORD_BOT_TOKEN") \
          -H "User-Agent: mai-push-healthcheck (https://koinoyamai.love, 1.0)" \
          -X POST "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_ID/messages" \
          -d "{

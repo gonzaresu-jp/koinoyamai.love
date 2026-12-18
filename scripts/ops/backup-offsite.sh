@@ -101,7 +101,7 @@ send_alert() {
     title_j=$(json_escape "$title")
     desc_j=$(json_escape "$desc")
     curl -s -H "Content-Type: application/json" \
-         -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
+         -K <(printf 'header = "Authorization: Bot %s"\n' "$DISCORD_BOT_TOKEN") \
          -H "User-Agent: mai-push-backup-offsite (https://koinoyamai.love, 1.0)" \
          -X POST "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_ID/messages" \
          -d "{\"embeds\":[{\"title\":\"$title_j\",\"description\":\"$desc_j\",\"color\":$color,\"footer\":{\"text\":\"Host: $HOSTNAME | backup-offsite\"},\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]}" > /dev/null 2>&1

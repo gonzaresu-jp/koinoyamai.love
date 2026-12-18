@@ -18,6 +18,7 @@ const crypto = require("crypto");
 const ctx = require("../services/context");
 const { getArchiveClient } = require("../services/archive-client");
 const { getHybridSearch, VALID_MODES } = require("../services/hybrid-search");
+const { sharedSearchLimiter, limitSearchWhen, MAX_SEARCH_QUERY_CHARS } = require("../lib/search-limit");
 const {
   getArchiveSnapshot,
   querySnapshotVideos,
@@ -97,12 +98,19 @@ function register(app, opts = {}) {
     });
   });
 
-  app.get("/api/archive/search", async (req, res) => {
+  // semantic / hybrid は埋め込み計算＋ベクトル検索を伴うため、公開検索共通のレート制限を掛ける。
+  // keyword は上流 FTS＋キャッシュ・サーキットブレーカー経由なので既存の archiveLimiter のみ（issue #283）。
+  const searchLimiter = (opts && opts.searchLimiter) || sharedSearchLimiter();
+  const isCostlySearchMode = (req) => {
+    const m = typeof req.query.mode === "string" ? req.query.mode.trim().toLowerCase() : "";
+    return m !== "" && m !== "keyword";
+  };
+  app.get("/api/archive/search", limitSearchWhen(isCostlySearchMode, searchLimiter), async (req, res) => {
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const author = typeof req.query.author === "string" ? req.query.author.trim() : "";
     const rawMode = typeof req.query.mode === "string" ? req.query.mode.trim().toLowerCase() : "";
     if (!q && !author) return res.status(400).json({ error: "検索キーワード (q) がありません (author でも可)" });
-    if (q.length > 100) return res.status(400).json({ error: "検索キーワードが長すぎます" });
+    if (q.length > MAX_SEARCH_QUERY_CHARS) return res.status(400).json({ error: "検索キーワードが長すぎます" });
     if (author.length > 200) return res.status(400).json({ error: "ユーザー名が長すぎます" });
     if (rawMode && !VALID_MODES.has(rawMode)) {
       return res.status(400).json({ error: "無効な検索モードです (keyword / semantic / hybrid)" });

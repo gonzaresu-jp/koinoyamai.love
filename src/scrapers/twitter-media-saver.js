@@ -4,7 +4,6 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
-const http = require('http');
 const { execFile } = require('child_process');
 const sqlite3 = require('../../services/sqlite-compat').verbose();
 const sharp = require('sharp');
@@ -19,6 +18,12 @@ const MEDIA_BASE_DIR = process.env.TWITTER_MEDIA_DIR || '/mnt/hs-ssd/twitter-mai
 
 // yt-dlp パス
 const YTDLP_PATH = process.env.YTDLP_PATH || 'yt-dlp';
+
+// メディアDLの安全制限（issue #283）: 許可ホスト・リダイレクト回数・サイズ上限
+const MEDIA_HOST_SUFFIX = 'twimg.com';
+const MAX_MEDIA_REDIRECTS = 3;
+const MAX_IMAGE_BYTES = Math.max(1, parseInt(process.env.TWITTER_MEDIA_MAX_IMAGE_BYTES || '20', 10)) * 1024 * 1024;
+const MAX_VIDEO_BYTES_MB = Math.max(1, parseInt(process.env.TWITTER_MEDIA_MAX_VIDEO_MB || '200', 10));
 
 // DB参照（外部から注入）
 let _db = null;
@@ -186,7 +191,9 @@ function ensureDir(dirPath) {
 function getMediaDir(username, tweetDate) {
   const d = tweetDate ? new Date(tweetDate) : new Date();
   const yearMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  const dir = path.join(MEDIA_BASE_DIR, username, yearMonth);
+  // username は取得元データ由来。パス区切りや .. を落として保存先を BASE 配下に固定する（issue #283）。
+  const safeUser = String(username || 'unknown').replace(/[^A-Za-z0-9_.-]/g, '_').replace(/^\.+/, '') || 'unknown';
+  const dir = path.join(MEDIA_BASE_DIR, safeUser, yearMonth);
   ensureDir(dir);
   return dir;
 }
@@ -225,32 +232,73 @@ function toOrigQuality(url) {
 }
 
 /**
- * HTTP(S)で画像をダウンロード
+ * 画像URLが許可ホスト（X/Twitter の twimg.com とそのサブドメイン）か。
+ * HTTPS のみ許可し、"evil-twimg.com" のような末尾一致で誤認しない（issue #283）。
  */
-function downloadFile(url, destPath) {
+function isAllowedMediaHost(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    return h === MEDIA_HOST_SUFFIX || h.endsWith('.' + MEDIA_HOST_SUFFIX);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * HTTP(S)で画像をダウンロード（HTTPS・許可ホスト・リダイレクト回数・サイズ上限付き）
+ */
+function downloadFile(url, destPath, redirectsLeft = MAX_MEDIA_REDIRECTS) {
   return new Promise((resolve, reject) => {
-    const client = url.startsWith('https') ? https : http;
-    const request = client.get(url, { timeout: 30000 }, (res) => {
-      // リダイレクト対応
+    if (!isAllowedMediaHost(url)) {
+      return reject(new Error('media host not allowed'));
+    }
+    const request = https.get(url, { timeout: 30000 }, (res) => {
+      // リダイレクトは回数制限付きで、遷移先もホスト検証をやり直す
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        return downloadFile(res.headers.location, destPath).then(resolve).catch(reject);
+        res.resume();
+        if (redirectsLeft <= 0) return reject(new Error('too many redirects'));
+        let next;
+        try { next = new URL(res.headers.location, url).toString(); } catch { return reject(new Error('invalid redirect')); }
+        return downloadFile(next, destPath, redirectsLeft - 1).then(resolve).catch(reject);
       }
       if (res.statusCode !== 200) {
+        res.resume();
         return reject(new Error(`HTTP ${res.statusCode} for ${url}`));
+      }
+      const declared = Number(res.headers['content-length']);
+      if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
+        res.destroy();
+        return reject(new Error('media file too large'));
       }
 
       const file = fs.createWriteStream(destPath);
-      res.pipe(file);
+      let received = 0;
+      let settled = false;
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        res.destroy();
+        file.destroy();
+        fs.unlink(destPath, () => {});
+        reject(err);
+      };
+      res.on('data', (chunk) => {
+        received += chunk.length;
+        if (received > MAX_IMAGE_BYTES) fail(new Error('media file too large'));
+      });
+      res.on('error', fail);
+      file.on('error', fail);
       file.on('finish', () => {
+        if (settled) return;
+        settled = true;
         file.close(() => {
           const stats = fs.statSync(destPath);
           resolve(stats.size);
         });
       });
-      file.on('error', (err) => {
-        fs.unlink(destPath, () => {});
-        reject(err);
-      });
+      res.pipe(file);
     });
     request.on('error', reject);
     request.on('timeout', () => {
@@ -269,11 +317,12 @@ function downloadVideoWithYtdlp(tweetUrl, destDir, tweetId) {
     const outputTemplate = path.join(destDir, `${tweetId}_vid_%(autonumber)s.%(ext)s`);
 
     const args = [
-      '--no-check-certificates',
+      // 証明書検証を外すオプションは使わない（通信先になりすまされる危険がある。issue #283）
       '--no-warnings',
       '-o', outputTemplate,
       '--no-playlist',
       '--format', 'best[ext=mp4]/best',
+      '--max-filesize', `${MAX_VIDEO_BYTES_MB}M`,
       '--socket-timeout', '30',
       '--retries', '3',
       tweetUrl
@@ -371,6 +420,8 @@ function isAlreadySaved(tweetId) {
 async function saveMediaForTweet(tweet, username) {
   const tweetId = tweet.id;
   if (!tweetId) return;
+  // ファイル名に埋め込むため、パス区切り等を含まない形式だけ許可する（issue #283）。
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(String(tweetId))) return;
 
   // 既に保存済みならスキップ
   const alreadySaved = await isAlreadySaved(tweetId);
@@ -535,5 +586,7 @@ module.exports = {
   getMediaList,
   getMediaCount,
   getMediaStats,
+  isAllowedMediaHost,
+  getMediaDir,
   MEDIA_BASE_DIR
 };

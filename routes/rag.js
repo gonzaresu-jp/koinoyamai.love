@@ -4,6 +4,7 @@
 // routes/admin-archive.js などと同じ video_id 書式（他ルートとの整合）
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const rateLimit = require("express-rate-limit");
+const { sharedSearchLimiter, MAX_SEARCH_QUERY_CHARS } = require("../lib/search-limit");
 
 const fs = require("fs");
 const path = require("path");
@@ -254,13 +255,14 @@ function candidateQueries(question) {
   return qs;
 }
 
-async function fetchTranscriptOnce(q) {
+async function fetchTranscriptOnce(q, { includeDeleted = false } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TRANSCRIPT_TIMEOUT_MS);
   try {
-    // include_deleted=1 で「YTから削除された動画」の字幕もAI参照に含める
-    // （公開検索 api/archive/search はデフォルトで除外されるため画面検索には出ない）
-    const params = new URLSearchParams({ q, kind: "transcript", limit: String(TRANSCRIPT_TOPK), include_deleted: "1" });
+    // include_deleted=1 で「YTから削除された動画」の字幕もAI参照に含める。
+    // 削除済み動画の字幕は公開してよい情報ではないため、管理者用 /api/admin/ask に限る。
+    // 公開 /api/ask は応答の transcripts に字幕本文・URL を含めるので付けない（issue #283）。
+    const params = new URLSearchParams(transcriptSearchParams(q, { includeDeleted }));
     const res = await fetch(`${ARCHIVE_API_BASE}/api/search?${params}`, { signal: controller.signal });
     if (!res.ok) throw new Error(`archive search ${res.status}`);
     const data = await res.json();
@@ -321,7 +323,14 @@ function cosine(a, b) {
   return na && nb ? dot / (na * nb) : 0;
 }
 
-async function fetchTranscriptHits(question, questionVec) {
+// 上流の字幕検索に渡すクエリ。includeDeleted は管理者経路だけ true にする。
+function transcriptSearchParams(q, { includeDeleted = false } = {}) {
+  const params = { q, kind: "transcript", limit: String(TRANSCRIPT_TOPK) };
+  if (includeDeleted === true) params.include_deleted = "1";
+  return params;
+}
+
+async function fetchTranscriptHits(question, questionVec, { includeDeleted = false } = {}) {
   if (!TRANSCRIPT_ENABLED) return { query: "", hits: [], neural: false };
   const baseQs = candidateQueries(question);
   const llmKw = await expandQueryKeywords(question);
@@ -330,7 +339,7 @@ async function fetchTranscriptHits(question, questionVec) {
     .filter(Boolean)
     .filter((q, i, arr) => arr.indexOf(q) === i)
     .slice(0, 10);
-  const results = await Promise.all(qs.map(q => fetchTranscriptOnce(q)));
+  const results = await Promise.all(qs.map(q => fetchTranscriptOnce(q, { includeDeleted })));
   if (results.some(r => r === null)) return { query: "", hits: [], neural: false };
   const toks = buildTranscriptQuery(question);
   const seen = new Map();
@@ -552,8 +561,9 @@ function chatRoute(useR18) {
   return {
     name: "ollama",
     endpoint: CHAT_ENDPOINT,
-    // 旧実装はローカル経路にも MINUTES_API_KEY を Authorization で送っていたため互換維持
-    apiKey: R18_CHAT_API_KEY,
+    // 外部プロバイダ用の R18/Minutes キーをローカル LLM へ送らない（issue #283）。
+    // ローカル側が認証を要求する場合のみ専用キーを設定する。
+    apiKey: process.env.RAG_CHAT_LOCAL_API_KEY || "",
     model: CHAT_MODEL,
     body: { temperature: CHAT_TEMPERATURE, max_tokens: CHAT_MAX_TOKENS, extra_body: { think: false } },
   };
@@ -616,13 +626,16 @@ async function chatStream(messages, useR18 = false, onDelta, cancelSignal) {
   return full.trim();
 }
 
-function register(app, db) {
+function register(app, db, opts = {}) {
   // --- セマンティック検索 ---
   // GET /api/search?q=...&k=10&source=notifications|events
-  app.get("/api/search", async (req, res) => {
-    if (!ready()) return res.status(503).json({ error: "vector search not configured" });
+  // 埋め込み計算＋ベクトル検索を伴うため、公開検索共通のレート制限とクエリ長上限を掛ける（issue #283）
+  const searchLimiter = (opts && opts.searchLimiter) || sharedSearchLimiter();
+  app.get("/api/search", searchLimiter, async (req, res) => {
     const q = (req.query.q || "").toString().trim();
     if (!q) return res.status(400).json({ error: "q required" });
+    if (q.length > MAX_SEARCH_QUERY_CHARS) return res.status(400).json({ error: `q too long (max ${MAX_SEARCH_QUERY_CHARS} chars)` });
+    if (!ready()) return res.status(503).json({ error: "vector search not configured" });
     const k = Math.min(50, Math.max(1, parseInt(req.query.k, 10) || 10));
     const source = req.query.source ? String(req.query.source) : null;
     const filter = source ? { must: [{ key: "source", match: { value: source } }] } : null;
@@ -653,7 +666,8 @@ function register(app, db) {
       const [upcoming, temporal, trResult, recentTweets, hits] = await Promise.all([
         getUpcomingEvents(db, nowStr, 5),
         getTemporalTweets(db, question),
-        fetchTranscriptHits(question, vec),
+        // 削除済み動画の字幕は管理者経路（allowR18Only = /api/admin/ask）だけで参照する
+        fetchTranscriptHits(question, vec, { includeDeleted: allowR18Only === true }),
         getRecentTweets(db, 6),
         vectordb.search(vec, ASK_TOPK),
       ]);

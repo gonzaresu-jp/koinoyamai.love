@@ -1,0 +1,194 @@
+"use strict";
+// 回帰テスト [45] issue #283 プライバシー・情報漏えい対策
+// 個人宛通知の公開履歴混入・削除済み字幕の露出・秘密情報の伝送経路を検証する。
+// 攻撃手順は書かない（公開リポジトリ）。
+const fs = require("fs");
+const http = require("http");
+const path = require("path");
+const { pathToFileURL } = require("url");
+
+module.exports = {
+  id: 45,
+  async run(ctx) {
+    const { ok, projectDir } = ctx;
+    console.log("\n[45] プライバシー対策（issue #283）");
+
+    // ===== SEC-02: 個人宛通知を公開履歴へ載せない =====
+    const notif = require(path.join(projectDir, "services", "notification.js"));
+    ok(
+      "個人宛(user-scheduler)は公開通知履歴の対象外",
+      notif.isPublicNotification({ adminUser: "user-scheduler", isTargetedSend: true }) === false
+    );
+    ok(
+      "宛先指定(clientId)は公開通知履歴の対象外",
+      notif.isPublicNotification({ adminUser: "scheduler", isTargetedSend: true }) === false
+    );
+    ok(
+      "全体ブロードキャストのみ公開通知履歴の対象",
+      notif.isPublicNotification({ adminUser: "scheduler", isTargetedSend: false }) === true &&
+        notif.isPublicNotification({ adminUser: "event-scheduler", isTargetedSend: false }) === true
+    );
+    const notifSrc = fs.readFileSync(path.join(projectDir, "services", "notification.js"), "utf8");
+    ok(
+      "notifications INSERT と history.json 更新・全体SSEが公開判定ガード内",
+      /if \(isPublicNotification\(\{ adminUser, isTargetedSend \}\)\) \{[\s\S]*?INSERT INTO notifications[\s\S]*?scheduleHistoryJsonUpdate\(\)[\s\S]*?sendSseEvent/.test(notifSrc)
+    );
+
+    // ===== SEC-13: 削除済み字幕を公開 Q&A で参照しない =====
+    const ragSrc = fs.readFileSync(path.join(projectDir, "routes", "rag.js"), "utf8");
+    ok(
+      "公開 /api/ask は include_deleted を渡さない（管理者経路のみ）",
+      /includeDeleted: allowR18Only === true/.test(ragSrc) &&
+        /if \(includeDeleted === true\) params\.include_deleted = "1"/.test(ragSrc) &&
+        !/include_deleted: \"1\"/.test(ragSrc)
+    );
+    ok(
+      "ローカルLLM経路へ外部プロバイダ用キーを送らない",
+      /apiKey: process\.env\.RAG_CHAT_LOCAL_API_KEY \|\| ""/.test(ragSrc)
+    );
+
+    // ===== SEC-13: 公開検索の共通レート制限・クエリ長上限 =====
+    const {
+      MAX_SEARCH_QUERY_CHARS,
+      createSearchLimiter,
+      limitSearchWhen,
+    } = require(path.join(projectDir, "lib", "search-limit.js"));
+    ok("公開検索のクエリ長上限が 100 文字", MAX_SEARCH_QUERY_CHARS === 100);
+
+    const invoked = [];
+    const fakeLimiter = (_req, _res, next) => { invoked.push("limited"); next(); };
+    const mw = limitSearchWhen((req) => req.query && req.query.mode === "semantic", fakeLimiter);
+    mw({ query: { mode: "keyword" } }, {}, () => invoked.push("skip"));
+    mw({ query: { mode: "semantic" } }, {}, () => invoked.push("skip"));
+    ok(
+      "負荷の高いモードだけ制限を適用し、keyword は通す",
+      invoked.filter((v) => v === "limited").length === 1 &&
+        invoked.filter((v) => v === "skip").length === 2
+    );
+
+    // 実際の express app で制限が発動することを確認する（3回目で 429）
+    const express = require(path.join(projectDir, "node_modules", "express"));
+    const app = express();
+    app.get("/search", createSearchLimiter({ max: 2 }), (_req, res) => res.json({ ok: true }));
+    const server = http.createServer(app);
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const port = server.address().port;
+    const hit = () => new Promise((resolve, reject) => {
+      http.get({ host: "127.0.0.1", port, path: "/search" }, (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode));
+      }).on("error", reject);
+    });
+    try {
+      const codes = [await hit(), await hit(), await hit()];
+      ok(
+        "検索レート制限が 200,200,429 で発動する",
+        codes[0] === 200 && codes[1] === 200 && codes[2] === 429,
+        `codes=${codes.join(",")}`
+      );
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+
+    // ===== SEC-15: 内部トークンのヘッダ専用化 =====
+    const internalSrc = fs.readFileSync(path.join(projectDir, "routes", "user-internal.js"), "utf8");
+    ok("内部APIがクエリトークンを受理しない", !/req\.query\.token/.test(internalSrc));
+    const twSrc = fs.readFileSync(path.join(projectDir, "src", "scrapers", "twitter.js"), "utf8");
+    ok("scraperがトークンをクエリに載せない", !/token:\s*SCHEDULE_TOKEN/.test(twSrc));
+
+    // ===== SEC-15: pi-vector-service の fail-open 認証 =====
+    const pv = require(path.join(projectDir, "pi-vector-service", "server.js"));
+    ok(
+      "キー無し＋外部ホスト指定は起動拒否",
+      pv.resolveBindHost({ apiKey: "", host: "0.0.0.0" }) === null &&
+        pv.resolveBindHost({ apiKey: "", host: "192.168.1.10" }) === null
+    );
+    ok(
+      "キー無しは loopback のみ / キーありは既定 0.0.0.0",
+      pv.resolveBindHost({ apiKey: "" }) === "127.0.0.1" &&
+        pv.resolveBindHost({ apiKey: "k" }) === "0.0.0.0" &&
+        pv.resolveBindHost({ apiKey: "k", host: "127.0.0.1" }) === "127.0.0.1"
+    );
+    ok(
+      "APIキー比較が定数時間で空キーを拒否する",
+      pv.isAuthorized("secret", "secret") === true &&
+        pv.isAuthorized("wrong", "secret") === false &&
+        pv.isAuthorized("", "") === false
+    );
+    const pvSrc = fs.readFileSync(path.join(projectDir, "pi-vector-service", "server.js"), "utf8");
+    ok(
+      "キー設定時のみ認証を要求し、待ち受け先は解決した host を使う",
+      /req\.url !== "\/health" && API_KEY && !isAuthorized/.test(pvSrc) &&
+        /server\.listen\(PORT, bindHost/.test(pvSrc)
+    );
+
+    // ===== SEC-15: メディアDLのホスト・サイズ制限と TLS 検証 =====
+    const ms = require(path.join(projectDir, "src", "scrapers", "twitter-media-saver.js"));
+    ok(
+      "twimg.com とそのサブドメインの HTTPS のみ許可",
+      ms.isAllowedMediaHost("https://pbs.twimg.com/media/a.jpg") === true &&
+        ms.isAllowedMediaHost("https://video.twimg.com/a.mp4") === true &&
+        ms.isAllowedMediaHost("http://pbs.twimg.com/a.jpg") === false &&
+        ms.isAllowedMediaHost("https://evil-twimg.com/a.jpg") === false &&
+        ms.isAllowedMediaHost("https://example.com/?u=pbs.twimg.com") === false
+    );
+    const mediaSrc = fs.readFileSync(path.join(projectDir, "src", "scrapers", "twitter-media-saver.js"), "utf8");
+    ok(
+      "yt-dlp の TLS 検証無効化を除去しサイズ上限を設定",
+      !mediaSrc.includes("--no-check-certificates") && mediaSrc.includes("--max-filesize")
+    );
+
+    // ===== SEC-15: 運用スクリプトの Bot トークンを -K 経由に =====
+    const opsDir = path.join(projectDir, "scripts", "ops");
+    const opsScripts = [
+      "healthcheck.sh",
+      "backup-offsite.sh",
+      "verify-backup.sh",
+      "db-maintenance.sh",
+      "dep-update-pr.sh",
+      "log-anomaly.sh",
+      "node-version-check.sh",
+    ];
+    const leaked = opsScripts.filter((f) =>
+      /Authorization: Bot \$DISCORD_BOT_TOKEN/.test(fs.readFileSync(path.join(opsDir, f), "utf8")));
+    const usingConfig = opsScripts.filter((f) =>
+      /-K <\(printf 'header = "Authorization: Bot %s"/.test(fs.readFileSync(path.join(opsDir, f), "utf8")));
+    ok(
+      "Discord Bot トークンが curl 引数に露出せず -K 経由",
+      leaked.length === 0 && usingConfig.length === opsScripts.length,
+      `leaked=${leaked.join(",")} usingConfig=${usingConfig.length}/${opsScripts.length}`
+    );
+
+    // ===== SEC-13: status Worker /api/summary の短い共有キャッシュ =====
+    const mod = await import(pathToFileURL(path.join(projectDir, "workers", "status", "src", "index.js")).href);
+    ok(
+      "summary キャッシュ TTL が 10〜15 秒",
+      mod.SUMMARY_CACHE_TTL_MS >= 10000 && mod.SUMMARY_CACHE_TTL_MS <= 15000
+    );
+    const kv = new Map();
+    const cacheEnv = {
+      ASSETS: { async fetch() { return new Response("x"); } },
+      STATUS_KV: {
+        async get(k) { return kv.has(k) ? kv.get(k) : null; },
+        async put(k, v) { kv.set(k, String(v)); },
+      },
+      ORIGIN_BASE_URL: "https://koinoyamai.love",
+    };
+    let fetchCount = 0;
+    const countingFetch = async (url) => {
+      fetchCount++;
+      if (url.endsWith("/api/health")) return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+      if (url.endsWith("/api/system-info")) return new Response(JSON.stringify({ cpu: { usagePercent: 1 } }), { status: 200 });
+      if (url.endsWith("/api/scraper-status")) return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      if (url.endsWith("/api/ai-usage")) return new Response(JSON.stringify({}), { status: 200 });
+      return new Response("Not Found", { status: 404 });
+    };
+    const summaryUrl = "https://status.koinoyamai.love/api/summary";
+    const t0 = new Date("2026-12-19T09:00:00Z");
+    await mod.handleRequest(new Request(summaryUrl), cacheEnv, {}, { fetch: countingFetch, now: t0 });
+    await mod.handleRequest(new Request(summaryUrl), cacheEnv, {}, { fetch: countingFetch, now: new Date(t0.getTime() + 3000) });
+    ok("同一 isolate 内 3 秒後の再リクエストはオリジンへ再 fetch しない", fetchCount === 4, `fetchCount=${fetchCount}`);
+    await mod.handleRequest(new Request(summaryUrl), cacheEnv, {}, { fetch: countingFetch, now: new Date(t0.getTime() + 20000) });
+    ok("TTL 超過後は再 fetch する", fetchCount === 8, `fetchCount=${fetchCount}`);
+  },
+};

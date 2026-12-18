@@ -23,7 +23,7 @@ send_alert() {
     [ "$level" = "ERROR" ] && color=16711680
     [ "$level" = "WARN" ] && color=16776960
     curl -s -H "Content-Type: application/json" \
-         -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
+         -K <(printf 'header = "Authorization: Bot %s"\n' "$DISCORD_BOT_TOKEN") \
          -H "User-Agent: mai-push-log-anomaly (https://koinoyamai.love, 1.0)" \
          -X POST "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_ID/messages" \
          -d "{\"embeds\":[{\"title\":\"$title\",\"description\":\"$desc\",\"color\":$color,\"footer\":{\"text\":\"Host: $HOSTNAME | log-anomaly\"},\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]}" > /dev/null 2>&1

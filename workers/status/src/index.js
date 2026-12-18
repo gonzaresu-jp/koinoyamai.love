@@ -15,6 +15,9 @@ export const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
 export const KV_STATE_KEY = "status:state";
 export const MAX_RECENT_ENTRIES = 288;
 export const MAX_DAILY_DAYS = 30;
+// /api/summary はオリジンへ4本のリクエストを飛ばすため、 isolate 内で短時間だけ共有キャッシュする（issue #283）
+export const SUMMARY_CACHE_TTL_MS = 12 * 1000;
+const summaryCacheByEnv = new WeakMap();
 // 計画メンテナンス（事前告知＋実施中表示＋稼働率への不算入）
 export const MAINTENANCE_WINDOWS = Object.freeze([
   Object.freeze({
@@ -478,9 +481,24 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405);
     }
+    // 同一 isolate・同一 env の短時間の応答を使い回し、オリジンへの4本の fetch を抑える（issue #283）。
+    // 時刻は deps.now（テスト注入）も使うので、テストが異なる now でキャッシュを汚すことはない。
+    const nowMs = nowDate.getTime();
+    const cached = summaryCacheByEnv.get(env);
+    if (cached && nowMs >= cached.at && nowMs - cached.at < SUMMARY_CACHE_TTL_MS) {
+      return withSecurityHeaders(
+        new Response(JSON.stringify(cached.payload), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=UTF-8",
+            "Cache-Control": "no-store",
+          },
+        })
+      );
+    }
     const [state, bundle] = await Promise.all([
       readKvState(env),
-      fetchOriginBundle(env, fetchImpl, LIVE_FETCH_TIMEOUT_MS, nowDate.getTime()),
+      fetchOriginBundle(env, fetchImpl, LIVE_FETCH_TIMEOUT_MS, nowMs),
     ]);
     const snap = state.lastSnapshot || {};
     const usingSnapshot = {
@@ -510,6 +528,7 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
       },
       history: buildHistorySummary(state),
     };
+    summaryCacheByEnv.set(env, { at: nowMs, payload });
 
     if (request.method === "HEAD") {
       return withSecurityHeaders(
