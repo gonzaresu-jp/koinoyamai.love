@@ -6,6 +6,7 @@ const path = require('path');
 const alertLimits = new Map();
 // 同じキーでの通知を制限する期間 (ミリ秒) - 1時間
 const LIMIT_DURATION_MS = 60 * 60 * 1000;
+const MAX_ERROR_STACK_CHARS = 3000;
 
 // 定期的に古いエントリをクリーンアップ（5分ごと）
 setInterval(() => {
@@ -114,10 +115,16 @@ function getCpuUsagePercent() {
 
   const total = (user - lastUser) + (nice - lastNice) + (sys - lastSys) + (irq - lastIrq) + (idle - lastIdle);
   const totalIdle = idle - lastIdle;
-  const usage = 100 - ~~(100 * totalIdle / total);
-
   lastCpuInfo = cpus;
-  return usage;
+  if (total <= 0) return 0;
+  return Math.max(0, Math.min(100, 100 - ~~(100 * totalIdle / total)));
+}
+
+function formatErrorStack(error) {
+  const raw = String(error && (error.stack || error.message) ? (error.stack || error.message) : error);
+  return raw.length > MAX_ERROR_STACK_CHARS
+    ? `${raw.slice(0, MAX_ERROR_STACK_CHARS)}\n…(stack truncated)`
+    : raw;
 }
 
 /**
@@ -166,7 +173,7 @@ function attachGlobalCrashHandlers() {
     console.error('Uncaught Exception:', error);
     await sendDiscordAlert(
       '💥 重大なクラッシュ (Uncaught Exception)',
-      `サーバープロセスが致命的なエラーでダウンします！\n\`\`\`js\n${error.stack || error.message}\n\`\`\``,
+      `サーバープロセスが致命的なエラーでダウンします！\n\`\`\`js\n${formatErrorStack(error)}\n\`\`\``,
       'ERROR'
     );
     setTimeout(() => process.exit(1), 1000); // ログを確実に送るために少し待つ
@@ -174,7 +181,7 @@ function attachGlobalCrashHandlers() {
 
   process.on('unhandledRejection', async (reason, promise) => {
     console.error('Unhandled Rejection at:', promise, 'reason:', reason);
-    const msg = reason instanceof Error ? reason.stack : String(reason);
+    const msg = formatErrorStack(reason);
     await sendDiscordAlert(
       '💥 重大なクラッシュ (Unhandled Rejection)',
       `処理されないPromiseのエラーが発生しました。\n\`\`\`js\n${msg}\n\`\`\``,
@@ -187,5 +194,6 @@ function attachGlobalCrashHandlers() {
 module.exports = {
   sendDiscordAlert,
   startSystemMonitor,
-  attachGlobalCrashHandlers
+  attachGlobalCrashHandlers,
+  formatErrorStack,
 };

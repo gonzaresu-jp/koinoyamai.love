@@ -9,6 +9,7 @@ BACKUP_DIR="/var/lib/mai-push/backups"
 SQLITE_BIN=$(command -v sqlite3 || echo /usr/bin/sqlite3)
 NODE_BIN="${NODE_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/node}"
 [ -x "$NODE_BIN" ] || NODE_BIN="node"
+source "$(dirname "$0")/discord-alert.sh"
 
 env_val() {
     grep -m1 "^$1=" "$BASE/.env" 2>/dev/null | cut -d= -f2- | tr -d "\"'" | tr -d ' \r\n'
@@ -20,13 +21,7 @@ HOSTNAME=$(hostname)
 send_alert() {
     local level="$1" title="$2" desc="$3"
     [ -z "$DISCORD_BOT_TOKEN" ] || [ -z "$DISCORD_CHANNEL_ID" ] && return 0
-    local color=16776960
-    [ "$level" = "ERROR" ] && color=16711680
-    curl -s -H "Content-Type: application/json" \
-         -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
-         -H "User-Agent: mai-push-verify-backup (https://koinoyamai.love, 1.0)" \
-         -X POST "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_ID/messages" \
-         -d "{\"embeds\":[{\"title\":\"$title\",\"description\":\"$desc\",\"color\":$color,\"footer\":{\"text\":\"Host: $HOSTNAME | verify-backup\"},\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]}" > /dev/null 2>&1
+    send_discord_alert "$level" "$title" "$desc" "verify-backup"
 }
 
 # 最新のバックアップを探す

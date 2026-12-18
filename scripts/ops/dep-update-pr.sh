@@ -18,6 +18,7 @@ NODE_BIN="${NODE_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/node}"
 [ -x "$NODE_BIN" ] || NODE_BIN="node"
 NPM_BIN="${NPM_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/npm}"
 [ -x "$NPM_BIN" ] || NPM_BIN="npm"
+source "$(dirname "$0")/discord-alert.sh"
 
 env_val() {
     grep -m1 "^$1=" "$PROD_DIR/.env" 2>/dev/null | cut -d= -f2- | tr -d "\"'" | tr -d ' \r\n'
@@ -29,14 +30,7 @@ HOSTNAME=$(hostname)
 send_alert() {
     local level="$1" title="$2" desc="$3"
     [ -z "$DISCORD_BOT_TOKEN" ] || [ -z "$DISCORD_CHANNEL_ID" ] && return 0
-    local color=3066993
-    [ "$level" = "ERROR" ] && color=16711680
-    [ "$level" = "WARN" ] && color=16776960
-    curl -s -H "Content-Type: application/json" \
-         -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
-         -H "User-Agent: mai-push-dep-update (https://koinoyamai.love, 1.0)" \
-         -X POST "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_ID/messages" \
-         -d "{\"embeds\":[{\"title\":\"$title\",\"description\":\"$desc\",\"color\":$color,\"footer\":{\"text\":\"Host: $HOSTNAME | dep-update-pr\"},\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]}" > /dev/null 2>&1
+    send_discord_alert "$level" "$title" "$desc" "dep-update-pr"
 }
 
 log() { echo "[$(date '+%F %T')] $*"; }

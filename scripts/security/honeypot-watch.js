@@ -54,6 +54,7 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const HONEY_LOG = process.env.HONEY_LOG || "/var/log/nginx/honey.log";
 const WATCH_STATE = process.env.HONEY_WATCH_STATE || path.join(REPO_ROOT, "data", "honeypot-watch-state.json");
 const CANARY_STATE = process.env.HONEY_CANARY_STATE || path.join(REPO_ROOT, "data", "honeypot-canary.json");
+const WATCH_LOCK = process.env.HONEY_WATCH_LOCK || "/tmp/mai-push-honeypot-watch.lock";
 const LOG_FILE = path.join(REPO_ROOT, "logs", "honeypot.log");
 const PENDING_LIMIT = 200;
 // 同じイベント（種別・IP・パス・status）を再通知しない期間。
@@ -276,7 +277,7 @@ async function reportStatus(status, message) {
   const apiBase = process.env.HONEY_API_BASE || "http://127.0.0.1:8080";
   const res = await notify.reportScraperStatus(
     { token: process.env.NOTIFY_API_TOKEN, apiBase },
-    { status, message, name: "ハニーポット監視" }
+    { id: "honeypot-watch", status, message, name: "ハニーポット監視" }
   );
   if (!res || !res.ok) {
     log(`scraper-status 報告に失敗: ${(res && res.error) || "unknown"}`);
@@ -367,6 +368,36 @@ async function main() {
     log(res && res.ok ? "通知テスト: 成功" : `通知テスト: 失敗 ${(res && res.error) || "unknown"}`);
     return res && res.ok ? 0 : 1;
   }
+
+  // cron の間隔より通知処理が長引くことがあるため、状態ファイルを同時更新しない。
+  // PID を記録し、異常終了で残ったロックは所有プロセスがいない場合だけ回収する。
+  let lockFd;
+  try {
+    try {
+      lockFd = fs.openSync(WATCH_LOCK, "wx");
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      const owner = Number(fs.readFileSync(WATCH_LOCK, "utf8").trim());
+      let alive = false;
+      if (Number.isInteger(owner) && owner > 0) {
+        try { process.kill(owner, 0); alive = true; } catch (probe) { alive = probe.code !== "ESRCH"; }
+      }
+      if (alive) {
+        log("別の honeypot-watch が実行中のためスキップします");
+        return 0;
+      }
+      fs.unlinkSync(WATCH_LOCK);
+      lockFd = fs.openSync(WATCH_LOCK, "wx");
+    }
+    fs.writeSync(lockFd, String(process.pid));
+  } catch (e) {
+    log(`監視ロックを取得できないためスキップします: ${e.message}`);
+    return 0;
+  }
+  process.on("exit", () => {
+    try { fs.closeSync(lockFd); } catch {}
+    try { fs.unlinkSync(WATCH_LOCK); } catch {}
+  });
 
   const canaryState = readJson(CANARY_STATE, {});
   const canaryPaths = canaryPathsFrom(canaryState);
