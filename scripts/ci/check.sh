@@ -48,7 +48,7 @@ fi
 
 # package.json は commonjs のため node --check は ESM を弾く。
 # CJS として検査し、失敗したら ES module として再検査する（webui/js/main.js 等は import/export を持つ）。
-echo "[check] JS 構文チェック（Git 追跡の *.js）"
+echo "[check] JS 構文チェック（Git 追跡の *.js / *.mjs）"
 while IFS= read -r -d '' f; do
   [ -f "$f" ] || continue
   if ! out=$(node --check "$f" 2>&1) && ! out=$(node --input-type=module --check < "$f" 2>&1); then
@@ -56,7 +56,7 @@ while IFS= read -r -d '' f; do
     echo "$out" | head -3 | sed 's/^/         /'
     fail=1
   fi
-done < <(git ls-files -z -- '*.js' | grep -zv '^webui/dist/' || true)
+done < <(git ls-files -z -- '*.js' '*.mjs' | grep -zv '^webui/dist/' || true)
 
 echo "[check] PHP 構文チェック（Git 追跡の *.php）"
 php_files="$(git ls-files -- '*.php' || true)"

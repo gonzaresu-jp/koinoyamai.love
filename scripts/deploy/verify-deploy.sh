@@ -32,6 +32,8 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/verify-deploy.XXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
 cd "$ROOT"
 
 ORIGIN_BASE="${ORIGIN_BASE:-http://127.0.0.1:1717}"
@@ -76,8 +78,8 @@ fi
 
 # --- 配信元（Cloudflare 経由しない）から取得しバイト数を厳密比較 ---
 fetch_origin_size() {
-  curl -s --max-time 20 -o /tmp/verify-deploy.body "$1" 2>/dev/null \
-    && wc -c < /tmp/verify-deploy.body | tr -d ' ' \
+  curl -s --max-time 20 -o "$TMP_DIR/body" "$1" 2>/dev/null \
+    && wc -c < "$TMP_DIR/body" | tr -d ' ' \
     || echo "-1"
 }
 
@@ -100,6 +102,12 @@ if [ "$BYTE_COMPARE" = "1" ]; then
     GOT=$(fetch_origin_size "$ORIGIN_URL")
     if [ "$GOT" = "-1" ]; then
       echo "[verify-deploy] attempt $attempt: 配信元に接続できません"
+      if [ "$attempt" -ge "$RETRIES" ]; then
+        echo "[verify-deploy] 接続できない状態が続いたため中止します" >&2
+        exit 1
+      fi
+      sleep "$RETRY_WAIT"
+      continue
     elif [ "$GOT" = "$LOCAL_SIZE" ]; then
       echo "[verify-deploy] attempt $attempt: 配信元 $GOT bytes = ローカル一致 ✓"
       break

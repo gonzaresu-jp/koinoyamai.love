@@ -55,11 +55,12 @@ unset AUTO_DEPLOY_CI_UNKNOWN_RETRY
 PROD_DIR="${AUTO_DEPLOY_PROD_DIR:-/var/www/html/koinoyamai.love}"
 STG_DIR="${AUTO_DEPLOY_STG_DIR:-/home/yuzuki/koinoyamai.love-test}"
 STATE_FILE="${AUTO_DEPLOY_STATE_FILE:-/var/lib/mai-push/auto-deploy-state.json}"
-LOCK_FILE="${AUTO_DEPLOY_LOCK_FILE:-/var/lib/mai-push/auto-deploy.lock}"
+LOCK_FILE="${AUTO_DEPLOY_LOCK_FILE:-/var/lib/mai-push/deploy.lock}"
 NODE_BIN="${NODE_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/node}"
 [ -x "$NODE_BIN" ] || NODE_BIN="node"
 SMOKE_TIMEOUT=15
 WORKER_HEALTH="http://127.0.0.1:3002/api/health/live"
+REQUIRED_CI_CHECKS="${AUTO_DEPLOY_REQUIRED_CI_CHECKS:-検査（scripts/ci/check.sh）}"
 
 log() { echo "[$(date '+%F %T')] $*"; }
 
@@ -120,8 +121,11 @@ state_get() {
 }
 save_state() { # lastDeployed failedCommit status [blockedCommit]
     mkdir -p "$(dirname "$STATE_FILE")"
+    local tmp
+    tmp="$(mktemp "${STATE_FILE}.XXXXXX")" || return 1
     printf '{"lastDeployedCommit":"%s","failedCommit":"%s","blockedCommit":"%s","status":"%s","lastAttempt":"%s"}\n' \
-        "$1" "$2" "${4:-}" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$STATE_FILE"
+        "$1" "$2" "${4:-}" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp" && mv -f "$tmp" "$STATE_FILE"
+    rm -f "$tmp"
 }
 if [ -f "$STATE_FILE" ]; then STATE_JSON="$(cat "$STATE_FILE")"; else STATE_JSON='{}'; fi
 
@@ -258,12 +262,21 @@ ci_status() {
     local errf try
     errf="$(mktemp)"
     for try in 1 2; do
-        if out="$(gh api "repos/$repo/commits/$sha/check-runs?per_page=100" \
-            --jq '[.check_runs[] | {s: .status, c: (.conclusion // "")}]
-                  | if length == 0 then "pending"
-                    elif any(.s != "completed") then "pending"
-                    elif all(.c == "success" or .c == "skipped" or .c == "neutral") then "success"
-                    else "failure" end' 2>"$errf")"; then
+        if raw="$(gh api "repos/$repo/commits/$sha/check-runs?per_page=100" 2>"$errf")"; then
+            case "$raw" in
+                pending|success|failure) out="$raw" ;;
+                *) out="$(printf '%s' "$raw" | REQUIRED_CI_CHECKS="$REQUIRED_CI_CHECKS" python3 -c '
+import json, os, sys
+d = json.load(sys.stdin)
+runs = d.get("check_runs", [])
+required = [x for x in os.environ.get("REQUIRED_CI_CHECKS", "").split(",") if x]
+names = {str(r.get("name", "")) for r in runs}
+if not runs or any(n not in names for n in required): print("pending")
+elif any(r.get("status") != "completed" for r in runs): print("pending")
+elif all(r.get("conclusion") in ("success", "skipped", "neutral") for r in runs): print("success")
+else: print("failure")
+ ' 2>>"$errf")" ;;
+            esac
             break
         fi
         out="__error__"
@@ -289,7 +302,8 @@ tree_dirty() { [ -n "$(git -C "$1" status --porcelain --untracked-files=no 2>/de
 #   reset が index.lock で失敗する場合は、git プロセスが存在せず 10 分以上残っている
 #   ロック（中断した git 操作の残骸）だけを取り除いて 1 回だけ再試行する。
 recover_phantom_index() { # dir
-    local dir="$1" lock="$1/.git/index.lock"
+    local dir="$1" lock
+    lock="$(git -C "$dir" rev-parse --git-path index.lock 2>/dev/null)" || return 1
     git -C "$dir" diff --quiet HEAD -- . 2>/dev/null || return 1
     if ! git -C "$dir" reset -q 2>/dev/null; then
         if [ -f "$lock" ] \
@@ -467,11 +481,13 @@ if tree_dirty "$STG_DIR"; then
         block_commit "staging-dirty" "Auto-Deploy: staging ツリーに未コミットの変更" "$STG_DIR に未コミットの変更があるため配置しません（消さないため）。コミット: $REMOTE_HEAD"
     fi
 fi
-git fetch origin main --quiet 2>&1
+if ! git fetch origin "$REMOTE_HEAD" --quiet 2>&1; then
+    block_commit "staging-fetch-failed" "Auto-Deploy: staging のコミット取得に失敗" "$REMOTE_HEAD を staging に取得できませんでした"
+fi
 STG_PREV="$(git rev-parse --abbrev-ref HEAD 2>/dev/null) @ $(git rev-parse --short HEAD 2>/dev/null)"
 # deploy-staging.sh と同じく、ローカルの staging ブランチに配置する（§14。今いるブランチを上書きしない）。
 # umask 002: 書き換わる webui/*.php が php-fpm から読めなくなる事故を防ぐ（§6.1）
-( umask 002; git checkout -q -B staging origin/main ) 2>&1 | tail -1
+( umask 002; git checkout -q -B staging "$REMOTE_HEAD" ) 2>&1 | tail -1
 if [ "$(git rev-parse HEAD 2>/dev/null)" != "$REMOTE_HEAD" ] || [ "$(git branch --show-current)" != "staging" ]; then
     block_commit "staging-checkout-failed" "Auto-Deploy: staging の切り替えに失敗" "staging ブランチを $REMOTE_HEAD にできませんでした（$STG_DIR）"
 fi
@@ -514,7 +530,7 @@ if [ "${BOT_BEFORE%% *}" = "online" ]; then
 else
     log "discord-bot は配置前に online ではない（${BOT_BEFORE:-不明}）ため、再起動・確認の対象にしない"
 fi
-if ! ( umask 002; git merge -q --ff-only origin/main ) 2>&1 | tail -1; then
+if ! ( umask 002; git merge -q --ff-only "$REMOTE_HEAD" ) 2>&1 | tail -1; then
     block_commit "prod-ff-failed" "Auto-Deploy: 本番を fast-forward できません" "コミット: $REMOTE_HEAD"
 fi
 if [ "$(git rev-parse HEAD)" != "$REMOTE_HEAD" ]; then
@@ -523,7 +539,9 @@ fi
 
 if ! "$NODE_BIN" scripts/deploy/check-node-modules-drift.js >/dev/null 2>&1; then
     log "WARNING: 本番の node_modules に乖離あり → npm-deploy.sh --apply を実行"
-    bash scripts/deploy/npm-deploy.sh --apply 2>&1 | tail -5
+    if ! bash scripts/deploy/npm-deploy.sh --apply 2>&1 | tail -5; then
+        fail_commit "npm-deploy-failed" "Auto-Deploy: 依存同期に失敗" "コミット: $REMOTE_HEAD\nnpm-deploy.sh が失敗したため本番を再起動しません。"
+    fi
 fi
 
 # 本番 API・ワーカー・discord-bot を再起動（各プロセスのコード変更をここで反映する）
@@ -544,6 +562,11 @@ else
         fail_commit "rollback-skipped" "Auto-Deploy: 本番 smoke test 失敗（自動ロールバックできず）" "コミット: $REMOTE_HEAD\\n本番の smoke test が失敗しましたが、配置後に本番ツリーが変わっていた（同時に動いた cron 等）ため、作業を消さないよう自動では戻していません。手動で確認してください（戻し先: $PREV_COMMIT）。"
     fi
     ( umask 002; git reset -q --hard "$PREV_COMMIT" ) 2>&1 | tail -1
+    if git diff --name-only "$PREV_COMMIT" "$REMOTE_HEAD" -- package-lock.json package.json | grep -q .; then
+        if ! bash scripts/deploy/npm-deploy.sh --apply 2>&1 | tail -5; then
+            fail_commit "rollback-deps-failed" "Auto-Deploy: ロールバック後の依存復元に失敗" "コミット: $REMOTE_HEAD\nロールバック先: $PREV_COMMIT"
+        fi
+    fi
     restart_prod
     # 戻した後も確かめる（node_modules の入れ替え等で、戻しても直らない場合がある）
     if prod_ok "production(rolled-back)"; then

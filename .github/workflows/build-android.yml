@@ -79,11 +79,12 @@ jobs:
           umask 077
           echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > mai_notification/local.properties
           printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > /tmp/keystore.jks
+          escape_java_property() { printf '%s' "$1" | sed 's/[\\:=]/\\&/g; s/ /\\ /g'; }
           {
             echo "storeFile=/tmp/keystore.jks"
-            echo "storePassword=$KEYSTORE_PW"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PW"
+            printf 'storePassword=%s\n' "$(escape_java_property "$KEYSTORE_PW")"
+            printf 'keyAlias=%s\n' "$(escape_java_property "$KEY_ALIAS")"
+            printf 'keyPassword=%s\n' "$(escape_java_property "$KEY_PW")"
           } > mai_notification/keystore.properties
           printf '%s' "$GOOGLE_SERVICES_B64" | tr -d '\r\n ' | base64 -d > mai_notification/app/google-services.json
 

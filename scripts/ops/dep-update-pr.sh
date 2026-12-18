@@ -10,7 +10,7 @@
 #   - npm test が失敗したら PR を作成しない
 #   - 既にオープンな dep-update PR がある場合はスキップ
 #   - 変更が無ければ何もしない
-set -uo pipefail
+set -Eeuo pipefail
 
 PROD_DIR="/var/www/html/koinoyamai.love"
 STG_DIR="/home/yuzuki/koinoyamai.love-test"
@@ -41,6 +41,16 @@ send_alert() {
 
 log() { echo "[$(date '+%F %T')] $*"; }
 
+# staging 本体を checkout / commit で動かさない。auto-deploy と共有するリポジトリ
+# から一時 worktree を切り出し、終了時に必ず破棄する。
+WORKTREE=""
+cleanup() {
+    if [ -n "$WORKTREE" ] && [ -d "$WORKTREE" ]; then
+        git -C "$STG_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true
+    fi
+}
+trap cleanup EXIT
+
 # --- 既にオープンな dep-update PR があるか確認 ---
 OPEN_PR=$(cd "$PROD_DIR" && gh pr list --state open --search "dep-update" --json number --jq '.[0].number' 2>/dev/null)
 if [ -n "$OPEN_PR" ] && [ "$OPEN_PR" != "null" ]; then
@@ -49,8 +59,11 @@ if [ -n "$OPEN_PR" ] && [ "$OPEN_PR" != "null" ]; then
 fi
 
 # --- npm audit を実行 ---
-cd "$STG_DIR" || { log "ERROR: STG_DIR not found"; exit 1; }
-AUDIT_JSON=$("$NPM_BIN" audit --json 2>/dev/null)
+WORKTREE="$(mktemp -d /tmp/dep-update.XXXXXX)"
+rmdir "$WORKTREE"
+git -C "$STG_DIR" worktree add --detach "$WORKTREE" HEAD >/dev/null
+cd "$WORKTREE"
+AUDIT_JSON=$("$NPM_BIN" audit --json 2>/dev/null || true)
 if [ -z "$AUDIT_JSON" ]; then
     log "npm audit の出力が空です。スキップ。"
     exit 0
@@ -70,7 +83,10 @@ fi
 # --- npm audit fix (non-force) を実行 ---
 log "npm audit fix を実行..."
 BEFORE_HASH=$(md5sum package.json package-lock.json 2>/dev/null | md5sum)
-"$NPM_BIN" audit fix 2>&1 | tail -5
+if ! "$NPM_BIN" audit fix 2>&1 | tail -5; then
+    log "npm audit fix が失敗しました"
+    exit 1
+fi
 AFTER_HASH=$(md5sum package.json package-lock.json 2>/dev/null | md5sum)
 
 if [ "$BEFORE_HASH" = "$AFTER_HASH" ]; then
@@ -94,7 +110,6 @@ log "npm test: PASS"
 
 # --- ブランチ作成 → commit → push → PR ---
 BRANCH="dep-update-$(date +%Y%m%d)"
-cd "$STG_DIR" || exit 1
 git checkout -b "$BRANCH" 2>&1 | tail -1
 git add package.json package-lock.json
 git -c user.name="opencode" -c user.email="opencode@local" commit -q -m "fix(deps): npm audit fix で脆弱性を修正
@@ -120,8 +135,5 @@ security-watch が検出した脆弱性を \`npm audit fix\`（--force なし）
 log "PR 作成: $PR_URL"
 send_alert "WARN" "Dep-Update: PR 作成" "脆弱性修正の PR を作成しました。\\nhigh=$HIGH_COUNT critical=$CRIT_COUNT\\n$PR_URL\\nレビューしてください。"
 
-# staging ツリーを元に戻す
-cd "$STG_DIR"
-git checkout staging 2>/dev/null || git checkout main 2>/dev/null
 log "=== 完了 ==="
 exit 0

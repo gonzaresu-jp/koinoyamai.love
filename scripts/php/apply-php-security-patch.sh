@@ -66,7 +66,7 @@ ORIGIN="http://127.0.0.1:1717"     # 本番 vhost 直叩き（AGENTS.md §6.1 �
 PUBLIC_URL="https://koinoyamai.love"
 STATE_DIR="/var/lib/mai-push"
 SURY_LIST="/etc/apt/sources.list.d/php.list"
-SURY_KEYRING_DEB="/tmp/debsuryorg-archive-keyring.deb"
+SURY_KEYRING_TMP=""
 
 log()  { echo "[$(date '+%F %T')] $*"; }
 warn() { echo "  ! $*" >&2; }
@@ -260,6 +260,10 @@ if [ "$ROUTE" = "ppa" ]; then
   echo "  - sury PPA を追加（公式手順: packages.sury.org/php/README.txt）"
   export DEBIAN_FRONTEND=noninteractive
   if [ ! -f "$SURY_LIST" ]; then
+    SURY_KEYRING_TMP="$(mktemp -d /tmp/mai-push-sury.XXXXXX)"
+    chmod 700 "$SURY_KEYRING_TMP"
+    trap 'rm -rf "$SURY_KEYRING_TMP"' EXIT
+    SURY_KEYRING_DEB="$SURY_KEYRING_TMP/debsuryorg-archive-keyring.deb"
     curl -fsSL --max-time 60 -o "$SURY_KEYRING_DEB" https://packages.sury.org/debsuryorg-archive-keyring.deb \
       || die "sury の keyring を取得できません"
     dpkg -i "$SURY_KEYRING_DEB" >/dev/null || die "sury keyring の導入に失敗しました"

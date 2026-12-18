@@ -6,6 +6,10 @@ set -uo pipefail
 
 BASE="/var/www/html/koinoyamai.love"
 BACKUP_DIR="/var/lib/mai-push/backups"
+LOCK_FILE="${BACKUP_VERIFY_LOCK_FILE:-/var/lib/mai-push/verify-backup.lock}"
+mkdir -p "$(dirname "$LOCK_FILE")" || exit 1
+exec 9>"$LOCK_FILE" || exit 1
+flock -n 9 || { echo "[$(date '+%F %T')] another backup verification is running" >&2; exit 0; }
 SQLITE_BIN=$(command -v sqlite3 || echo /usr/bin/sqlite3)
 NODE_BIN="${NODE_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/node}"
 [ -x "$NODE_BIN" ] || NODE_BIN="node"
@@ -37,8 +41,7 @@ if [ -z "$LATEST" ]; then
     exit 1
 fi
 
-TMP_DIR="/tmp/scratchpad"
-mkdir -p "$TMP_DIR" || {
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/verify-backup.XXXXXX")" || {
     send_alert "ERROR" "Backup Verify: 一時ディレクトリ作成失敗" "ディレクトリを作成できませんでした: $TMP_DIR"
     echo "[$(date '+%F %T')] ERROR: mkdir -p failed for $TMP_DIR" >&2
     exit 1
@@ -48,7 +51,7 @@ TMPDB=$(mktemp "$TMP_DIR/verify-backup-XXXXXX.db") || {
     echo "[$(date '+%F %T')] ERROR: mktemp failed in $TMP_DIR" >&2
     exit 1
 }
-trap 'rm -f "$TMPDB"' EXIT
+trap 'rm -rf "$TMP_DIR"' EXIT
 
 # 1. コピーして整合性チェック
 if ! cp "$LATEST" "$TMPDB"; then
@@ -77,5 +80,10 @@ done
 # 3. 行数の確認（0件は異常）
 NOTIF_COUNT=$("$SQLITE_BIN" "$TMPDB" "SELECT COUNT(*) FROM notifications;" 2>&1)
 MINUTES_COUNT=$("$SQLITE_BIN" "$TMPDB" "SELECT COUNT(*) FROM video_minutes;" 2>&1)
+if ! [[ "$NOTIF_COUNT" =~ ^[0-9]+$ ]] || ! [[ "$MINUTES_COUNT" =~ ^[0-9]+$ ]] || [ "$NOTIF_COUNT" -le 0 ] || [ "$MINUTES_COUNT" -le 0 ]; then
+    send_alert "ERROR" "Backup Verify: 主要テーブルが空" "ファイル: $(basename "$LATEST")\\nnotifications=$NOTIF_COUNT video_minutes=$MINUTES_COUNT"
+    echo "[$(date '+%F %T')] ERROR: empty primary tables" >&2
+    exit 1
+fi
 
 echo "[$(date '+%F %T')] verify-backup OK: $(basename "$LATEST") tables=$TABLE_COUNT notifications=$NOTIF_COUNT minutes=$MINUTES_COUNT integrity=ok"

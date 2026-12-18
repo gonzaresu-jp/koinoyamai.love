@@ -44,7 +44,7 @@ count_errors() {
     local log_file="$PM2_LOG_DIR/${proc}-error.log"
     local count=0
     if [ -f "$log_file" ]; then
-        count=$(grep -cE "$ERROR_PATTERNS" "$log_file" 2>/dev/null || true)
+        count=$(awk -v d="$(date '+%Y-%m-%d')" '$0 ~ "^\\[" d {print}' "$log_file" | grep -cE "$ERROR_PATTERNS" 2>/dev/null || true)
         count=${count:-0}
     fi
     # ローテートされたファイルも確認（過去24時間以内にローテートされたもの）
@@ -53,7 +53,7 @@ count_errors() {
         # ファイルの mtime が 1 日以内なら含める
         if find "$rotated" -mtime -2 2>/dev/null | grep -q .; then
             local rc
-            rc=$(grep -cE "$ERROR_PATTERNS" "$rotated" 2>/dev/null || true)
+            rc=$(awk -v d="$(date '+%Y-%m-%d')" '$0 ~ "^\\[" d {print}' "$rotated" | grep -cE "$ERROR_PATTERNS" 2>/dev/null || true)
             rc=${rc:-0}
             count=$((count + rc))
         fi

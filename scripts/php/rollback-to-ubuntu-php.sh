@@ -63,6 +63,19 @@ CUR_PHP="$(php -v 2>/dev/null | head -1 || echo '(unknown)')"
 echo "  現在のバージョン : $CUR_PKG"
 echo "  php -v           : $CUR_PHP"
 
+# 早期終了経路でも使うため、最初の呼び出しより前に定義する。
+retire_sury_keyring() {
+  local bak_dir="$1" k
+  for k in /etc/apt/trusted.gpg.d/*sury* /etc/apt/trusted.gpg.d/*ondrej*; do
+    [ -f "$k" ] || continue
+    mv "$k" "$bak_dir/" 2>/dev/null || echo "  [WARN] 鍵の退置に失敗: $k" >&2
+  done
+  if dpkg-query -W -f='${Status}' debsuryorg-archive-keyring 2>/dev/null | grep -q "install ok installed"; then
+    DEBIAN_FRONTEND=noninteractive apt-get remove -y --purge debsuryorg-archive-keyring >/dev/null 2>&1 || \
+      echo "  [WARN] debsuryorg-archive-keyring の purge に失敗しました" >&2
+  fi
+}
+
 # PPA 検出は **ファイル名ではなく内容**で行う（`php-*` 等の無関係な
 # third-party/universe リストまで rm しないため）。
 find_ppa_files() {

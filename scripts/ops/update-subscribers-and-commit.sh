@@ -25,6 +25,12 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
+# auto-deploy / nginx maintenance / その他の本番ツリー変更と同じ排他区間を使う。
+DEPLOY_LOCK_FILE="${DEPLOY_LOCK_FILE:-/var/lib/mai-push/deploy.lock}"
+mkdir -p "$(dirname "$DEPLOY_LOCK_FILE")" || exit 1
+exec 9>"$DEPLOY_LOCK_FILE" || exit 1
+flock -n 9 || { echo "[subscribers-commit] 他のデプロイ処理が実行中のためスキップ"; exit 0; }
+
 NODE_BIN="/home/yuzuki/.nvm/versions/node/v24.22.3/bin/node"
 LOG_PREFIX="[subscribers-commit]"
 

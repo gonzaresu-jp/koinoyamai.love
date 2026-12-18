@@ -123,9 +123,9 @@ start_app() {
 start_app_old() {
   # 失敗時に旧 interpreter に戻す
   local name="$1" kind="$2" script="$3" cwd="$4"; shift 4
-  case "$kind" in
+    case "$kind" in
     eco)
-      ( cd "$cwd" && pm2 start ecosystem.config.js --only "$name" >/dev/null 2>&1 )
+      ( cd "$cwd" && pm2 start ecosystem.config.js --only "$name" --interpreter "$OLD_NODE" >/dev/null 2>&1 )
       ;;
     npm)
       ( cd "$cwd" && DEV_PORT=5000 pm2 start "$script" --name "$name" --cwd "$cwd" \

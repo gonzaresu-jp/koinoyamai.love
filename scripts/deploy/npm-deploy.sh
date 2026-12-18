@@ -83,6 +83,22 @@ if [ "$APPLY" -eq 0 ]; then
   exit 0
 fi
 
+# 停止前に登録する。停止ループ自身の失敗・中断でも復旧を保証する。
+restore_pm2() {
+  local st=$?
+  if [ -n "${STOPPED:-}" ]; then
+    echo "==> 復旧: 停止していたアプリを再起動します（exit=$st）" >&2
+    for app in $STOPPED; do
+      pm2 start ecosystem.config.js --only "$app" --update-env >/dev/null 2>&1 || true
+    done
+    pm2 save >/dev/null 2>&1 || true
+    STOPPED=""
+  fi
+  [ -n "${LOCK_BACKUP:-}" ] && rm -f "$LOCK_BACKUP"
+  exit "$st"
+}
+trap restore_pm2 EXIT
+
 # --- 2. pm2 を停止 ---
 APPS="$(echo "$("$NODE_BIN" -e '
 const eco = require("./ecosystem.config.js");
@@ -97,31 +113,15 @@ for app in $APPS; do
   fi
 done
 
-# 停止した後は「どのステップで失敗しても必ず再起動する」。
-# 2026-10-23 実測: 検証ステップ（下のロード確認）が exit 1 したとき、
-# 再起動の前にスクリプトが終了して **本番 3 プロセスが止まったまま**になった。
-# trap を EXIT に掛けることで、検証失敗・構文エラー・中断（Ctrl+C）でも復旧する。
-restore_pm2() {
-  local st=$?
-  if [ -n "${STOPPED:-}" ]; then
-    echo "==> 復旧: 停止していたアプリを再起動します（exit=$st）" >&2
-    for app in $STOPPED; do
-      pm2 start ecosystem.config.js --only "$app" --update-env >/dev/null 2>&1 || true
-    done
-    pm2 save >/dev/null 2>&1 || true
-    STOPPED=""
-  fi
-  exit "$st"
-}
-trap restore_pm2 EXIT
-
 # --- 3. npm install ---
 echo "==> npm install（Node $(basename "$(dirname "$NODE_BIN")")）"
 export PATH="$(dirname "$NODE_BIN"):$PATH"
+LOCK_BACKUP="$(mktemp)"
+cp -p package-lock.json "$LOCK_BACKUP"
 if ! npm install 2>&1 | tail -5; then
   echo "[NG] npm install に失敗しました" >&2
   echo "==> 復旧: lockfile を戻して再インストールします（再起動は EXIT の trap が行います）" >&2
-  (umask 002; git checkout -- package-lock.json) 2>/dev/null || true
+  (umask 002; cp -p "$LOCK_BACKUP" package-lock.json) 2>/dev/null || true
   npm install >/dev/null 2>&1 || true
   exit 1
 fi

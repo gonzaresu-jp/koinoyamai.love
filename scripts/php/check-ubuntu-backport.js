@@ -50,6 +50,17 @@ function run(cmd, args) {
   }
 }
 
+function debianGt(a, b) {
+  if (!a) return false;
+  if (!b) return true;
+  try {
+    execFileSync('dpkg', ['--compare-versions', a, 'gt', b], { stdio: 'ignore' });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function fetch(url) {
   return new Promise((resolve, reject) => {
     https.get(url, { headers: { 'User-Agent': 'mai-push-php-backport-check/1.0' } }, (res) => {
@@ -70,7 +81,7 @@ async function fixedVersionFromTracker(cve) {
   const text = res.body.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   const m = text.match(/8\.3\.6-0ubuntu0\.24\.04\.\d+/g);
   if (!m || m.length === 0) return null;
-  return m.sort()[m.length - 1];
+  return m.reduce((best, v) => debianGt(v, best) ? v : best, '');
 }
 
 /** apt が持つ noble-security の php8.3-fpm 版 */
@@ -115,7 +126,7 @@ function usingUpstreamBuild() {
     log('[ERR] 修正版を特定できませんでした（監視失敗）');
     process.exit(1);
   }
-  const want = fixed.sort()[fixed.length - 1];
+  const want = fixed.reduce((best, v) => debianGt(v, best) ? v : best, '');
   const have = nobleSecurityVersion();
   log(`トラッカーの修正版: ${want} / noble-security の実在版: ${have || '不明'}`);
   if (!have) {

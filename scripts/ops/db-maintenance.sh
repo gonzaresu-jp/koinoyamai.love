@@ -7,6 +7,10 @@ set -uo pipefail
 BASE="/var/www/html/koinoyamai.love"
 DB_PATH="$BASE/data.db"
 SQLITE_BIN=$(command -v sqlite3 || echo /usr/bin/sqlite3)
+LOCK_FILE="${DB_MAINTENANCE_LOCK_FILE:-/var/lib/mai-push/db-maintenance.lock}"
+mkdir -p "$(dirname "$LOCK_FILE")" || exit 1
+exec 9>"$LOCK_FILE" || exit 1
+flock -n 9 || { echo "[$(date '+%F %T')] another DB maintenance is running" >&2; exit 0; }
 
 env_val() {
     grep -m1 "^$1=" "$BASE/.env" 2>/dev/null | cut -d= -f2- | tr -d "\"'" | tr -d ' \r\n'
@@ -50,7 +54,7 @@ if [ $? -ne 0 ]; then
 fi
 
 # 3. VACUUM（ファイルサイズ縮小・断片化解消）
-"$SQLITE_BIN" "$DB_PATH" "VACUUM;" 2>&1
+"$SQLITE_BIN" "$DB_PATH" ".timeout 8000" "VACUUM;" 2>&1
 if [ $? -ne 0 ]; then
     send_alert "ERROR" "DB Maintenance: VACUUM 失敗" "DB: $DB_PATH"
     echo "[$(date '+%F %T')] ERROR: VACUUM failed" >&2
