@@ -546,7 +546,7 @@ function fetchHistoryMore($logsEl, $statusEl) {
 }
 
 function initPlatformSettingsUI($toggleNotify) {
-    const platformButtons = document.querySelectorAll('#platform-settings button');
+    const platformButtons = document.querySelectorAll('#platform-settings > .platform-settings-list > li > button.platform-setting-button');
     
     platformButtons.forEach(button => {
         button.addEventListener('click', async () => {
@@ -813,7 +813,8 @@ async function loadPlatformSettingsUIFromServer($toggleNotify) {
     if (res && res.ok && res.settings) {
       applySettingsToUI(res.settings);
       if ($toggleNotify) {
-        const anyOn = Object.values(res.settings).some(v => !!v);
+        const keys = ['twitcasting', 'youtube', 'youtubeCommunity', 'fanbox', 'twitterMain', 'twitterSub', 'milestone', 'schedule', 'gipt', 'twitch', 'bilibili'];
+        const anyOn = keys.some(key => !!res.settings?.[key]);
         $toggleNotify.checked = anyOn;
         updatePlatformSettingsVisibility(anyOn);
         updateToggleImage();
@@ -1187,12 +1188,6 @@ function initLogFilterSettings($toggleNotify) {
 
 // --- Main Execution ---
 document.addEventListener('DOMContentLoaded', async () => {
-    // 計画メンテナンス告知は終了時刻を過ぎたら非表示
-    const $maintenanceNotice = document.getElementById('maintenance-notice');
-    if ($maintenanceNotice && Date.now() >= Date.parse('2026-12-19T15:00:00+09:00')) {
-        $maintenanceNotice.hidden = true;
-    }
-
     const $toggleNotify = document.getElementById('toggle-notify');
     const $logs = document.getElementById('logs');
     const $status = document.getElementById('status');
@@ -1202,7 +1197,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     console.log('[Main] 初期化開始');
 
     function areAllPlatformsDisabled(settings) {
-        return Object.values(settings).every(v => !v);
+        const keys = ['twitcasting', 'youtube', 'youtubeCommunity', 'fanbox', 'twitterMain', 'twitterSub', 'milestone', 'schedule', 'gipt', 'twitch', 'bilibili'];
+        return keys.every(key => !settings?.[key]);
     }
 
     if (!$logs || !$status) {
@@ -1223,7 +1219,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const serverResult = await loadPlatformSettingsUIFromServer($toggleNotify);
     if (serverResult && serverResult.applied && serverResult.settings) {
         const settings = serverResult.settings;
-        const anyOn = Object.values(settings).some(v => !!v);
+        const keys = ['twitcasting', 'youtube', 'youtubeCommunity', 'fanbox', 'twitterMain', 'twitterSub', 'milestone', 'schedule', 'gipt', 'twitch', 'bilibili'];
+        const anyOn = keys.some(key => !!settings?.[key]);
         $toggleNotify.checked = anyOn;
         updatePlatformSettingsVisibility(anyOn);
         updateToggleImage();

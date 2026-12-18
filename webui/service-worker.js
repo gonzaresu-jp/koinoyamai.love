@@ -16,8 +16,7 @@ const urlsToCache = [
 
 console.log(`[SW ${VERSION}] ========== Service Worker loaded ==========`);
 
-// 二重通知防止
-let isProcessingPush = false;
+// 二重通知防止（同時実行を止めず、ハッシュ単位で重複排除する）
 const processedNotifications = new Map();
 const NOTIFICATION_CACHE_TIME = 60000; // 60秒
 
@@ -214,7 +213,10 @@ self.addEventListener('fetch', (event) => {
         event.waitUntil((async () => {
           try {
             const fresh = await fetch(req);
-            if (fresh && fresh.ok) await cache.put(req, fresh.clone());
+            if (fresh && fresh.status === 200) {
+              try { await cache.put(req, fresh.clone()); }
+              catch (err) { console.warn(`[SW ${VERSION}] image cache update failed`, req.url, err); }
+            }
           } catch {
             // ignore
           }
@@ -225,7 +227,10 @@ self.addEventListener('fetch', (event) => {
       // キャッシュが無ければネットワーク→成功なら保存
       try {
         const fresh = await fetch(req);
-        if (fresh && fresh.ok) await cache.put(req, fresh.clone());
+        if (fresh && fresh.status === 200) {
+          try { await cache.put(req, fresh.clone()); }
+          catch (err) { console.warn(`[SW ${VERSION}] image cache write failed`, req.url, err); }
+        }
         return fresh;
       } catch (err) {
         console.warn(`[SW ${VERSION}] image fetch failed`, req.url, err);
@@ -270,12 +275,6 @@ self.addEventListener('fetch', (event) => {
 // ---------- push ----------
 self.addEventListener('push', event => {
   console.log(`[SW ${VERSION}] ========== PUSH EVENT RECEIVED ==========`);
-
-  if (isProcessingPush) {
-    console.warn(`[SW ${VERSION}] ⚠️ Already processing push, ignoring duplicate`);
-    return;
-  }
-  isProcessingPush = true;
 
   event.waitUntil((async () => {
     try {
@@ -363,9 +362,6 @@ self.addEventListener('push', event => {
 
     } catch (err) {
       console.error(`[SW ${VERSION}] ❌ push handler failed`, err);
-    } finally {
-      // 連続push対策のロック解除
-      isProcessingPush = false;
     }
   })());
 });

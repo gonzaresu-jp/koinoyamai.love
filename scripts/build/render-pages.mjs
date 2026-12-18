@@ -75,6 +75,24 @@ function expandVersions(text) {
 }
 
 /**
+ * ページ元に書ける差し込み記法だけを許可する。
+ * 履歴・アーカイブ・更新ログなどの本文は外部データなので、これらを展開した
+ * 後に {{...}} を探すと本文中の文字列までテンプレートと誤認してしまう。
+ */
+function assertTemplateSkeleton(text, file, meta) {
+  const allowed = new Set(["{{logs}}"]);
+  if (meta.runtime === "history") allowed.add("{{history}}");
+  if (meta.runtime === "archive") allowed.add("{{archive}}");
+  if (meta.faq) allowed.add("{{faq}}");
+  const unresolved = [...text.matchAll(/\{\{[^}]*\}\}|<!--dl-[^>]*-->/g)]
+    .map((m) => m[0])
+    .filter((token) => !(meta.download && (token.startsWith("{{dl:") || token.startsWith("<!--dl-"))) && !allowed.has(token));
+  if (unresolved.length) {
+    throw new Error(`${file}: 未対応の差し込み ${unresolved[0]} が残っています`);
+  }
+}
+
+/**
  * 更新履歴（webui/updatelogs.json）。新しい順の配列で、各要素は
  *   { "date": "YYYY-MM-DD", "lines"?: "59,112", "details": { "fix"|"add"|"change": [文字列…] } | [文字列…], "image"?: "/x.png",
  *     "evaluation"?: { "total": 3.9, "target": 4.0, "previous"?: 3.39, "summary"?: "…", "link"?: "https://…",
@@ -736,9 +754,11 @@ export function renderPage(file, { runtime = null } = {}) {
   let out = expandVersions(body);
   if (out.includes("{{header}}")) out = out.replace("{{header}}", () => renderPhpPartial("header.php").trimEnd());
   if (out.includes("{{footer}}")) out = out.replace("{{footer}}", () => renderPhpPartial("footer.php").trimEnd());
-  if (out.includes("{{logs}}")) out = out.replace("{{logs}}", () => renderLogsBody());
+  // 外部本文を差し込む前に、ページ元のテンプレート骨格だけ検証する。
+  assertTemplateSkeleton(out, file, meta);
   // 実行時ページ（meta.runtime）… Node が最新の JSON で書き出す。runtime が null ならデータ無しの控え（fallback）
   let runtimeHead = "";
+  if (out.includes("{{logs}}")) out = out.replace("{{logs}}", () => renderLogsBody());
   if (meta.runtime === "history") {
     out = out.replace("{{history}}", () => renderHistorySsr(runtime?.history ?? null));
   } else if (meta.runtime === "archive") {
@@ -785,7 +805,6 @@ export function renderPage(file, { runtime = null } = {}) {
     });
     downloadHead = `<script type="application/ld+json">${dl.jsonLd}</script>\n`;
   }
-  if (/\{\{[^}]*\}\}|<!--dl-/.test(out)) throw new Error(`${file}: 未対応の差し込み {{…}} が残っています`);
   if (/<\?/.test(out)) throw new Error(`${file}: PHP 構文が残っています`);
   const head = (meta.rawHead != null ? expandVersions(meta.rawHead) + "\n" : renderHead(meta)) + faqHead + downloadHead + runtimeHead + expandVersions(meta.headTail ?? "");
   if (meta.bare) {

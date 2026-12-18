@@ -42,6 +42,9 @@
     twitch:           'toggle-twitch',
     bilibili:         'toggle-bilibili',
   };
+  const OSHI_DATE_STORAGE_KEY = 'maistart_date';
+  let initialSettingsSyncComplete = false;
+  let isApplyingRemoteState = false;
 
   // =========================================================
   // UIから現在の設定を読み取る（settingsService.getPlatformSettings と同等）
@@ -111,25 +114,30 @@
 
       const settings = await res.json();
 
-      // localStorage に書き込む（main.js が参照する場所）
+      isApplyingRemoteState = true;
       try {
-        localStorage.setItem('platformSettings', JSON.stringify(settings));
-      } catch {}
+        // localStorage に書き込む（main.js が参照する場所）
+        try {
+          localStorage.setItem('platformSettings', JSON.stringify(settings));
+        } catch {}
 
-      // UIボタンに反映
-      applySettingsToUI(settings);
+        // UIボタンに反映
+        applySettingsToUI(settings);
 
-      // フィルター設定も同期（filterService.js が window に公開しているグローバル関数を利用）
-      if (typeof window.syncFilterWithNotificationSettings === 'function' &&
-          typeof window.applyFilterSettingsToUI === 'function') {
-        const synced = window.syncFilterWithNotificationSettings();
-        window.applyFilterSettingsToUI(synced);
-        if (typeof window.saveFilterSettings === 'function') {
-          window.saveFilterSettings(synced);
+        // フィルター設定も同期（filterService.js が window に公開しているグローバル関数を利用）
+        if (typeof window.syncFilterWithNotificationSettings === 'function' &&
+            typeof window.applyFilterSettingsToUI === 'function') {
+          const synced = window.syncFilterWithNotificationSettings();
+          window.applyFilterSettingsToUI(synced);
+          if (typeof window.saveFilterSettings === 'function') {
+            window.saveFilterSettings(synced);
+          }
         }
-      }
-      if (typeof window.applyLogFiltering === 'function') {
-        window.applyLogFiltering();
+        if (typeof window.applyLogFiltering === 'function') {
+          window.applyLogFiltering();
+        }
+      } finally {
+        isApplyingRemoteState = false;
       }
 
       window.__userNotificationSettings = settings;
@@ -149,7 +157,9 @@
     if (!platformSettingsEl) return;
 
     // platform-settings リスト内のボタンクリックを委譲で監視
-    platformSettingsEl.addEventListener('click', () => {
+    platformSettingsEl.addEventListener('click', (event) => {
+      const btn = event.target?.closest?.('#platform-settings > .platform-settings-list > li > button.platform-setting-button');
+      if (!btn || !initialSettingsSyncComplete || isApplyingRemoteState) return;
       // クリック後にUIが更新されるのを1tick待ってから同期
       setTimeout(syncCurrentSettingsToServer, 0);
     }, true); // capture で先に受け取る
@@ -158,7 +168,7 @@
   }
 
   async function syncCurrentSettingsToServer() {
-    if (!window.__authUser) return;
+    if (!window.__authUser || !initialSettingsSyncComplete || isApplyingRemoteState) return;
 
     const settings  = readSettingsFromUI();
     const clientId  = localStorage.getItem('clientId') || '';
@@ -213,13 +223,18 @@
 
       input.value = oshi_since;
 
-      // localStorage にも書き込む（count-days.js が参照しているキーに合わせる）
-      try { localStorage.setItem('oshiSince', oshi_since); } catch {}
+      // count-days.js と同じキー・ローカル日付基準を使う
+      try { localStorage.setItem(OSHI_DATE_STORAGE_KEY, oshi_since); } catch {}
 
       // count-days.js が change イベントを監視していれば自動再計算される
       // 監視していない場合のため dispatchEvent で強制トリガー
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-      input.dispatchEvent(new Event('input',  { bubbles: true }));
+      isApplyingRemoteState = true;
+      try {
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        input.dispatchEvent(new Event('input',  { bubbles: true }));
+      } finally {
+        isApplyingRemoteState = false;
+      }
 
       // count-days.js が window.updateOshiDays() を公開していれば直接呼ぶ
       if (typeof window.updateOshiDays === 'function') {
@@ -229,7 +244,8 @@
       // #days-to-meet が変わっていなければ自前で計算して更新（フォールバック）
       const daysEl = document.getElementById('days-to-meet');
       if (daysEl) {
-        const start = new Date(oshi_since);
+        const [year, month, day] = oshi_since.split('-').map(Number);
+        const start = new Date(year, month - 1, day);
         const today = new Date();
         today.setHours(0, 0, 0, 0);
         const days = Math.floor((today - start) / 86400000);
@@ -253,7 +269,7 @@
     let saveTimer = null;
 
     input.addEventListener('change', async () => {
-      if (!window.__authUser) return;
+      if (!window.__authUser || isApplyingRemoteState) return;
 
       const date = input.value; // YYYY-MM-DD
       if (!date) return;
@@ -298,6 +314,8 @@
 
     if (!user) {
       // 未ログイン：何もしない（既存フローそのまま）
+      initialSettingsSyncComplete = true;
+      window.__authSettingsSyncComplete = true;
       console.log('[auth-bridge] 未ログイン - 既存フローを使用');
       return;
     }
@@ -305,10 +323,15 @@
     console.log('[auth-bridge] ログイン確認:', user.display_name || user.email);
 
     // ログイン済み：サーバー設定でUIを上書き（サーバーを正とする）
-    await loadAndApplyUserSettings();
+    try {
+      await loadAndApplyUserSettings();
 
-    // 推し始め日付をサーバーから取得して反映
-    await loadAndApplyOshiDate();
+      // 推し始め日付をサーバーから取得して反映
+      await loadAndApplyOshiDate();
+    } finally {
+      initialSettingsSyncComplete = true;
+      window.__authSettingsSyncComplete = true;
+    }
   }
 
   if (document.readyState === 'loading') {
