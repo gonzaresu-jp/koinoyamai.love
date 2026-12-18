@@ -14,6 +14,11 @@ const androidSendTestLimiter = rateLimit({
   message: { error: "Too many test notifications, please try again later." },
 });
 
+/** エミュレータ端末名か（統計から自動除外する） */
+function isEmulatorDeviceName(name) {
+  return /sdk_gphone|emulator|generic_x86|goldfish|ranchu/i.test(String(name || ""));
+}
+
 function register(app, db) {
   const { parseAndMergePlatformSettings } = notif;
 
@@ -38,15 +43,17 @@ function register(app, db) {
     if (trimmedToken.length < 20 || trimmedToken.length > 4096) return res.status(400).json({ error: "invalid fcmToken" });
     const mergedSettings = settings ? parseAndMergePlatformSettings(settings) : { ...ctx.DEFAULT_PLATFORM_SETTINGS };
     const settingsJson = JSON.stringify(mergedSettings);
-    const upsertSql = `INSERT INTO android_devices (client_id, fcm_token, device_name, settings_json, updated_at, last_seen_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(fcm_token) DO UPDATE SET client_id = excluded.client_id, device_name = excluded.device_name, settings_json = excluded.settings_json, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP`;
-    const params = [trimmedClientId, trimmedToken, trimmedDeviceName, settingsJson];
+    // エミュレータは is_debug=1 で登録。手動で付けたフラグは再登録で消さない（MAX）。
+    const isDebug = isEmulatorDeviceName(trimmedDeviceName) ? 1 : 0;
+    const upsertSql = `INSERT INTO android_devices (client_id, fcm_token, device_name, settings_json, updated_at, last_seen_at, is_debug) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?) ON CONFLICT(fcm_token) DO UPDATE SET client_id = excluded.client_id, device_name = excluded.device_name, settings_json = excluded.settings_json, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP, is_debug = MAX(COALESCE(android_devices.is_debug, 0), excluded.is_debug)`;
+    const params = [trimmedClientId, trimmedToken, trimmedDeviceName, settingsJson, isDebug];
     function linkUser() { if (req.userId) db.run("UPDATE android_devices SET user_id = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE fcm_token = ?", [req.userId, trimmedToken]); }
     db.run(upsertSql, params, function (err) {
       if (!err) { linkUser(); return res.json({ success: true, message: "Android device registered" }); }
       db.run("UPDATE android_devices SET client_id = ?, device_name = ?, settings_json = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE fcm_token = ?", [trimmedClientId, trimmedDeviceName, settingsJson, trimmedToken], function (updateErr) {
         if (updateErr) return res.status(500).json({ error: "DB error", detail: updateErr.message });
         if (this.changes > 0) { linkUser(); return res.json({ success: true, message: "Android device updated" }); }
-        db.run("INSERT INTO android_devices (client_id, fcm_token, device_name, settings_json, updated_at, last_seen_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", params, function (insertErr) {
+        db.run("INSERT INTO android_devices (client_id, fcm_token, device_name, settings_json, updated_at, last_seen_at, is_debug) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)", params, function (insertErr) {
           if (insertErr) return res.status(500).json({ error: "DB error", detail: insertErr.message });
           linkUser();
           res.json({ success: true, message: "Android device registered" });
@@ -107,4 +114,4 @@ function register(app, db) {
   });
 }
 
-module.exports = { register };
+module.exports = { register, isEmulatorDeviceName };

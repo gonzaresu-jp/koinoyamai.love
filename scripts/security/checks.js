@@ -495,6 +495,27 @@ async function checkPhp(opts) {
 
   const missing = Array.from(needed.keys()).filter((c) => !covered.has(c)).sort();
 
+  // sury（packages.sury.org）パッケージは upstream のバージョン文字列そのままで配布される。
+  // 判定はバージョン比較で完結し（base 以上は needed に入らない）、Ubuntu tracker は無関係。
+  // tracker を引くと 404/504 のノイズが detail を埋めるだけなので引かない。
+  const isSury = /debsuryorg/.test(String(o.pkgVersion || ""));
+  if (isSury) {
+    const findingsSury = Array.from(needed.keys()).filter((c) => !covered.has(c)).sort()
+      .map((cve) => {
+        const info = needed.get(cve);
+        return finding(`php:${cve}`, "critical", "php",
+          `PHP 8.3: ${cve} が未適用`,
+          `upstream ${info.version}（${info.date || "日付不明"}）で修正。導入中は ${base}（sury）。` +
+          "sury リポジトリの更新で解消します。");
+      });
+    return {
+      source: "php",
+      status: findingsSury.length ? "degraded" : "ok",
+      summary: findingsSury.length ? `要対応 ${findingsSury.length} 件` : "対応済み",
+      findings: findingsSury,
+    };
+  }
+
   // upstream の changelog に CVE がある = この環境に影響する、とは限らない。
   // （Windows 専用の不具合や、noble の 8.3.6 には混入していない不具合がある。）
   // Ubuntu の CVE トラッカーで「対象外」と判定されたものは info に落とし、

@@ -102,10 +102,12 @@ module.exports = {
 
     // 購読者数: 推定の埋め戻しとスナップショット
     await new Promise((r) => mem.run(`CREATE TABLE subscriptions (id INTEGER PRIMARY KEY, created_at DATETIME)`, [], r));
-    await new Promise((r) => mem.run(`CREATE TABLE android_devices (id INTEGER PRIMARY KEY, created_at DATETIME)`, [], r));
+    await new Promise((r) => mem.run(`CREATE TABLE android_devices (id INTEGER PRIMARY KEY, created_at DATETIME, is_debug INTEGER DEFAULT 0)`, [], r));
     const ago = (d) => new Date(Date.now() - d * 86400000).toISOString().replace("T", " ").slice(0, 19);
     for (const d of [10, 5, 5, 1]) await new Promise((r) => mem.run("INSERT INTO subscriptions (created_at) VALUES (?)", [ago(d)], r));
     await new Promise((r) => mem.run("INSERT INTO android_devices (created_at) VALUES (?)", [ago(3)], r));
+    // デバッグ端末は購読者統計に数えない
+    await new Promise((r) => mem.run("INSERT INTO android_devices (created_at, is_debug) VALUES (?, 1)", [ago(2)], r));
     const filled = await vs.backfillSubscribers(mem);
     const again = await vs.backfillSubscribers(mem);
     ok("過去の購読者数を推定で埋める（2 回目は何もしない）", filled >= 10 && again === 0, `${filled} ${again}`);
