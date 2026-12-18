@@ -14,6 +14,14 @@ class MilestoneScheduler {
     this.db.configure("busyTimeout", 5000);
     // コールバックなしの文のエラーでプロセスを落とさない
     this.db.on("error", (err) => console.error("[db:milestone] error:", err.message));
+    if (!vapidConfig?.vapidPublicKey || !vapidConfig?.vapidPrivateKey) {
+      throw new Error('VAPID configuration is incomplete');
+    }
+    webpush.setVapidDetails(
+      'mailto:admin@koinoyamai.love',
+      vapidConfig.vapidPublicKey,
+      vapidConfig.vapidPrivateKey,
+    );
     this.vapidConfig = vapidConfig;
     this.checkInterval = 60 * 1000; // 1分ごとにチェック
     this.lastCheckedDate = null;
@@ -25,28 +33,31 @@ class MilestoneScheduler {
     
     // 通知済みマイルストーンを記録（重複防止）
     this.sentMilestones = new Set();
-    this.loadSentMilestones();
+    this.sentMilestonesReady = this.loadSentMilestones();
+    this.checkInFlight = false;
   }
 
   // 既に送信済みのマイルストーンを読み込み
   loadSentMilestones() {
     const today = this.getTodayString();
-    this.db.all(
+    return new Promise((resolve) => this.db.all(
       `SELECT title FROM notifications 
        WHERE platform = 'milestone' 
+       AND status = 'success'
        AND DATE(created_at, 'localtime') = ?`,
       [today],
       (err, rows) => {
         if (err) {
           console.error('マイルストーン履歴読み込みエラー:', err);
-          return;
+          return resolve();
         }
         rows.forEach(row => {
           this.sentMilestones.add(row.title);
         });
         console.log(`📅 本日送信済みマイルストーン: ${this.sentMilestones.size}件`);
+        resolve();
       }
-    );
+    ));
   }
 
   getTodayString() {
@@ -121,8 +132,8 @@ class MilestoneScheduler {
       const today = this.getTodayString();
       const self = this;
 
-      // 履歴に保存 (アトミックに重複を防ぐ)
-      // 複数のプロセス（main.jsとserver.js）が同時に処理しても、INSERTのWHERE NOT EXISTSによって1つしか成功しない
+      // 送信中の予約を作り、送信成功後に success へ更新する。
+      // 送信前に success を記録すると、Push 障害時に再送できなくなる。
       this.db.run(
         `INSERT INTO notifications (title, body, url, icon, platform, status)
          SELECT ?, ?, ?, ?, ?, ?
@@ -131,18 +142,20 @@ class MilestoneScheduler {
            WHERE platform = 'milestone' 
              AND title = ? 
              AND DATE(created_at, 'localtime') = ?
+             AND (status = 'success' OR
+                  (status = 'sending' AND created_at > datetime('now', '-5 minutes')))
          )`,
-        [payload.title, payload.body, payload.url, payload.icon, 'milestone', 'success', payload.title, today],
+        [payload.title, payload.body, payload.url, payload.icon, 'milestone', 'sending', payload.title, today],
         function (err) {
           if (err) {
             console.error('マイルストーン履歴保存エラー:', err);
             return resolve();
           }
 
-          // this.changes が 0 の場合、すでに他のプロセスが挿入済み（＝送信済み）なのでスキップ
+          const notificationId = this.lastID;
+          // this.changes が 0 の場合、別プロセスの送信成功または送信中なのでスキップ
           if (this.changes === 0) {
             console.log(`⏭️  スキップ（DB挿入済み、他プロセスで処理）: ${milestone.title}`);
-            self.sentMilestones.add(milestone.title); // メモリ上も更新しておく
             return resolve();
           }
 
@@ -157,6 +170,7 @@ class MilestoneScheduler {
               }
 
               let sentCount = 0;
+              let eligibleCount = 0;
               for (const row of rows) {
                 try {
                   const subscription = JSON.parse(row.subscription_json);
@@ -166,6 +180,7 @@ class MilestoneScheduler {
                   if (settings.milestone === false) {
                     continue;
                   }
+                  eligibleCount++;
 
                   const sent = await self.sendPushNotification(subscription, payload);
                   if (sent) sentCount++;
@@ -175,8 +190,16 @@ class MilestoneScheduler {
               }
 
               console.log(`✅ ${milestone.title}: ${sentCount}/${rows.length}人に送信完了`);
-              self.sentMilestones.add(milestone.title);
-              resolve();
+              const finalStatus = eligibleCount === 0 || sentCount > 0 ? 'success' : 'failed';
+              self.db.run(
+                "UPDATE notifications SET status = ? WHERE id = ? AND status = 'sending'",
+                [finalStatus, notificationId],
+                (updateErr) => {
+                  if (updateErr) console.error('マイルストーン履歴更新エラー:', updateErr);
+                  if (finalStatus === 'success') self.sentMilestones.add(milestone.title);
+                  resolve();
+                },
+              );
             }
           );
         }
@@ -218,13 +241,26 @@ class MilestoneScheduler {
 
   // 定期チェック実行
   async checkMilestones() {
+    if (this.checkInFlight) {
+      console.log('⏭️  マイルストーンチェック中のためスキップ');
+      return;
+    }
+    this.checkInFlight = true;
+    try {
+      await this._checkMilestones();
+    } finally {
+      this.checkInFlight = false;
+    }
+  }
+
+  async _checkMilestones() {
     const today = this.getTodayString();
     
     // 日付が変わったらリセット
     if (this.lastCheckedDate !== today) {
       console.log(`📅 日付変更: ${this.lastCheckedDate} → ${today}`);
       this.sentMilestones.clear();
-      this.loadSentMilestones();
+      await this.loadSentMilestones();
       this.lastCheckedDate = today;
     }
 
@@ -262,16 +298,18 @@ class MilestoneScheduler {
   }
 
   // スケジューラー開始
-  start() {
+  async start() {
+    if (this.intervalId) return;
     console.log('🚀 マイルストーン通知スケジューラー起動');
-    this.lastCheckedDate = this.getTodayString();
-    
+    await this.sentMilestonesReady;
     // 起動時に即座にチェック
-    this.checkMilestones();
+    await this.checkMilestones();
     
     // 定期実行
-    setInterval(() => {
-      this.checkMilestones();
+    this.intervalId = setInterval(() => {
+      this.checkMilestones().catch((err) => {
+        console.error('マイルストーン定期チェックエラー:', err);
+      });
     }, this.checkInterval);
   }
 

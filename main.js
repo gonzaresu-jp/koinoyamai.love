@@ -19,7 +19,6 @@ const { startBilibiliDynamicWatcher } = require("./src/scrapers/bilibili-dynamic
 const twitcasting = require("./src/scrapers/twitcasting");
 const twitter = require("./src/scrapers/twitter");
 const fanbox = require("./src/scrapers/fanbox");
-const MilestoneScheduler = require("./src/core/milestone");
 const gipt = require("./src/scrapers/gipt");
 const { startTwitchPolling } = require("./src/scrapers/twitch");
 const { closeAllBrowsers, closeSharedBrowser } = require("./src/core/browser");
@@ -59,33 +58,7 @@ const MONITOR_TWITTER = ["koinoyamai17", "koinoya_mai"];
 
 let started = false;
 let server = null;
-let milestoneScheduler = null;
 let db = null;
-
-// --- VAPID 設定読み込み ---
-let vapidConfig = null;
-try {
-  const vapidPath = path.join(__dirname, "vapid.json");
-  if (fs.existsSync(vapidPath)) {
-    const raw = fs.readFileSync(vapidPath, "utf8");
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.vapidPublicKey) {
-      vapidConfig = parsed;
-      console.log("VAPID 設定読み込み完了");
-    } else {
-      console.warn(
-        "vapid.json に必要なキーがありません。マイルストーン通知は無効です。",
-      );
-    }
-  } else {
-    console.warn("vapid.json が見つかりません。マイルストーン通知は無効です。");
-  }
-} catch (err) {
-  console.error(
-    "vapid.json の読み込み/パースに失敗しました:",
-    err && err.message ? err.message : err,
-  );
-}
 
 // --- Health check (死活監視用) ---
 app.get("/api/health", (req, res) => {
@@ -440,18 +413,8 @@ async function main() {
         statePath: path.join(__dirname, "gipt_state.json"),
         debugDir: path.join(__dirname, "gipt_debug"),
         notifyFn: async (payload) => {
-          const res = await fetch(notifyConfig.apiUrl, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Notify-Token": notifyConfig.token,
-            },
-            body: JSON.stringify(payload),
-          });
-          if (!res.ok)
-            throw new Error(
-              `notify api failed: ${res.status} ${await res.text()}`,
-            );
+          const sent = await sendNotifyApi(payload);
+          if (!sent) throw new Error("notify api failed");
         },
       });
       console.log("gipt.init 完了");
@@ -909,45 +872,6 @@ startPromises.push((async () => {
 })());
 */
 
-  // マイルストーンスケジューラー起動
-  try {
-    if (
-      vapidConfig &&
-      vapidConfig.vapidPublicKey &&
-      vapidConfig.vapidPublicKey !== "test-key"
-    ) {
-      await sendStatusUpdate("milestone", "Milestone Scheduler", "running");
-      const dbPath = path.join(__dirname, process.env.DB_FILE_NAME || "data.db");
-      milestoneScheduler = new MilestoneScheduler(dbPath, vapidConfig);
-      if (typeof milestoneScheduler.start === "function") {
-        milestoneScheduler.start();
-        console.log("マイルストーン通知スケジューラー 起動");
-        await sendStatusUpdate("milestone", "Milestone Scheduler", "success");
-      } else {
-        console.warn("MilestoneScheduler.start 未定義");
-        await sendStatusUpdate(
-          "milestone",
-          "Milestone Scheduler",
-          "error",
-          "start method missing",
-        );
-      }
-    } else {
-      console.warn("VAPID 未設定のためマイルストーン通知は無効");
-    }
-  } catch (e) {
-    console.error(
-      "マイルストーン通知スケジューラー起動エラー:",
-      e && e.message ? e.message : e,
-    );
-    await sendStatusUpdate(
-      "milestone",
-      "Milestone Scheduler",
-      "error",
-      e?.message || String(e),
-    );
-  }
-
   // 全起動タスクの結果を集約
   try {
     const settled = await Promise.allSettled(startPromises);
@@ -1027,18 +951,6 @@ startPromises.push((async () => {
 // 優雅なシャットダウン
 async function shutdown(signal) {
   console.log(`Shutting down due to ${signal}`);
-  try {
-    if (milestoneScheduler && typeof milestoneScheduler.stop === "function") {
-      await milestoneScheduler.stop();
-      console.log("MilestoneScheduler stopped");
-    }
-  } catch (e) {
-    console.error(
-      "MilestoneScheduler stop エラー:",
-      e && e.message ? e.message : e,
-    );
-  }
-
   try {
     console.log("Closing all browsers in pool...");
     await closeAllBrowsers();
