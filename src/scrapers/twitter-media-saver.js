@@ -28,6 +28,7 @@ let _db = null;
  */
 function initMediaDb(db) {
   _db = db;
+  db.serialize(() => {
   db.run(`CREATE TABLE IF NOT EXISTS twitter_media (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tweet_id TEXT NOT NULL,
@@ -61,6 +62,7 @@ function initMediaDb(db) {
   // インデックス
   db.run(`CREATE INDEX IF NOT EXISTS idx_twitter_media_username ON twitter_media (username, created_at DESC)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_twitter_media_tweet_id ON twitter_media (tweet_id)`);
+  });
 }
 
 /**

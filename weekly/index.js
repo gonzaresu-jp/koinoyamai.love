@@ -50,7 +50,15 @@ async function updateSchedule() {
     console.log('[Schedule Update] Done');
 }
 
-async function upsertEvent(ev) {
+let upsertQueue = Promise.resolve();
+
+function upsertEvent(ev) {
+    const run = upsertQueue.then(() => upsertEventUnsafe(ev));
+    upsertQueue = run.catch(() => {});
+    return run;
+}
+
+async function upsertEventUnsafe(ev) {
     if (!ev.start_time) return;
 
     // YouTube/外部プラットフォームのUTC文字列をJST naiveに変換
@@ -107,8 +115,8 @@ async function upsertEvent(ev) {
     `;
 
     // confirmed の判定：具体的な時刻がある予定は確認定は確認済み扱い。
-    // 時間帯のみ（time_period）で時刻未定のもののみ null（未定）。
-    let confirmed = null;
+    // 時間帯のみ（time_period）で時刻未定のものは 0（未定）。
+    let confirmed = 0;
     if (ev.status === 'ended') {
         confirmed = 1;
     } else if (ev.start_time && /T\d{2}:\d{2}/.test(ev.start_time)) {
@@ -120,7 +128,7 @@ async function upsertEvent(ev) {
     // Gemma の推定「未定」イベントが YouTube の確定時刻で上書きされたことを反映する。
     const sqlUpdateFull = `
         UPDATE events SET title=?, start_time=?, end_time=?, url=?, thumbnail_url=?,
-                          event_type=?, description=?, status=?, external_id=?,
+                          event_type=?, description=?, status=?, external_id=?, platform=?,
                           time_period=null, confirmed=?
         WHERE id=?
     `;
@@ -173,8 +181,9 @@ async function upsertEvent(ev) {
                             ev.event_type || 'live',
                             ev.description || null,
                             ev.status || 'scheduled',
-                            ev.external_id || null,
-                            confirmed,
+                    ev.external_id || null,
+                    ev.platform || 'other',
+                    confirmed,
                             urlRow.id
                         ];
                         db.run(sqlUpdateFull, params, err => err ? reject(err) : resolve());
@@ -201,8 +210,9 @@ async function upsertEvent(ev) {
                                     ev.event_type || 'live',
                                     ev.description || null,
                                     ev.status || 'scheduled',
-                                    ev.external_id || null,
-                                    confirmed,
+                            ev.external_id || null,
+                            ev.platform || 'other',
+                            confirmed,
                                     nearRow.id
                                 ];
                                 db.run(sqlUpdateFull, params, err => err ? reject(err) : resolve());
@@ -233,8 +243,9 @@ async function upsertEvent(ev) {
                                             ev.event_type || 'live',
                                             ev.description || null,
                                             ev.status || 'scheduled',
-                                            ev.external_id || null,
-                                            confirmed,
+                                    ev.external_id || null,
+                                    ev.platform || 'other',
+                                    confirmed,
                                             nearbyRow.id
                                         ];
                                         db.run(sqlUpdateFull, params, err => err ? reject(err) : resolve());

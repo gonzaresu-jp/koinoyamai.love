@@ -71,6 +71,9 @@ function initDatabase() {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`, (err) => { if (err) console.error("events create err:", err.message); });
+    db.run("UPDATE events SET confirmed = 0 WHERE confirmed IS NULL", (err) => {
+      if (err) console.error("events.confirmed normalization err:", err.message);
+    });
 
     db.run(`CREATE INDEX IF NOT EXISTS idx_events_start_time ON events (start_time DESC)`);
     db.run(`CREATE INDEX IF NOT EXISTS idx_events_start_time_asc ON events (start_time ASC, status)`);

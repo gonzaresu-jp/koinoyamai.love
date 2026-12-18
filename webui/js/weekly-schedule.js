@@ -39,6 +39,12 @@ function formatLocalDate(d) {
   return `${y}-${m}-${day}`;
 }
 
+// YYYY-MM-DD は Date.parse で UTC 扱いになるため、予定表の日付はローカル00:00で生成する。
+function parseLocalDate(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0) : new Date(NaN);
+}
+
 function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text == null ? '' : String(text);
@@ -46,7 +52,7 @@ function escapeHtml(text) {
 }
 
 function formatDate(dateStr) {
-  const date = new Date(dateStr);
+  const date = parseLocalDate(dateStr);
   const month = date.getMonth() + 1;
   const day = date.getDate();
   return `${month}/${day}`;
@@ -116,7 +122,7 @@ function getEventsSnapshot() {
 
 function buildWeekFromEventsSnapshot(snap, dateStr) {
   if (!snap) return null;
-  const targetDate = new Date(dateStr);
+  const targetDate = parseLocalDate(dateStr);
   const dow = targetDate.getDay();
   const sunday = new Date(targetDate);
   sunday.setDate(targetDate.getDate() - dow);
@@ -716,7 +722,7 @@ function installScheduleControls() {
     const dateStr = cell.getAttribute('data-week-date');
     if (!dateStr) return;
 
-    const clickedDate = new Date(dateStr);
+    const clickedDate = parseLocalDate(dateStr);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 

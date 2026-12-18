@@ -14,6 +14,7 @@ import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import com.yuzuki.mai_notification.R
+import com.yuzuki.mai_notification.AlarmScheduler
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -22,7 +23,10 @@ import java.net.URL
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.Instant
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -137,7 +141,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             try { return LocalDate.parse(raw) } catch (_: Exception) {}
         }
         val today = LocalDate.now()
-        return if (mode(context) == MODE_WEEK) today.with(DayOfWeek.SUNDAY)
+        return if (mode(context) == MODE_WEEK) today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
         else today.withDayOfMonth(1)
     }
 
@@ -163,7 +167,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             val monthStart = a.withDayOfMonth(1)
             save(context, MODE_MONTH, monthStart, coerceSelected(context, MODE_MONTH, monthStart))
         } else {
-            val weekStart = a.with(DayOfWeek.SUNDAY)
+            val weekStart = a.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
             save(context, MODE_WEEK, weekStart, coerceSelected(context, MODE_WEEK, weekStart))
         }
     }
@@ -195,7 +199,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         var a = anchor(context)
         val visible = if (m == MODE_WEEK) !d.isBefore(a) && !d.isAfter(a.plusDays(6))
         else d.year == a.year && d.month == a.month
-        if (!visible) a = if (m == MODE_WEEK) d.with(DayOfWeek.SUNDAY) else d.withDayOfMonth(1)
+        if (!visible) a = if (m == MODE_WEEK) d.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)) else d.withDayOfMonth(1)
         save(context, m, a, d)
     }
 
@@ -207,7 +211,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         val ok = if (m == MODE_WEEK) !today.isBefore(a) && !today.isAfter(a.plusDays(6))
         else today.year == a.year && today.month == a.month
         if (!ok) save(context, m,
-            if (m == MODE_WEEK) today.with(DayOfWeek.SUNDAY) else today.withDayOfMonth(1),
+            if (m == MODE_WEEK) today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)) else today.withDayOfMonth(1),
             today)
     }
 
@@ -362,7 +366,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         bindNav(context, v, R.id.mw_prev, R.id.mw_next, R.id.mw_mode, "週")
 
         val first = anchor.withDayOfMonth(1)
-        val gridStart = first.with(DayOfWeek.SUNDAY)
+        val gridStart = first.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
         val today = LocalDate.now()
 
         var monthEvents = 0
@@ -485,8 +489,8 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
     private fun weekAnchors(anchor: LocalDate, mode: String): List<LocalDate> =
         if (mode == MODE_WEEK) listOf(anchor)
         else {
-            val firstSunday = anchor.withDayOfMonth(1).with(DayOfWeek.SUNDAY)
-            val lastSunday = anchor.withDayOfMonth(anchor.lengthOfMonth()).with(DayOfWeek.SUNDAY)
+            val firstSunday = anchor.withDayOfMonth(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+            val lastSunday = anchor.withDayOfMonth(anchor.lengthOfMonth()).with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
             val list = mutableListOf<LocalDate>()
             var d = firstSunday
             while (!d.isAfter(lastSunday)) { list.add(d); d = d.plusWeeks(1) }
@@ -528,10 +532,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
     private fun parseEv(e: JSONObject): Ev? {
         val raw = e.optString("start_time")
         if (raw.isBlank()) return null
-        val start = try {
-            if (raw.length >= 16) LocalDateTime.parse(raw.take(16))
-            else LocalDate.parse(raw.take(10)).atStartOfDay()
-        } catch (_: Exception) { return null }
+        val start = parseServerLocalDateTime(raw) ?: return null
         return Ev(
             start = start,
             title = e.optString("title"),
@@ -545,6 +546,11 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         if (u.isNullOrBlank()) return null
         val s = if (u.startsWith("http://")) "https://" + u.substring(7) else u
         return if (s.startsWith("https://")) s else null
+    }
+
+    private fun parseServerLocalDateTime(raw: String): LocalDateTime? {
+        val ms = AlarmScheduler.parseServerTime(raw) ?: return null
+        return Instant.ofEpochMilli(ms).atZone(ZoneId.of("Asia/Tokyo")).toLocalDateTime()
     }
 
     private fun httpGet(url: String): String? {
@@ -591,11 +597,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         val list = mutableListOf<Ev>()
         for (i in 0 until arr.first.length()) {
             val o = arr.first.getJSONObject(i)
-            val start = try {
-                val raw = o.optString("start")
-                if (raw.length >= 16) LocalDateTime.parse(raw.take(16))
-                else LocalDate.parse(raw.take(10)).atStartOfDay()
-            } catch (_: Exception) { continue }
+            val start = parseServerLocalDateTime(o.optString("start")) ?: continue
             list.add(Ev(
                 start = start,
                 title = o.optString("title"),

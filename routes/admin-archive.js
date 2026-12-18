@@ -16,7 +16,7 @@
  */
 
 const path = require("path");
-const { execFile } = require("child_process");
+const { spawn } = require("child_process");
 const ctx = require("../services/context");
 const adminAuth = require("../lib/admin");
 const { scheduleArchiveSnapshotRefresh, refreshArchiveSnapshot } = require("../services/archive-snapshot");
@@ -207,21 +207,14 @@ function register(app) {
     if (process.env.NODE_ENV === "development") {
       return res.status(501).json({ error: "staging では要約生成を実行しません" });
     }
-    const script = path.join(__dirname, "..", "scripts", "minutes-gen.js");
+    const script = path.join(__dirname, "..", "scripts", "ops", "minutes-gen.js");
     const lock = "/tmp/minutes-gen.lock";
-    // flock -w 0 <lock> <node> <script> <id> --embed
-    execFile(
-      "flock",
-      ["-w", "0", lock, process.execPath, script, id, "--embed"],
-      { cwd: path.join(__dirname, ".."), timeout: 15000 },
-      (err, _stdout) => {
-        if (err) {
-          if (err.code === 1) return res.json({ started: false, reason: "minutes-gen が実行中のためスキップしました" });
-          return res.status(500).json({ error: "要約生成を起動できませんでした", detail: String((err && err.message) || err) });
-        }
-        return res.json({ started: true, video_id: id });
-      }
-    );
+    const child = spawn("flock", ["-n", lock, process.execPath, script, id, "--embed"], {
+      cwd: path.join(__dirname, ".."), detached: true, stdio: "ignore"
+    });
+    child.unref();
+    child.on("error", (err) => console.error("[admin-archive] minutes-gen spawn error:", err.message));
+    return res.status(202).json({ started: true, video_id: id });
   });
 }
 

@@ -127,8 +127,8 @@ function register(app, db) {
     let confirmed;
     if (req.body.confirmed !== undefined && req.body.confirmed !== null) confirmed = req.body.confirmed ? 1 : 0;
     else if (status === "ended") confirmed = 1;
-    else if (startTimeValue) { const eventDate = new Date(startTimeValue); confirmed = eventDate < new Date() ? 1 : null; }
-    else confirmed = null;
+    else if (startTimeValue) { const eventDate = new Date(startTimeValue); confirmed = eventDate < new Date() ? 1 : 0; }
+    else confirmed = 0;
     const sql = "INSERT INTO events (title, start_time, end_time, url, thumbnail_url, platform, event_type, description, status, external_id, confirmed, time_period) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
     db.run(sql, [title, startTimeValue, endTimeValue, safeHttpUrl(url), safeHttpUrl(thumbnail_url), platform || "other", event_type || "live", description || null, status || "scheduled", external_id || null, confirmed, timePeriodValue], function (err) {
       if (err) return res.status(500).json({ error: "DB error", detail: err.message });
@@ -162,7 +162,7 @@ function register(app, db) {
       const raw = start_time?.trim() ? start_time : null;
       const v = applyPeriodTime(raw, timePeriodForStart);
       updates.push("start_time = ?"); params.push(v);
-      if (confirmed === undefined && v) { const d = new Date(v); updates.push("confirmed = ?"); params.push(d < new Date() ? 1 : null); }
+      if (confirmed === undefined && v) { const d = new Date(v); updates.push("confirmed = ?"); params.push(d < new Date() ? 1 : 0); }
     }
     if (end_time !== undefined) { updates.push("end_time = ?"); params.push(end_time?.trim() ? end_time : null); }
     if (url !== undefined) { updates.push("url = ?"); params.push(safeHttpUrl(url)); }
