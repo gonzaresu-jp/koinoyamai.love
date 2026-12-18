@@ -18,7 +18,7 @@ module.exports = {
     const wranglerPath = path.join(workerDir, "wrangler.jsonc");
 
     const mod = await import(pathToFileURL(indexPath).href);
-    const { handleRequest, runHealthCheck, computeOverallStatus, maintenanceState, KV_STATE_KEY } = mod;
+    const { handleRequest, runHealthCheck, buildHistorySummary, computeOverallStatus, maintenanceState, KV_STATE_KEY } = mod;
 
     // 計画メンテナンス判定（予定・実施中・終了後）
     ok(
@@ -226,6 +226,19 @@ module.exports = {
         Object.keys(st3.daily).length === 30 &&
         !Object.prototype.hasOwnProperty.call(st3.daily, "2026-10-01") &&
         Object.prototype.hasOwnProperty.call(st3.daily, "2026-12-08")
+    );
+
+    // 10. メンテナンス回は稼働率・平均応答の分母／分子へ入れない
+    const st4 = await runHealthCheck(baseEnv, okFetch, new Date("2026-12-19T04:05:00Z"));
+    const history4 = buildHistorySummary(st4);
+    const maintenanceDay = history4.daily.find((d) => d.date === "2026-12-19");
+    ok(
+      "メンテナンス中の Cron 回が稼働率・平均応答へ算入されず、履歴では明示される",
+      st4.recent.at(-1)?.status === "maintenance" &&
+        maintenanceDay?.maintenance === 1 &&
+        maintenanceDay?.uptimePct === null &&
+        maintenanceDay?.avgLatencyMs === null &&
+        history4.checks === 287
     );
   },
 };

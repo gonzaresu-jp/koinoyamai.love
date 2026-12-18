@@ -97,7 +97,12 @@ func main() {
 			}
 		}
 		logf("試運転: %d 項目中 %d 項目が失敗", len(checks), failed)
-		if failed > 0 {
+		// ReachCheck が失敗すると個別チェックを実行せず Tick が戻るため、
+		// state だけを見て成功扱いにしない。
+		if failed > 0 || m.reachFails > 0 {
+			if m.reachFails > 0 {
+				logf("試運転: 監視側のネット接続を確認できませんでした")
+			}
 			os.Exit(1)
 		}
 		return

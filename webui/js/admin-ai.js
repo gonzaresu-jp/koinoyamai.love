@@ -72,10 +72,12 @@
       if (!total) return;
       const iw = (w - labelW - valueW - 6) / max;
       bars += `<text x="${labelW - 8}" y="${y + 13}" text-anchor="end" font-size="12" fill="#555">${esc(r.label)}</text>`;
+      let x = labelW;
       for (const k of ["POSITIVE", "NEUTRAL", "NEGATIVE"]) {
         const n = r.slot[k] || 0;
         if (!n) continue;
-        bars += `<rect x="${labelW}" y="${y}" width="${(n * iw).toFixed(1)}" height="${o.rowH - 4}" fill="${k === "POSITIVE" ? "#e06b9a" : k === "NEGATIVE" ? "#667eea" : "#c9c3cf"}" opacity=".85"></rect>`;
+        bars += `<rect x="${x.toFixed(1)}" y="${y}" width="${(n * iw).toFixed(1)}" height="${o.rowH - 4}" fill="${k === "POSITIVE" ? "#e06b9a" : k === "NEGATIVE" ? "#667eea" : "#c9c3cf"}" opacity=".85"></rect>`;
+        x += n * iw;
       }
       const ns = Math.round((r.slot.POSITIVE - r.slot.NEGATIVE) / total * 100) / 100;
       bars += `<text x="${w - 2}" y="${y + 13}" text-anchor="end" font-size="12" fill="#333">±${ns >= 0 ? "+" : ""}${ns.toFixed(2)} (${total})</text>`;

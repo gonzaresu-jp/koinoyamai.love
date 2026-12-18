@@ -156,6 +156,7 @@
       // Zoom/pan state (image only, not video)
       let zoomState = null;
       let zoomMediaEl = null;
+      let disposeZoomPan = () => {};
 
       function resetZoomState() {
         zoomState = null;
@@ -164,6 +165,7 @@
 
       function setupZoomPan(mediaEl) {
         if (!mediaEl || mediaEl.tagName === 'VIDEO') return;
+        disposeZoomPan();
         zoomMediaEl = mediaEl;
         mediaEl.style.transformOrigin = '0 0';
         mediaEl.style.willChange = 'transform';
@@ -306,6 +308,7 @@
             e.preventDefault();
             const t0 = e.touches[0], t1 = e.touches[1];
             const d = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+            if (!pinchDist) return;
             const cx = (t0.clientX + t1.clientX) / 2;
             const cy = (t0.clientY + t1.clientY) / 2;
             const ratio = d / pinchDist;
@@ -318,9 +321,12 @@
               const rect = mediaEl.getBoundingClientRect();
               const mx = cx - rect.left;
               const my = cy - rect.top;
-              zoomState.x = mx * (1 - r) + zoomState.x;
-              zoomState.y = my * (1 - r) + zoomState.y;
+              zoomState.x += cx - zoomState.pinchCx + mx * (1 - r);
+              zoomState.y += cy - zoomState.pinchCy + my * (1 - r);
             }
+            zoomState.pinchCx = cx;
+            zoomState.pinchCy = cy;
+            apply();
           }
         }
 
@@ -356,6 +362,23 @@
         mediaEl.addEventListener('touchmove', onTouchMove, { passive: false });
         mediaEl.addEventListener('touchend', onTouchEnd);
         mediaEl.addEventListener('touchcancel', onTouchEnd);
+        disposeZoomPan = () => {
+          mediaEl.removeEventListener('wheel', onWheel, { passive: false });
+          mediaEl.removeEventListener('mousedown', onDown);
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          mediaEl.removeEventListener('dblclick', onDbl);
+          mediaEl.removeEventListener('touchstart', onTouchStart, { passive: false });
+          mediaEl.removeEventListener('touchmove', onTouchMove, { passive: false });
+          mediaEl.removeEventListener('touchend', onTouchEnd);
+          mediaEl.removeEventListener('touchcancel', onTouchEnd);
+          if (zoomState?.momentumRaf) cancelAnimationFrame(zoomState.momentumRaf);
+          if (zoomMediaEl === mediaEl) {
+            mediaEl.removeAttribute('style');
+            zoomMediaEl = null;
+          }
+          disposeZoomPan = () => {};
+        };
       }
 
       function openLightbox(item) {
@@ -393,6 +416,7 @@
             }, { once: true });
           }
         }
+        disposeZoomPan();
         resetZoomState();
         lightbox.classList.add('is-open');
         setupZoomPan(lightboxContent.querySelector('img, video'));
@@ -403,7 +427,7 @@
         // 動画を停止
         const video = lightboxContent.querySelector('video');
         if (video) video.pause();
-        if (zoomMediaEl) zoomMediaEl.removeAttribute('style');
+        disposeZoomPan();
         lightboxContent.innerHTML = '';
         if (zoomState?.momentumRaf) cancelAnimationFrame(zoomState.momentumRaf);
         resetZoomState();
@@ -435,4 +459,3 @@
       // 初期読み込み
       loadMedia(true);
     })();
-  
