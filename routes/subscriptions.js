@@ -27,7 +27,11 @@ function register(app, db, authLimiter) {
   app.post("/api/save-platform-settings", (req, res) => {
     const { clientId, subscription, settings } = req.body || {};
     if (!clientId) return res.status(400).json({ error: "clientId required" });
-    if (!subscription || typeof subscription !== "object" || !subscription.endpoint) return res.status(400).json({ error: "subscription and endpoint required" });
+    if (!subscription || typeof subscription !== "object" || typeof subscription.endpoint !== "string" || !subscription.endpoint.trim()) return res.status(400).json({ error: "subscription and endpoint required" });
+    // 前後の空白は落としてから検証・保存する（#284 SEC-16）。
+    // 以前は「先頭が http(s):// か」を生の文字列で判定していたため、先頭に空白を付けると
+    // SSRF 検証を通らずに登録できた（URL パーサは前後の空白・途中のタブ/改行を無視する）。
+    subscription.endpoint = subscription.endpoint.trim();
     let subscriptionJson;
     try { subscriptionJson = JSON.stringify(subscription); } catch (e) { return res.status(400).json({ error: "invalid subscription object" }); }
     const mergedSettings = settings ? parseAndMergePlatformSettings(settings) : { ...ctx.DEFAULT_PLATFORM_SETTINGS };
@@ -37,7 +41,9 @@ function register(app, db, authLimiter) {
     //  「任意の内部 URL への POST + ステータスオラクル」になる。
     //  **非 http（デスクトップアプリの webview2:// 等）は従来どおり受理する**
     //  （送信時にスキップされ、HTTP は一切飛ばない。400 にするとデスクトップ版が壊れる）。
-    if (/^https?:\/\//i.test(String(subscription.endpoint))) {
+    let endpointScheme = "";
+    try { endpointScheme = new URL(subscription.endpoint).protocol; } catch (_) { endpointScheme = ""; }
+    if (/^https?:\/\//i.test(subscription.endpoint) || endpointScheme === "http:" || endpointScheme === "https:") {
       try {
         publicHttpUrl(subscription.endpoint, { field: "subscription.endpoint" });
       } catch (e) {

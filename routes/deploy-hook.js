@@ -49,9 +49,11 @@ function signatureValid(secret, rawBody, header) {
   if (typeof header !== "string" || !header.startsWith("sha256=")) return false;
   const provided = header.slice("sha256=".length);
   const expected = crypto.createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
-  if (provided.length !== expected.length) return false;
+  const providedBuf = Buffer.from(provided, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  if (providedBuf.length !== expectedBuf.length) return false;
   try {
-    return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+    return crypto.timingSafeEqual(providedBuf, expectedBuf);
   } catch {
     return false;
   }

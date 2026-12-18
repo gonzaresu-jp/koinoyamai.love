@@ -7,12 +7,16 @@
 // 母艦からは VECTOR_DB_BACKEND=simple / VECTOR_DB_URL=http://<pi>:6333 / VECTOR_DB_API_KEY=xxx で接続。
 
 const http = require("http");
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
 const PORT = parseInt(process.env.PORT || "6333", 10);
 const API_KEY = process.env.API_KEY || null;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data", "vectors.jsonl");
+const MAX_BODY_BYTES = Math.max(1024, parseInt(process.env.MAX_BODY_BYTES || "", 10) || 1024 * 1024);
+const MAX_POINTS_PER_REQUEST = 1000;
+const MAX_VECTOR_DIM = 8192;
 
 // collections[name] = { dim, points: Map<id, {vector:number[], norm:number, payload:object}> }
 const collections = new Map();
@@ -20,6 +24,44 @@ const collections = new Map();
 function ensureDir(file) {
   const dir = path.dirname(file);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+}
+
+let tmpSeq = 0;
+// 同一ディレクトリの一時ファイルへ書いてから rename し、途中失敗で JSONL が壊れないようにする
+function writeFileAtomic(content) {
+  ensureDir(DATA_FILE);
+  const tmp = `${DATA_FILE}.tmp-${process.pid}-${Date.now()}-${tmpSeq++}`;
+  try {
+    fs.writeFileSync(tmp, content, "utf8");
+    fs.renameSync(tmp, DATA_FILE);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch { /* 既に無い */ }
+    throw e;
+  }
+}
+
+function isPlainObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function isValidCollectionName(name) {
+  return typeof name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(name);
+}
+
+function isValidId(id) {
+  return (typeof id === "number" && Number.isFinite(id))
+    || (typeof id === "string" && id.length > 0 && id.length <= 128);
+}
+
+function isValidVector(v) {
+  return Array.isArray(v) && v.length > 0 && v.length <= MAX_VECTOR_DIM
+    && v.every((x) => typeof x === "number" && Number.isFinite(x));
+}
+
+function validationError(message) {
+  const err = new Error(message);
+  err.statusCode = 400;
+  return err;
 }
 
 function norm(vec) {
@@ -63,14 +105,22 @@ function loadAndCompact() {
         out.push(JSON.stringify({ collection: name, id, vector: pt.vector, payload: pt.payload }));
       }
     }
-    fs.writeFileSync(DATA_FILE, out.length ? out.join("\n") + "\n" : "");
+    writeFileAtomic(out.length ? out.join("\n") + "\n" : "");
     console.log(`[pi-vector] loaded ${loaded} points, compacted to ${out.length}`);
   }
 }
 
 function appendPoints(name, points) {
+  if (!points.length) return;
   const out = points.map(p => JSON.stringify({ collection: name, id: p.id, vector: p.vector, payload: p.payload || {} }));
-  fs.appendFileSync(DATA_FILE, out.join("\n") + "\n");
+  let existing = "";
+  try {
+    existing = fs.readFileSync(DATA_FILE, "utf8");
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  if (existing && !existing.endsWith("\n")) existing += "\n";
+  writeFileAtomic(existing + out.join("\n") + "\n");
 }
 
 function search(name, vector, topK, filter) {
@@ -93,17 +143,52 @@ function search(name, vector, topK, filter) {
 }
 
 function sendJson(res, code, obj) {
+  if (res.destroyed || res.writableEnded) return;
   const body = JSON.stringify(obj);
   res.writeHead(code, { "Content-Type": "application/json" });
   res.end(body);
 }
 
+// 上限超過・中断・不正 JSON でも Promise を必ず reject してハングさせない
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let data = "";
-    req.on("data", c => { data += c; if (data.length > 64 * 1024 * 1024) req.destroy(); });
-    req.on("end", () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
-    req.on("error", reject);
+    const chunks = [];
+    let total = 0;
+    let done = false;
+    const finish = (fn, value) => {
+      if (done) return;
+      done = true;
+      req.removeListener("data", onData);
+      req.removeListener("end", onEnd);
+      req.removeListener("error", onError);
+      req.removeListener("aborted", onAborted);
+      fn(value);
+    };
+    const onData = (chunk) => {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        const err = new Error("payload too large");
+        err.statusCode = 413;
+        finish(reject, err);
+        req.resume();
+        return;
+      }
+      chunks.push(chunk);
+    };
+    const onEnd = () => {
+      try {
+        const raw = Buffer.concat(chunks).toString("utf8");
+        finish(resolve, raw ? JSON.parse(raw) : {});
+      } catch {
+        finish(reject, validationError("invalid JSON"));
+      }
+    };
+    const onError = (err) => finish(reject, err);
+    const onAborted = () => finish(reject, validationError("request aborted"));
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
+    req.on("aborted", onAborted);
   });
 }
 
@@ -111,8 +196,10 @@ const server = http.createServer(async (req, res) => {
   try {
     // 認証（/health 以外）
     if (req.url !== "/health" && API_KEY) {
-      const key = req.headers["x-api-key"];
-      if (key !== API_KEY) return sendJson(res, 401, { error: "unauthorized" });
+      const provided = Buffer.from(String(req.headers["x-api-key"] || ""), "utf8");
+      const expected = Buffer.from(String(API_KEY), "utf8");
+      const authed = provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
+      if (!authed) return sendJson(res, 401, { error: "unauthorized" });
     }
 
     const u = new URL(req.url, "http://localhost");
@@ -125,37 +212,85 @@ const server = http.createServer(async (req, res) => {
 
     // コレクション作成/確認: POST /collections/:name { dim }
     if (req.method === "POST" && u.pathname.startsWith("/collections/")) {
-      const name = decodeURIComponent(u.pathname.slice("/collections/".length));
+      let name;
+      try {
+        name = decodeURIComponent(u.pathname.slice("/collections/".length));
+      } catch {
+        throw validationError("invalid collection");
+      }
+      if (!isValidCollectionName(name)) throw validationError("invalid collection");
       const body = await readBody(req);
+      if (!isPlainObject(body)) throw validationError("invalid body");
+      let dim = null;
+      if (body.dim !== undefined && body.dim !== null) {
+        if (!Number.isInteger(body.dim) || body.dim < 1 || body.dim > MAX_VECTOR_DIM) {
+          throw validationError("invalid dim");
+        }
+        dim = body.dim;
+      }
+      const existing = collections.get(name);
+      if (existing && existing.dim != null && dim != null && existing.dim !== dim) {
+        throw validationError("dimension mismatch");
+      }
       const c = getColl(name);
-      if (c.dim == null && body.dim) c.dim = body.dim;
+      if (c.dim == null && dim != null) c.dim = dim;
       return sendJson(res, 200, { ok: true, collection: name, dim: c.dim, count: c.points.size });
     }
 
     // upsert: PUT /points { collection, points:[{id,vector,payload}] }
     if (req.method === "PUT" && u.pathname === "/points") {
       const body = await readBody(req);
+      if (!isPlainObject(body)) throw validationError("invalid body");
       const name = body.collection || "default";
-      const points = Array.isArray(body.points) ? body.points : [];
-      const c = getColl(name);
-      for (const p of points) { if (c.dim == null && Array.isArray(p.vector)) c.dim = p.vector.length; applyPoint(name, p); }
-      if (points.length) appendPoints(name, points);
-      return sendJson(res, 200, { ok: true, upserted: points.length });
+      if (!isValidCollectionName(name)) throw validationError("invalid collection");
+      if (!Array.isArray(body.points)) throw validationError("points array required");
+      if (body.points.length > MAX_POINTS_PER_REQUEST) throw validationError("too many points");
+      const existing = collections.get(name);
+      let dim = existing ? existing.dim : null;
+      for (const p of body.points) {
+        if (!isPlainObject(p)) throw validationError("invalid point");
+        if (!isValidId(p.id)) throw validationError("invalid point id");
+        if (!isValidVector(p.vector)) throw validationError("invalid vector");
+        if (p.payload !== undefined && p.payload !== null && !isPlainObject(p.payload)) {
+          throw validationError("invalid payload");
+        }
+        if (dim == null) dim = p.vector.length;
+        else if (p.vector.length !== dim) throw validationError("dimension mismatch");
+      }
+      if (body.points.length) {
+        const c = getColl(name);
+        if (c.dim == null) c.dim = dim;
+        for (const p of body.points) applyPoint(name, p);
+        appendPoints(name, body.points);
+      }
+      return sendJson(res, 200, { ok: true, upserted: body.points.length });
     }
 
     // search: POST /search { collection, vector, topK, filter }
     if (req.method === "POST" && u.pathname === "/search") {
       const body = await readBody(req);
+      if (!isPlainObject(body)) throw validationError("invalid body");
       const name = body.collection || "default";
+      if (!isValidCollectionName(name)) throw validationError("invalid collection");
       const topK = Math.min(100, Math.max(1, parseInt(body.topK, 10) || 5));
-      if (!Array.isArray(body.vector)) return sendJson(res, 400, { error: "vector required" });
+      if (!isValidVector(body.vector)) return sendJson(res, 400, { error: "vector required" });
+      if (body.filter !== undefined && body.filter !== null && !isPlainObject(body.filter)) {
+        throw validationError("invalid filter");
+      }
+      const c = collections.get(name);
+      if (c && c.dim != null && body.vector.length !== c.dim) {
+        throw validationError("dimension mismatch");
+      }
       const result = search(name, body.vector, topK, body.filter || null);
       return sendJson(res, 200, { result });
     }
 
     sendJson(res, 404, { error: "not found" });
   } catch (e) {
-    sendJson(res, 500, { error: e.message });
+    const code = e && Number.isInteger(e.statusCode) ? e.statusCode : 500;
+    try {
+      sendJson(res, code, { error: code < 500 ? (e.message || "bad request") : "internal error" });
+    } catch { /* 接続断 */ }
   }
 });
 

@@ -38,7 +38,13 @@ module.exports = {
     });
     ok("GET トークンなし -> 403", (await wReq("GET", "?hub.challenge=TEST")) === 403);
     ok("GET トークン不一致 -> 403", (await wReq("GET", "?hub.challenge=TEST&token=wrong")) === 403);
-    ok("GET トークン一致 -> 200", (await wReq("GET", "?hub.challenge=TEST&token=reg-token-abc123")) === 200);
+    const validTopic = `https://www.youtube.com/xml/feeds/videos.xml?channel_id=${webhookMod.CHANNEL_IDS[0]}`;
+    ok("GET トークン一致 + 正規購読確認 -> 200",
+      (await wReq("GET", `?hub.mode=subscribe&hub.topic=${encodeURIComponent(validTopic)}&hub.challenge=TEST&token=reg-token-abc123`)) === 200);
+    ok("GET hub.mode=subscribe でも topic 未指定 -> 404",
+      (await wReq("GET", "?hub.mode=subscribe&hub.challenge=TEST&token=reg-token-abc123")) === 404);
+    ok("GET 未監視チャンネルの topic -> 404",
+      (await wReq("GET", `?hub.mode=subscribe&hub.topic=${encodeURIComponent("https://www.youtube.com/xml/feeds/videos.xml?channel_id=UC_NOT_MONITORED")}&hub.challenge=TEST&token=reg-token-abc123`)) === 404);
     ok("GET hub.mode=denied -> 200", (await wReq("GET", "?hub.mode=denied&token=reg-token-abc123")) === 200);
     ok("POST トークンなし -> 403", (await wReq("POST", "", "<feed/>")) === 403);
     ok("POST トークン一致 -> 200（entry 不在でも 200）", (await wReq("POST", "?token=reg-token-abc123", "<feed/>")) === 200);

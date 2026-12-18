@@ -179,8 +179,19 @@
                     const staleSec  = (Date.now() - lastRunMs) / 1000;
                     const isStaleRunning = item.status === 'running' && staleSec > 180;
 
-                    const effectiveStatus = isStaleRunning ? 'success' : (item.status || 'unknown');
-                    const statusClass = effectiveStatus === 'success' ? 'ok' : effectiveStatus;
+                    const effectiveStatus = isStaleRunning ? 'success' : (typeof item.status === 'string' ? item.status : 'unknown');
+                    // item.status は公開 API 由来なので、固定のホワイトリスト写像のみを class に使う
+                    const STATUS_CLASS_MAP = {
+                        success: 'ok',
+                        ok: 'ok',
+                        running: 'running',
+                        degraded: 'degraded',
+                        error: 'error',
+                        unknown: 'unknown'
+                    };
+                    const statusClass = Object.prototype.hasOwnProperty.call(STATUS_CLASS_MAP, effectiveStatus)
+                        ? STATUS_CLASS_MAP[effectiveStatus]
+                        : 'unknown';
                     const statusText  = effectiveStatus === 'success' ? 'Healthy'
                                       : effectiveStatus === 'running' ? 'Active'
                                       : effectiveStatus === 'degraded' ? 'Degraded'
