@@ -191,7 +191,7 @@ class MainActivity : AppCompatActivity() {
                 android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
             }
 
-            allowFileAccess = true
+            allowFileAccess = false
             mediaPlaybackRequiresUserGesture = false
 
             // v1.6: offscreenPreRaster=true を解除。画面外を事前にラスタライズすると
@@ -677,7 +677,6 @@ private class DirectionAwareSwipeRefreshLayout(context: Context) : SwipeRefreshL
         return intercepted
     }
 }
-
 
 
 

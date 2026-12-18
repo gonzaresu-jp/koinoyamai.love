@@ -370,13 +370,52 @@ export async function verifyTurnstile(token, clientIp, env, fetchImpl) {
       return { ok: false, errorCodes: [`http-${res.status}`] };
     }
     const data = await res.json();
+    const allowedHostnames = String(env?.TURNSTILE_ALLOWED_HOSTNAMES || "koinoyamai.love")
+      .split(",")
+      .map((hostname) => hostname.trim().toLowerCase())
+      .filter(Boolean);
+    const hostname = typeof data?.hostname === "string" ? data.hostname.trim().toLowerCase() : "";
+    const hostnameValid = allowedHostnames.includes(hostname);
     return {
-      ok: Boolean(data?.success),
-      errorCodes: Array.isArray(data?.["error-codes"]) ? data["error-codes"] : [],
+      ok: Boolean(data?.success) && hostnameValid,
+      hostname,
+      errorCodes: hostnameValid
+        ? Array.isArray(data?.["error-codes"])
+          ? data["error-codes"]
+          : []
+        : ["hostname-mismatch"],
     };
   } catch (err) {
     return { ok: false, errorCodes: [err?.name === "TimeoutError" ? "timeout" : "network-error"] };
   }
+}
+
+async function readBodyWithinLimit(request, maxBytes) {
+  if (!request.body) return { ok: true, bytes: new Uint8Array() };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, readError: true };
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes };
 }
 
 async function createGitHubIssue(report, imageCount, env, fetchImpl) {
@@ -541,9 +580,17 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
       }
     }
 
+    const body = await readBodyWithinLimit(request, MAX_REQUEST_BYTES);
+    if (!body.ok) {
+      return jsonResponse(
+        { ok: false, error: body.readError ? "送信データの読み取りに失敗しました。" : "送信サイズが大きすぎます（最大 10MB）。" },
+        body.readError ? 400 : 413
+      );
+    }
+
     let formData;
     try {
-      formData = await request.formData();
+      formData = await new Request(request, { body: body.bytes }).formData();
     } catch {
       return jsonResponse({ ok: false, error: "フォームデータの読み取りに失敗しました。" }, 400);
     }

@@ -9,9 +9,10 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 
 const PORT = parseInt(process.env.PORT || "6333", 10);
-const API_KEY = process.env.API_KEY || null;
+const API_KEY = String(process.env.API_KEY || "").trim();
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data", "vectors.jsonl");
 
 // collections[name] = { dim, points: Map<id, {vector:number[], norm:number, payload:object}> }
@@ -38,6 +39,24 @@ function applyPoint(name, p) {
   c.points.set(p.id, { vector: p.vector, norm: norm(p.vector), payload: p.payload || {} });
 }
 
+function persistAll() {
+  ensureDir(DATA_FILE);
+  const out = [];
+  for (const [name, c] of collections) {
+    for (const [id, pt] of c.points) {
+      out.push(JSON.stringify({ collection: name, id, vector: pt.vector, payload: pt.payload }));
+    }
+  }
+  const tempFile = `${DATA_FILE}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(tempFile, out.length ? out.join("\n") + "\n" : "", { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tempFile, DATA_FILE);
+  } catch (err) {
+    try { fs.unlinkSync(tempFile); } catch { /* noop */ }
+    throw err;
+  }
+}
+
 // 起動時: JSONLを読み込み（同一idは後勝ち）→ そのままコンパクトに書き戻す
 function loadAndCompact() {
   ensureDir(DATA_FILE);
@@ -56,21 +75,12 @@ function loadAndCompact() {
         }
       } catch { /* 壊れた行はスキップ */ }
     }
-    // コンパクション（最新状態のみで書き直し）
-    const out = [];
-    for (const [name, c] of collections) {
-      for (const [id, pt] of c.points) {
-        out.push(JSON.stringify({ collection: name, id, vector: pt.vector, payload: pt.payload }));
-      }
-    }
-    fs.writeFileSync(DATA_FILE, out.length ? out.join("\n") + "\n" : "");
-    console.log(`[pi-vector] loaded ${loaded} points, compacted to ${out.length}`);
+    // コンパクション（最新状態のみで原子的に書き直し）
+    persistAll();
+    let pointCount = 0;
+    for (const c of collections.values()) pointCount += c.points.size;
+    console.log(`[pi-vector] loaded ${loaded} points, compacted to ${pointCount}`);
   }
-}
-
-function appendPoints(name, points) {
-  const out = points.map(p => JSON.stringify({ collection: name, id: p.id, vector: p.vector, payload: p.payload || {} }));
-  fs.appendFileSync(DATA_FILE, out.join("\n") + "\n");
 }
 
 function search(name, vector, topK, filter) {
@@ -109,10 +119,15 @@ function readBody(req) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    // 認証（/health 以外）
-    if (req.url !== "/health" && API_KEY) {
-      const key = req.headers["x-api-key"];
-      if (key !== API_KEY) return sendJson(res, 401, { error: "unauthorized" });
+    // 認証（/health 以外）。キー未設定時も fail-closed にする。
+    if (req.url !== "/health") {
+      if (!API_KEY) return sendJson(res, 503, { error: "service authentication is not configured" });
+      const key = String(req.headers["x-api-key"] || "");
+      const expected = Buffer.from(API_KEY, "utf8");
+      const supplied = Buffer.from(key, "utf8");
+      if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) {
+        return sendJson(res, 401, { error: "unauthorized" });
+      }
     }
 
     const u = new URL(req.url, "http://localhost");
@@ -139,7 +154,7 @@ const server = http.createServer(async (req, res) => {
       const points = Array.isArray(body.points) ? body.points : [];
       const c = getColl(name);
       for (const p of points) { if (c.dim == null && Array.isArray(p.vector)) c.dim = p.vector.length; applyPoint(name, p); }
-      if (points.length) appendPoints(name, points);
+      if (points.length) persistAll();
       return sendJson(res, 200, { ok: true, upserted: points.length });
     }
 

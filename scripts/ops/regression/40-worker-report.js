@@ -18,7 +18,7 @@ module.exports = {
     const wranglerPath = path.join(workerDir, "wrangler.jsonc");
 
     const mod = await import(pathToFileURL(indexPath).href);
-    const { handleRequest, detectImageType, validateReportPayload, buildGitHubIssuePayload } = mod;
+    const { handleRequest, detectImageType, validateReportPayload, buildGitHubIssuePayload, MAX_REQUEST_BYTES } = mod;
 
     const indexHtml = fs.readFileSync(htmlPath, "utf8");
     const styleCss = fs.readFileSync(cssPath, "utf8");
@@ -77,6 +77,7 @@ module.exports = {
       DISCORD_WEBHOOK_URL: "https://discord.example.invalid/api/webhooks/1/test",
       GITHUB_TOKEN: "mock-github-token",
       TURNSTILE_SECRET_KEY: "mock-turnstile-secret",
+      TURNSTILE_ALLOWED_HOSTNAMES: "koinoyamai.love",
       REPORT_RATE_LIMITER: {
         async limit() {
           return { success: true };
@@ -229,10 +230,36 @@ module.exports = {
       baseEnv,
       {}
     );
+    const rTooLargeWithoutLength = await handleRequest(
+      new Request("https://koinoyamai.love/report/api/submit", {
+        method: "POST",
+        headers: { Origin: "https://koinoyamai.love" },
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(MAX_REQUEST_BYTES + 1));
+            controller.close();
+          },
+        }),
+        duplex: "half",
+      }),
+      baseEnv,
+      {}
+    );
     ok(
       "Turnstile 失敗(400)・シークレット未設定 fail-closed(503)・10MB 超過(413) を拒否する",
-      rTsFail.status === 400 && rNoSecret.status === 503 && missingSecretCalls === 0 && rTooLarge.status === 413
+      rTsFail.status === 400 && rNoSecret.status === 503 && missingSecretCalls === 0 &&
+        rTooLarge.status === 413 && rTooLargeWithoutLength.status === 413
     );
+
+    const rHostnameMismatch = await handleRequest(
+      submitReq(makeValidForm()),
+      baseEnv,
+      {},
+      {
+        fetch: async () => new Response(JSON.stringify({ success: true, hostname: "evil.example" }), { status: 200 }),
+      }
+    );
+    ok("Turnstile 成功応答でも許可外 hostname は 400 で拒否する", rHostnameMismatch.status === 400);
 
     // 11. バリデーション異常（偽装画像・3枚・短文タイトル）
     const rBadTitle = await validateReportPayload({ category: "notification", title: "ab", description: "1234567890" }, []);
@@ -255,7 +282,7 @@ module.exports = {
     const mockFetchOk = async (targetUrl, init) => {
       fetchCalls.push({ targetUrl, init });
       if (targetUrl.startsWith("https://challenges.cloudflare.com/turnstile/")) {
-        return new Response(JSON.stringify({ success: true }), { status: 200 });
+        return new Response(JSON.stringify({ success: true, hostname: "koinoyamai.love" }), { status: 200 });
       }
       if (targetUrl === "https://api.github.com/repos/gonzaresu-jp/koinoyamai.love/issues") {
         return new Response(
@@ -325,7 +352,7 @@ module.exports = {
       {
         fetch: async (u) => {
           const host = new URL(u).hostname;
-          if (host === "challenges.cloudflare.com") return new Response(JSON.stringify({ success: true }), { status: 200 });
+          if (host === "challenges.cloudflare.com") return new Response(JSON.stringify({ success: true, hostname: "koinoyamai.love" }), { status: 200 });
           if (host === "api.github.com") return new Response("error", { status: 500 });
           return new Response(null, { status: 204 });
         },
@@ -339,7 +366,7 @@ module.exports = {
       {
         fetch: async (u) => {
           const host = new URL(u).hostname;
-          if (host === "challenges.cloudflare.com") return new Response(JSON.stringify({ success: true }), { status: 200 });
+          if (host === "challenges.cloudflare.com") return new Response(JSON.stringify({ success: true, hostname: "koinoyamai.love" }), { status: 200 });
           if (host === "api.github.com") {
             return new Response(
               JSON.stringify({ number: 1000, html_url: "https://github.com/gonzaresu-jp/koinoyamai.love/issues/1000" }),
@@ -358,7 +385,7 @@ module.exports = {
       {
         fetch: async (u) => {
           const host = new URL(u).hostname;
-          if (host === "challenges.cloudflare.com") return new Response(JSON.stringify({ success: true }), { status: 200 });
+          if (host === "challenges.cloudflare.com") return new Response(JSON.stringify({ success: true, hostname: "koinoyamai.love" }), { status: 200 });
           return new Response("error", { status: 500 });
         },
       }

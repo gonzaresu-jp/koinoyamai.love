@@ -13,6 +13,7 @@
 export const CANONICAL_HOST = "status.koinoyamai.love";
 export const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
 export const KV_STATE_KEY = "status:state";
+export const SUMMARY_CACHE_TTL_SECONDS = 30;
 export const MAX_RECENT_ENTRIES = 288;
 export const MAX_DAILY_DAYS = 30;
 // 計画メンテナンス（事前告知＋実施中表示＋稼働率への不算入）
@@ -478,6 +479,13 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405);
     }
+    const cache = globalThis.caches?.default;
+    const cacheKey = new Request(`${CANONICAL_ORIGIN}/api/summary`, { method: "GET" });
+    if (request.method === "GET" && cache) {
+      const cached = await cache.match(cacheKey);
+      if (cached) return withSecurityHeaders(cached);
+    }
+
     const [state, bundle] = await Promise.all([
       readKvState(env),
       fetchOriginBundle(env, fetchImpl, LIVE_FETCH_TIMEOUT_MS, nowDate.getTime()),
@@ -522,7 +530,21 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
         })
       );
     }
-    return jsonResponse(payload, 200);
+    const response = withSecurityHeaders(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=UTF-8",
+          "Cache-Control": `public, max-age=${SUMMARY_CACHE_TTL_SECONDS}, s-maxage=${SUMMARY_CACHE_TTL_SECONDS}`,
+        },
+      })
+    );
+    if (request.method === "GET" && cache) {
+      const put = cache.put(cacheKey, response.clone());
+      if (_ctx && typeof _ctx.waitUntil === "function") _ctx.waitUntil(put);
+      else await put;
+    }
+    return response;
   }
 
   return withSecurityHeaders(new Response("Not Found", { status: 404 }));
