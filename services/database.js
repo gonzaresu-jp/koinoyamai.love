@@ -43,7 +43,8 @@ function initDatabase() {
       fcm_token TEXT NOT NULL UNIQUE, device_name TEXT,
       settings_json TEXT DEFAULT '{}',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, last_seen_at DATETIME
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, last_seen_at DATETIME,
+      is_debug INTEGER DEFAULT 0
     )`, (err) => { if (err) console.error("android_devices create err:", err.message); });
 
     db.run(`CREATE TABLE IF NOT EXISTS scraper_status (
@@ -337,6 +338,13 @@ function ensureAndroidSchema() {
       db.run("ALTER TABLE android_devices ADD COLUMN user_id INTEGER", (alterErr) => {
         if (alterErr) console.error("android_devices.user_id add failed:", alterErr.message);
         else console.log("android_devices.user_id added");
+      });
+    }
+    // is_debug: 開発者・デバッグ端末。購読者統計から除外する（通知送信は通常どおり）
+    if (!colNames.includes("is_debug")) {
+      db.run("ALTER TABLE android_devices ADD COLUMN is_debug INTEGER DEFAULT 0", (alterErr) => {
+        if (alterErr) console.error("android_devices.is_debug add failed:", alterErr.message);
+        else console.log("android_devices.is_debug added");
       });
     }
   });

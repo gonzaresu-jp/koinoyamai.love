@@ -303,10 +303,21 @@ function _resetState() { state = null; }
 
 // ---- 購読者数 ----
 
+/** android_devices に is_debug 列があるか（マイグレーション前でも落とさない） @param {any} db */
+async function androidDebugFilter(db) {
+  try {
+    const cols = await all(db, "PRAGMA table_info(android_devices)");
+    return cols.some((c) => c.name === "is_debug") ? " WHERE COALESCE(is_debug, 0) = 0" : "";
+  } catch {
+    return "";
+  }
+}
+
 /** @param {any} db */
 async function currentSubscribers(db) {
   const [w] = await all(db, "SELECT COUNT(*) AS n FROM subscriptions");
-  const [a] = await all(db, "SELECT COUNT(*) AS n FROM android_devices");
+  const filter = await androidDebugFilter(db);
+  const [a] = await all(db, `SELECT COUNT(*) AS n FROM android_devices${filter}`);
   return { webPush: Number(w?.n || 0), android: Number(a?.n || 0) };
 }
 
@@ -331,7 +342,8 @@ async function backfillSubscribers(db, now = new Date()) {
   if (Number(n) > 0) return 0;
   const today = dayOf(now);
   const web = (await all(db, "SELECT created_at FROM subscriptions")).map((r) => createdDay(r.created_at)).filter(Boolean);
-  const andr = (await all(db, "SELECT created_at FROM android_devices")).map((r) => createdDay(r.created_at)).filter(Boolean);
+  const andrFilter = await androidDebugFilter(db);
+  const andr = (await all(db, `SELECT created_at FROM android_devices${andrFilter}`)).map((r) => createdDay(r.created_at)).filter(Boolean);
   const first = [...web, ...andr].sort()[0];
   if (!first) return 0;
   let day = first < addDays(today, -BACKFILL_MAX_DAYS) ? addDays(today, -BACKFILL_MAX_DAYS) : first;

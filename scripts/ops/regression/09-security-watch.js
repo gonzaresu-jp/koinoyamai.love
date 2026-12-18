@@ -267,6 +267,24 @@ module.exports = {
     }));
     ok("checkPhp: 混在時は「要対応 1 件（対象外 1 件）」",
       phpMixed.status === "degraded" && /要対応 1 件（対象外 1 件）/.test(phpMixed.summary));
+
+    // sury パッケージ: Ubuntu tracker を引かず、バージョン比較だけで判定する
+    let trackerCalled = false;
+    const phpSuryOld = await secChecks.checkPhp(Object.assign({}, phpFixtureBase, {
+      pkgVersion: "8.3.31-1+debsuryorg24.04.1+1",
+      trackerStatus: async () => { trackerCalled = true; throw new Error("tracker down"); },
+    }));
+    ok("checkPhp: sury では tracker を引かない", trackerCalled === false);
+    ok("checkPhp: sury の旧版は critical 2 件・detail に sury と出る",
+      phpSuryOld.status === "degraded" &&
+      phpSuryOld.findings.filter((f) => f.severity === "critical").length === 2 &&
+      phpSuryOld.findings.every((f) => /sury/.test(f.detail || "")));
+    const phpSuryCurrent = await secChecks.checkPhp(Object.assign({}, phpFixtureBase, {
+      pkgVersion: "8.3.33-1+debsuryorg24.04.1+1",
+      trackerStatus: async () => { throw new Error("tracker down"); },
+    }));
+    ok("checkPhp: sury で修正版以上なら対応済み（誤検知しない）",
+      phpSuryCurrent.status === "ok" && phpSuryCurrent.findings.length === 0);
     fs.unlinkSync(phpLogFixture);
   },
 };
