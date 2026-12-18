@@ -181,7 +181,7 @@ object AlarmScheduler {
             putExtra(AlarmReceiver.EXTRA_URL, url)
         }
         val pi = PendingIntent.getBroadcast(
-            context, REQ_CODE, intent,
+            context, eventRequestCode(eventId), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         // 「次のアラーム」をタップしたときの遷移先（Activity の PendingIntent）。
@@ -209,6 +209,7 @@ object AlarmScheduler {
         for (id in savedEventIds(context)) {
             am.cancel(pendingIntentFor(context, id))
         }
+        am.cancel(pendingIntentFor(context, 0L))
         prefs(context).edit().remove(KEY_EVENTS).apply()
     }
 
@@ -223,10 +224,13 @@ object AlarmScheduler {
             data = Uri.parse("mai://stream/$eventId")
         }
         return PendingIntent.getBroadcast(
-            context, REQ_CODE, intent,
+            context, eventRequestCode(eventId), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
+
+    private fun eventRequestCode(eventId: Long): Int =
+        (eventId xor (eventId ushr 32)).toInt().let { if (it == 0) REQ_CODE else it }
 
     // ---------------------------------------------------- スケジュール取得 / 保存
 
@@ -255,6 +259,7 @@ object AlarmScheduler {
                     Log.w(TAG, "予定の取得に失敗しました（保存済みで再登録します）: ${e.message}")
                     null
                 }
+                val oldEventIds = savedEventIds(appCtx)
                 if (events != null) {
                     // 空でも保存し直す（古い予定が残らないようにする）
                     prefs(appCtx).edit().putString(KEY_EVENTS, JSONArray(events).toString()).apply()
@@ -264,9 +269,10 @@ object AlarmScheduler {
                 // まず登録済みの全アラームを解除してから登録する（重複を残さないため）
                 val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
                 if (am != null) {
-                    for (id in savedEventIds(appCtx)) {
+                    for (id in oldEventIds) {
                         am.cancel(pendingIntentFor(appCtx, id))
                     }
+                    am.cancel(pendingIntentFor(appCtx, 0L))
                 }
                 var count = 0
                 for (e in list) {

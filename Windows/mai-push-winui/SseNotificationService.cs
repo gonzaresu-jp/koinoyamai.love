@@ -91,6 +91,7 @@ internal sealed class SseNotificationService : IDisposable
 
         while (!ct.IsCancellationRequested)
         {
+            var connectedAt = DateTime.UtcNow;
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, $"{BaseUrl}/api/events/stream");
@@ -100,7 +101,7 @@ internal sealed class SseNotificationService : IDisposable
                     .ConfigureAwait(false);
                 resp.EnsureSuccessStatusCode();
 
-                retryMs = 5000;
+                connectedAt = DateTime.UtcNow;
 
                 await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
                 using var reader = new StreamReader(stream, Encoding.UTF8);
@@ -153,15 +154,12 @@ internal sealed class SseNotificationService : IDisposable
                 _faultLog.Report("SseNotificationService.Stream", ex.Message);
             }
 
-            try
-            {
-                await Task.Delay(retryMs, ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                break;
-            }
+            if (DateTime.UtcNow - connectedAt >= TimeSpan.FromSeconds(30)) retryMs = 5000;
             retryMs = Math.Min(retryMs * 2, 60_000);
+            var jitter = Random.Shared.Next(0, Math.Max(1000, retryMs / 5));
+            try { await Task.Delay(retryMs + jitter, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+            continue;
         }
     }
 

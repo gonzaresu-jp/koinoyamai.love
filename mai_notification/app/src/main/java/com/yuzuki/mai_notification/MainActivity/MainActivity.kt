@@ -191,7 +191,7 @@ class MainActivity : AppCompatActivity() {
                 android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
             }
 
-            allowFileAccess = true
+            allowFileAccess = false
             mediaPlaybackRequiresUserGesture = false
 
             // v1.6: offscreenPreRaster=true を解除。画面外を事前にラスタライズすると
@@ -234,10 +234,12 @@ class MainActivity : AppCompatActivity() {
 
                 // data: / about: / blob: / javascript: などはWebViewに任せる
                 if (scheme == null || scheme == "data" || scheme == "about" ||
-                    scheme == "blob" || scheme == "javascript" || scheme == "file"
+                    scheme == "blob" || scheme == "javascript"
                 ) return false
+                if (scheme == "file") return true
 
-                // tel: / mailto: / intent: などはOSに任せる（開けなければWebViewに任せる）
+                // tel: / mailto: はOSに委譲する。intent: は構造化された外部起動を許可しない。
+                if (scheme == "intent") return true
                 return openExternal(uri.toString())
             }
 
@@ -518,7 +520,9 @@ class MainActivity : AppCompatActivity() {
     // アプリ内ブラウザで開いてよい自サイトかどうか
     private fun isOwnSite(uri: Uri): Boolean {
         val host = uri.host?.lowercase() ?: return false
-        return host == "koinoyamai.love" || host.endsWith(".koinoyamai.love")
+        return uri.scheme.equals("https", true) &&
+            (host == "koinoyamai.love" || host.endsWith(".koinoyamai.love")) &&
+            uri.userInfo == null && uri.toString().none { it.code < 0x20 || it == '\\' }
     }
 
     // ログイン（OAuth）に必要なホストかどうか
@@ -553,10 +557,12 @@ class MainActivity : AppCompatActivity() {
 
         // data: / about: / blob: / javascript: / file: は受け皿の WebView に任せる
         if (scheme == null || scheme == "data" || scheme == "about" ||
-            scheme == "blob" || scheme == "javascript" || scheme == "file"
+            scheme == "blob" || scheme == "javascript"
         ) return false
+        if (scheme == "file") return true
 
-        // tel: / mailto: / intent: などはOSに任せる（開けなければ受け皿に任せる）
+        if (scheme == "intent") return true
+        // tel: / mailto: はOSに委譲する。
         return openExternal(url)
     }
 
@@ -572,14 +578,17 @@ class MainActivity : AppCompatActivity() {
      * どちらも開けなかったら false（= 読み込みを中断せずWebViewに任せる）。
      */
     private fun openExternal(url: String): Boolean {
-        val isWeb = url.startsWith("http://", ignoreCase = true) ||
-                url.startsWith("https://", ignoreCase = true)
+        val uri = try { Uri.parse(url) } catch (e: Exception) {
+            Log.w("MaiApp", "invalid uri", e)
+            return false
+        }
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme == "intent" || uri.userInfo != null ||
+            url.any { it.code < 0x20 || it == '\\' } ||
+            scheme !in setOf("http", "https", "mailto", "tel")) return false
+        val isWeb = scheme == "http" || scheme == "https"
         val intent = try {
-            if (url.startsWith("intent:", ignoreCase = true)) {
-                Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
-            } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            }
+            Intent(Intent.ACTION_VIEW, uri)
         } catch (e: Exception) {
             Log.w("MaiApp", "invalid uri: $url", e)
             return false
@@ -677,9 +686,6 @@ private class DirectionAwareSwipeRefreshLayout(context: Context) : SwipeRefreshL
         return intercepted
     }
 }
-
-
-
 
 
 

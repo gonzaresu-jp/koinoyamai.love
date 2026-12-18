@@ -95,10 +95,10 @@ SHARE_APK="$SHARE_DIR/mai-notification-v${VERSION_NAME}-release.apk"
 cp "$APK" "$SHARE_APK"
 echo "==> share へコピー: $SHARE_APK"
 
-# 3) android.json を自動更新（versionCode / versionName / url）
+# 3) android.json を自動更新（versionCode / versionName / url / sha256）
 if [ -n "$VERSION_NAME" ] && [ -n "$VERSION_CODE" ] && [ -f "$ANDROID_JSON" ]; then
   python3 - "$ANDROID_JSON" "$VERSION_CODE" "$VERSION_NAME" "$APK" <<'PYEOF'
-import json, os, sys
+import hashlib, json, os, sys
 path, code, name, apk = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 with open(path) as f:
     data = json.load(f)
@@ -107,6 +107,8 @@ data["versionName"] = name
 data["url"] = f"https://koinoyamai.love/mai-notification.apk?v={code}"
 # ダウンロードページ（webui/download.html。静的生成）がサイズ表示に使う。APK は git 管理外なのでここで記録する
 data["sizeBytes"] = os.path.getsize(apk)
+with open(apk, "rb") as f:
+    data["sha256"] = hashlib.sha256(f.read()).hexdigest()
 with open(path, "w") as f:
     json.dump(data, f, ensure_ascii=False, indent=2)
     f.write("\n")

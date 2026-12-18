@@ -61,7 +61,11 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
                 val ms = com.yuzuki.mai_notification.AlarmScheduler.parseServerTime(startTime)
                 if (ms != null) {
                     com.yuzuki.mai_notification.AlarmScheduler.registerEvent(
-                        applicationContext, 0L, title, url, ms
+                        applicationContext,
+                        remoteMessage.data["event_id"]?.toLongOrNull()
+                            ?: remoteMessage.messageId?.hashCode()?.toLong()
+                            ?: System.currentTimeMillis(),
+                        title, url, ms
                     )
                 }
             } catch (e: Exception) {
@@ -78,6 +82,7 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         // ★ 配信開始のときはアラーム音を**ループ再生**する（ユーザーが止めるまで鳴らす）。
         //   サーバーの scheduler.js / youtube.js が `channel: "mai_stream_alarm"` を付けるので、
         //   それを「配信開始」の判定に使う（事前告知 event_pre_* は情報通知のまま）。
+        var loopStarted = false
         if (channelId == com.yuzuki.mai_notification.AlarmScheduler.CHANNEL_ID) {
             // アラーム用チャネルが無い端末でも確実に鳴るように作成しておく
             try {
@@ -85,24 +90,29 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             } catch (e: Exception) {
                 Log.w("FCM", "アラームチャネルの作成に失敗: ${e.message}")
             }
-            val loopStarted = com.yuzuki.mai_notification.AlarmSoundService.start(applicationContext, title, url)
+            loopStarted = com.yuzuki.mai_notification.AlarmSoundService.start(applicationContext, title, url)
             Log.i("FCM", "配信開始: ループアラームを${if (loopStarted) "開始" else "開始できず（通知にフォールバック）"}")
         }
 
-        sendNotification(title, body, url, iconUrl, imageUrl, channelId)
+        if (!loopStarted) sendNotification(title, body, url, iconUrl, imageUrl, channelId)
         Log.d("FCM", "=== onMessageReceived END ===")
     }
 
     private fun normalizeUrl(url: String?): String? {
         if (url.isNullOrBlank()) return null
         val trimmed = url.trim()
-        return when {
-            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+        if (trimmed.any { it.code < 0x20 || it == '\\' }) return null
+        val candidate = when {
+            trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) -> trimmed
             trimmed.startsWith("//") -> "https:$trimmed"
             trimmed.startsWith("/") -> "$BASE_URL$trimmed"
-            trimmed.startsWith("./") -> "$BASE_URL/${trimmed.removePrefix("./")}" 
-            else -> "$BASE_URL/$trimmed"
+            !trimmed.contains(":") -> "$BASE_URL/$trimmed"
+            else -> return null
         }
+        val parsed = runCatching { android.net.Uri.parse(candidate) }.getOrNull() ?: return null
+        if (parsed.scheme !in setOf("http", "https") || parsed.userInfo != null ||
+            parsed.fragment != null) return null
+        return parsed.toString()
     }
 
     /**

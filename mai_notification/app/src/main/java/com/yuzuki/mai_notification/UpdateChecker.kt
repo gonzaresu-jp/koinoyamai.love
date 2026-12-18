@@ -3,6 +3,7 @@ package com.yuzuki.mai_notification
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -14,12 +15,13 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * アプリの更新確認とアプリ内ダウンロード（Windows 版の desktop.json と同じ方式）。
  *
  * サーバーの dl/android.json:
- *   { "versionCode": 6, "versionName": "1.5", "url": "https://.../mai-notification.apk", "notes": "..." }
+ *   { "versionCode": 6, "versionName": "1.5", "url": "https://.../mai-notification.apk", "sha256": "...", "notes": "..." }
  *
  * - 起動時に確認（6時間に1回まで）。新しい versionCode があればダイアログで案内する
  * - 「インストール」でアプリ内に APK をダウンロードし、そのまま標準インストーラを起動する
@@ -38,6 +40,7 @@ object UpdateChecker {
     private const val FILE_PROVIDER_SUFFIX = ".fileprovider"
     private const val APK_NAME = "mai-notification.apk"
     private const val MIN_APK_BYTES = 100_000L
+    private const val APK_PACKAGE = "com.yuzuki.mai_notification"
 
     @Volatile
     private var downloading = false
@@ -69,10 +72,11 @@ object UpdateChecker {
                 val latestCode = feed.optLong("versionCode", 0L)
                 val latestName = feed.optString("versionName", "")
                 val url = feed.optString("url", "")
+                val sha256 = feed.optString("sha256", "").lowercase()
                 val notes = feed.optString("notes", "")
                 val current = currentVersionCode(activity)
                 Log.d(TAG, "current=$current latest=$latestCode")
-                if (latestCode <= current || !url.startsWith("https://")) return@Thread
+                if (latestCode <= current || !isAllowedDistributionUrl(url) || !sha256.matches(Regex("[0-9a-f]{64}"))) return@Thread
 
                 activity.runOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
@@ -86,7 +90,7 @@ object UpdateChecker {
                         .setTitle("アップデートがあります")
                         .setMessage(msg)
                         .setPositiveButton("インストール") { _, _ ->
-                            onInstallClicked(activity, url, dialog)
+                            onInstallClicked(activity, url, sha256, dialog)
                         }
                         .setNegativeButton("後で", null)
                         .show()
@@ -99,7 +103,7 @@ object UpdateChecker {
 
     // ---------------------------------------------------------------- install
 
-    private fun onInstallClicked(activity: Activity, url: String, dialog: AlertDialog?) {
+    private fun onInstallClicked(activity: Activity, url: String, expectedSha256: String, dialog: AlertDialog?) {
         if (activity.isFinishing || activity.isDestroyed || downloading) return
 
         // Android 8.0+ : このアプリ単位での「不明なアプリのインストール許可」
@@ -127,10 +131,10 @@ object UpdateChecker {
         }
 
         try { dialog?.dismiss() } catch (_: Exception) {}
-        startDownload(activity, url)
+        startDownload(activity, url, expectedSha256)
     }
 
-    private fun startDownload(activity: Activity, url: String) {
+    private fun startDownload(activity: Activity, url: String, expectedSha256: String) {
         if (downloading) return
         downloading = true
 
@@ -144,7 +148,7 @@ object UpdateChecker {
             var file: File? = null
             var error: String? = null
             try {
-                file = downloadApk(activity, url)
+                file = downloadApk(activity, url, expectedSha256)
                 if (file == null) error = "ダウンロードに失敗しました。"
             } catch (e: Exception) {
                 Log.w(TAG, "download failed", e)
@@ -161,14 +165,15 @@ object UpdateChecker {
     }
 
     /** アプリ専用領域へダウンロード（ストレージ権限は不要） */
-    private fun downloadApk(context: Context, url: String): File? {
-        val dir = context.getExternalFilesDir("updates") ?: File(context.filesDir, "updates")
+    private fun downloadApk(context: Context, url: String, expectedSha256: String): File? {
+        if (!isAllowedDistributionUrl(url)) return null
+        val dir = File(context.filesDir, "updates")
         if (!dir.exists() && !dir.mkdirs()) return null
         val dest = File(dir, APK_NAME)
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 60_000
-            instanceFollowRedirects = true
+            instanceFollowRedirects = false
             setRequestProperty("Cache-Control", "no-cache")
         }
         return try {
@@ -184,7 +189,19 @@ object UpdateChecker {
                     out.fd.sync()
                 }
             }
-            if (dest.length() < MIN_APK_BYTES) { dest.delete(); null } else dest
+            if (dest.length() < MIN_APK_BYTES || sha256(dest) != expectedSha256.lowercase()) {
+                dest.delete()
+                null
+            } else {
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                    PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+                val info = context.packageManager.getPackageArchiveInfo(dest.absolutePath, flags)
+                    ?: run { dest.delete(); return null }
+                if (info.packageName != APK_PACKAGE || !hasSameSigningCertificate(context, info)) {
+                    dest.delete()
+                    null
+                } else dest
+            }
         } finally {
             conn.disconnect()
         }
@@ -203,6 +220,44 @@ object UpdateChecker {
             Log.w(TAG, "installer launch failed", e)
             fallbackToBrowser(activity, url, "インストール画面を開けませんでした。")
         }
+    }
+
+    private fun isAllowedDistributionUrl(raw: String): Boolean {
+        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", true) &&
+            uri.host.equals("koinoyamai.love", true) &&
+            uri.userInfo == null && uri.fragment == null &&
+            uri.toString().none { it.code < 0x20 || it == '\\' }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun hasSameSigningCertificate(context: Context, archive: android.content.pm.PackageInfo): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val current = context.packageManager.getPackageInfo(
+                context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val expected = current.signingInfo.apkContentsSigners.map { it.toCharsString() }.toSet()
+            val actual = archive.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet() ?: return false
+            return actual.isNotEmpty() && actual == expected
+        }
+        @Suppress("DEPRECATION")
+        val current = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+        @Suppress("DEPRECATION")
+        val expected = current.signatures?.map { it.toCharsString() }?.toSet() ?: return false
+        @Suppress("DEPRECATION")
+        val actual = archive.signatures?.map { it.toCharsString() }?.toSet() ?: return false
+        return actual.isNotEmpty() && actual == expected
     }
 
     private fun fallbackToBrowser(activity: Activity, url: String, reason: String?) {

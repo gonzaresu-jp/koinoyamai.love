@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
     private readonly AppWindow _appWindow;
     private TaskbarIcon? _trayIcon;
     private readonly SseNotificationService _sseService;
+    private CancellationTokenSource? _desktopLoginCts;
 
     private readonly Dictionary<TabViewItem, WebView2> _tabWebViews = new();
     private readonly Dictionary<TabViewItem, long> _tabCallbackTokens = new();
@@ -926,7 +927,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// WebView2 内（＝アプリ内）で読み込ませてよい URI かどうか。
-    /// 自サイト・認証ホストの http(s) と、data: / about: / blob: / javascript: / file: が該当。
+    /// 自サイト・認証ホストの http(s) と、data: / about: / blob: / javascript: が該当。
     /// それ以外（外部サイト・tel:・mailto: 等）は OpenExternal へ回す。
     /// </summary>
     private static bool IsInternalUri(string? url)
@@ -935,7 +936,7 @@ public sealed partial class MainWindow : Window
         var scheme = uri.Scheme.ToLowerInvariant();
         if (scheme == "http" || scheme == "https")
             return IsOwnSiteHost(uri.Host) || IsAuthHost(uri.Host);
-        return scheme is "data" or "about" or "blob" or "javascript" or "file";
+        return scheme is "data" or "about" or "blob" or "javascript";
     }
 
     /// <summary>
@@ -944,6 +945,9 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private static void OpenExternal(string url)
     {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            uri.UserInfo.Length != 0 || uri.Fragment.Length != 0) return;
         try
         {
             Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
@@ -972,9 +976,13 @@ public sealed partial class MainWindow : Window
 
     private async Task RunDesktopOAuthAsync(Uri startUri, WebView2 wv)
     {
+        _desktopLoginCts?.Cancel();
+        _desktopLoginCts?.Dispose();
+        _desktopLoginCts = new CancellationTokenSource();
+        var loginCt = _desktopLoginCts.Token;
         try
         {
-            var waiter = DesktopLogin.StartWaiter();
+            var waiter = DesktopLogin.StartWaiter(loginCt);
 
             // returnTo をループバックに差し替える（client_id 等の既存クエリは残す）
             var pairs = startUri.Query.TrimStart('?')
@@ -994,7 +1002,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            var token = await DesktopLogin.ExchangeCodeAsync(code, CancellationToken.None);
+            var token = await DesktopLogin.ExchangeCodeAsync(code, loginCt);
             if (string.IsNullOrEmpty(token))
             {
                 Diagnostics.Log("DesktopLogin", "token-exchange に失敗しました");
@@ -1031,6 +1039,14 @@ public sealed partial class MainWindow : Window
             Diagnostics.Log("DesktopLogin", ex);
             FailToast("ログインに失敗しました", "もう一度お試しください");
         }
+        finally
+        {
+            if (_desktopLoginCts?.Token == loginCt)
+            {
+                _desktopLoginCts.Dispose();
+                _desktopLoginCts = null;
+            }
+        }
     }
 
     /// <summary>ログイン失敗を通知で知らせる（黙って失敗させない）。</summary>
@@ -1058,7 +1074,9 @@ public sealed partial class MainWindow : Window
         // Notification.requestPermission() を自動許可
         core.PermissionRequested += (_, e2) =>
         {
-            if (e2.PermissionKind == CoreWebView2PermissionKind.Notifications)
+            if (e2.PermissionKind == CoreWebView2PermissionKind.Notifications &&
+                Uri.TryCreate(e2.Uri, UriKind.Absolute, out var permissionUri) &&
+                IsOwnSiteHost(permissionUri.Host))
                 e2.State = CoreWebView2PermissionState.Allow;
         };
 
@@ -1069,7 +1087,7 @@ public sealed partial class MainWindow : Window
             try
             {
                 if (Uri.TryCreate(core.Source, UriKind.Absolute, out var u) &&
-                    !string.IsNullOrEmpty(u.Host))
+                    IsOwnSiteHost(u.Host))
                     _ = core.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Notifications,
                         u.GetLeftPart(UriPartial.Authority), CoreWebView2PermissionState.Allow);
             }
@@ -1091,6 +1109,7 @@ public sealed partial class MainWindow : Window
             e2.Handled = true;
             var n = e2.Notification;
             var img = string.IsNullOrEmpty(n.BodyImageUri) ? n.IconUri : n.BodyImageUri;
+            if (!NotificationHelper.IsHttpUrl(img)) img = null;
             // ここに URL は無い（CoreWebView2Notification には data/AdditionalInfo が無い。
             //  moreover WinUI アプリには実 web push が届かない＝pushManager を webview2:// で
             // 偽装しており、サーバーは非 http エンドポイントを弾く（services/notification.js）。
@@ -1142,6 +1161,8 @@ public sealed partial class MainWindow : Window
 
         core.WebMessageReceived += (_, e2) =>
         {
+            if (!Uri.TryCreate(e2.Source, UriKind.Absolute, out var sourceUri) ||
+                !IsOwnSiteHost(sourceUri.Host)) return;
             var msg = e2.TryGetWebMessageAsString();
             switch (msg)
             {

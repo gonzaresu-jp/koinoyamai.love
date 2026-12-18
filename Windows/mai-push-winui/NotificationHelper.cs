@@ -34,7 +34,7 @@ internal static class NotificationHelper
                 .AddText(title)
                 .AddText(body);
 
-            if (!string.IsNullOrEmpty(imageUrl) && Uri.TryCreate(imageUrl, UriKind.Absolute, out var imgUri))
+            if (IsHttpUrl(imageUrl) && Uri.TryCreate(imageUrl, UriKind.Absolute, out var imgUri))
             {
                 // ヒーロー画像（通知上部に大きく表示）
                 builder.SetHeroImage(imgUri);
@@ -61,7 +61,8 @@ internal static class NotificationHelper
     {
         if (string.IsNullOrEmpty(url)) return false;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
-        return uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
+        return (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+               uri.UserInfo.Length == 0 && uri.Fragment.Length == 0;
     }
 
     // 通知の URL は **SSE 経路**（SseNotificationService）が
