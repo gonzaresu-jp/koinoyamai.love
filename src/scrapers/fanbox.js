@@ -1,4 +1,3 @@
-global.File = class File { };
 const { getSharedBrowser, closeSharedBrowser } = require('../core/browser');
 const fs = require('fs');
 const path = require('path');

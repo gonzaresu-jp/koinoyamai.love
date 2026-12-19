@@ -141,13 +141,13 @@ function getAuthUrl(state, redirectUri) {
  * @param redirectUri 認証URL生成時に使用したredirect_uri（省略時は.env既定）
  */
 async function exchangeCodeForUser(code, redirectUri) {
-  const { tokens } = await oauthClient.getToken({
+  // OAuth2Client は setCredentials が内部状態を変更するため、並行 callback 間で共有しない。
+  const client = new OAuth2Client(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, redirectUri || GOOGLE_REDIRECT_URI);
+  const { tokens } = await client.getToken({
     code,
     redirect_uri: redirectUri || GOOGLE_REDIRECT_URI,
   });
-  oauthClient.setCredentials(tokens);
-
-  const ticket = await oauthClient.verifyIdToken({
+  const ticket = await client.verifyIdToken({
     idToken: tokens.id_token,
     audience: GOOGLE_CLIENT_ID,
   });

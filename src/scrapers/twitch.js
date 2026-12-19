@@ -2,6 +2,7 @@ const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
 const { signNotifyPayload } = require('../core/notify-sign');
+const { readJson, writeJsonAtomic } = require('../../services/atomic-json');
 
 const TWITCH_API = 'https://api.twitch.tv/helix';
 const TWITCH_AUTH = 'https://id.twitch.tv/oauth2/token';
@@ -14,15 +15,11 @@ const STATE_FILE = path.join(__dirname, '..', '..', 'twitch_state.json');
 ================================ */
 
 function loadState() {
-  try {
-    return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-  } catch {
-    return {};
-  }
+  return readJson(STATE_FILE, {});
 }
 
 function saveState(state) {
-  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  writeJsonAtomic(STATE_FILE, state);
 }
 
 
@@ -172,7 +169,13 @@ async function startTwitchPolling(config) {
 
     } catch (e) {
       if (e.response?.status === 401) {
-        currentToken = await fetchAppAccessToken(clientId, clientSecret);
+        try {
+          currentToken = await fetchAppAccessToken(clientId, clientSecret);
+          broadcasterId = null;
+        } catch (authError) {
+          console.error('[Twitch] re-authentication failed:', authError.message || authError);
+          if (typeof onError === 'function') onError(authError.message);
+        }
       } else {
         const msg = `[Twitch] Polling error: ${e.message}`;
         console.error(msg);
