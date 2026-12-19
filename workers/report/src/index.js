@@ -375,16 +375,16 @@ export async function verifyTurnstile(token, clientIp, env, fetchImpl) {
       .map((hostname) => hostname.trim().toLowerCase())
       .filter(Boolean);
     const hostname = typeof data?.hostname === "string" ? data.hostname.trim().toLowerCase() : "";
-    const hostnameValid = allowedHostnames.includes(hostname);
-    return {
-      ok: Boolean(data?.success) && hostnameValid,
-      hostname,
-      errorCodes: hostnameValid
-        ? Array.isArray(data?.["error-codes"])
-          ? data["error-codes"]
-          : []
-        : ["hostname-mismatch"],
-    };
+    const errorCodes = Array.isArray(data?.["error-codes"]) ? data["error-codes"] : [];
+    // 通常の検証失敗（success=false）は hostname を含まないことがあるため、Cloudflare の error-codes をそのまま返す。
+    // hostname-mismatch は「検証自体は成功したが別ホストで発行されたトークン」のときだけ返す。
+    if (!data?.success) {
+      return { ok: false, hostname, errorCodes };
+    }
+    if (!allowedHostnames.includes(hostname)) {
+      return { ok: false, hostname, errorCodes: ["hostname-mismatch"] };
+    }
+    return { ok: true, hostname, errorCodes };
   } catch (err) {
     return { ok: false, errorCodes: [err?.name === "TimeoutError" ? "timeout" : "network-error"] };
   }

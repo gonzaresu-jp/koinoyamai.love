@@ -268,6 +268,13 @@ location /api/ {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection 'upgrade';
     proxy_set_header Host $host;
+    # tailnet 自動認証は IP 制限付きの ^~ /api/admin だけで成立させる。非管理 /api/ では
+    # クライアントが付けた X-Tailnet-Admin も上流へ渡さないよう、空値で明示的に上書きする（#286）
+    proxy_set_header X-Tailnet-Admin "";
+    # 送信元 IP はクライアント由来のヘッダではなく接続元で上書きする（#282 SEC-01）
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header CF-Connecting-IP "";
     proxy_cache_bypass $http_upgrade;
 }
 
@@ -721,6 +728,8 @@ add_header X-XSS-Protection "0" always;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $http_host;
+        # 公開 vhost では tailnet 自動認証を絶対に成立させない（クライアントが付けたヘッダも消す #282 SEC-01 / #286）
+        proxy_set_header X-Tailnet-Admin "";
         add_header Cache-Control "no-store" always;
         add_header Pragma "no-cache" always;
         add_header Expires "0" always;
@@ -845,6 +854,8 @@ add_header X-XSS-Protection "0" always;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $http_host;
+        # 公開 vhost では tailnet 自動認証を絶対に成立させない（クライアントが付けたヘッダも消す #282 SEC-01 / #286）
+        proxy_set_header X-Tailnet-Admin "";
         add_header Cache-Control "no-store" always;
         proxy_no_cache 1;
         proxy_cache_bypass 1;
@@ -1202,6 +1213,8 @@ add_header X-XSS-Protection "0" always;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $http_host;
+        # 公開 vhost では tailnet 自動認証を絶対に成立させない（クライアントが付けたヘッダも消す #282 SEC-01）
+        proxy_set_header X-Tailnet-Admin "";
         add_header Cache-Control "no-store" always;
         add_header Pragma "no-cache" always;
         add_header Expires "0" always;
@@ -1216,6 +1229,7 @@ add_header X-XSS-Protection "0" always;
 	    proxy_set_header X-Real-IP $remote_addr;
 	    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 	    proxy_set_header X-Forwarded-Proto $scheme;
+	    proxy_set_header X-Tailnet-Admin "";   # #282 SEC-01: クライアントが付けた自動認証ヘッダを通さない
 	    add_header Cache-Control "no-store" always;
 	    proxy_no_cache 1;
 	    proxy_cache_bypass 1;
@@ -1369,9 +1383,19 @@ add_header X-XSS-Protection "0" always;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header CF-Connecting-IP "";
+        # 公開 vhost では tailnet 自動認証を絶対に成立させない（クライアントが付けたヘッダも消す #282 SEC-01）
+        proxy_set_header X-Tailnet-Admin "";
         add_header Cache-Control "no-store" always;
         proxy_no_cache 1;
         proxy_cache_bypass 1;
+    }
+    # 🔒 #282 SEC-01: ^~ /api/admin は大文字小文字を区別する。/api/Admin 等のゆれは /api/ 側へ流れて
+    #   IP 制限を素通りしていたため、正規の綴り以外は拒否する（Express 側でも 404 にしている）。
+    location ~* ^/api/admin {
+        deny all;
     }
 
     # -------------------

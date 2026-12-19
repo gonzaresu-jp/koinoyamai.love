@@ -227,5 +227,94 @@ module.exports = {
         !Object.prototype.hasOwnProperty.call(st3.daily, "2026-10-01") &&
         Object.prototype.hasOwnProperty.call(st3.daily, "2026-12-08")
     );
+
+    // 10. 旧パス転送の Open Redirect（#286）: プロトコル相対・バックスラッシュ・ドットセグメント等でも
+    //     Location は常に CANONICAL_ORIGIN に留まり、パスは同一ホスト内に正規化される
+    const BS = String.fromCharCode(92);
+    const redirectCases = [
+      "/status//evil.example/x?y=1",
+      "/status///evil.example",
+      "/status/" + BS + "evil.example",
+      "/status/" + BS + BS + "evil.example",
+      "/status/.//evil.example",
+      "/status/%2F%2Fevil.example",
+      "/status//evil.example:443/@x",
+    ];
+    const redirectResults = [];
+    for (const p of redirectCases) {
+      const r = await handleRequest(new Request("https://koinoyamai.love" + p), baseEnv, {});
+      const loc = r.headers.get("Location") || "";
+      let locOrigin = "";
+      try { locOrigin = new URL(loc).origin; } catch { /* 不正な Location */ }
+      redirectResults.push({ p, status: r.status, loc, ok: r.status === 404 || (r.status === 301 && locOrigin === mod.CANONICAL_ORIGIN) });
+    }
+    ok(
+      "旧パス /status/* の転送先はプロトコル相対・バックスラッシュ等でも status.koinoyamai.love から出ない",
+      redirectResults.every((x) => x.ok),
+      JSON.stringify(redirectResults.filter((x) => !x.ok))
+    );
+    const rDouble = await handleRequest(new Request("https://koinoyamai.love/status//evil.example/x?y=1"), baseEnv, {});
+    ok(
+      "旧パス /status//host/... は同一ホストのパスへ正規化して 301 する",
+      rDouble.status === 301 && rDouble.headers.get("Location") === "https://status.koinoyamai.love/evil.example/x?y=1",
+      rDouble.headers.get("Location") || ""
+    );
+
+    // 11. /api/summary のキャッシュ（#286 は PR #295 の isolate 内キャッシュに一本化）
+    //     GET/HEAD どちらでもキャッシュを使い、TTL 内は HEAD でもオリジンを叩かない。
+    //     Cloudflare Cache API（caches.default）は使わず、応答は Cache-Control: no-store。
+    const statusSrc = fs.readFileSync(indexPath, "utf8");
+    ok(
+      "status Worker は Cache API（caches.default）を使わず isolate 内キャッシュに一本化している",
+      !/caches\.default|cache\.put\(|cache\.match\(/.test(statusSrc) && typeof mod.resetSummaryCacheForTest === "function"
+    );
+    let originFetches = 0;
+    const countingFetch = async (url) => {
+      originFetches++;
+      return okFetch(url);
+    };
+    const summaryUrl = "https://status.koinoyamai.love/api/summary";
+    const t0 = new Date("2026-12-19T09:00:00Z");
+    const at = (ms) => ({ fetch: countingFetch, now: new Date(t0.getTime() + ms) });
+    mod.resetSummaryCacheForTest();
+    try {
+      // GET でキャッシュ → 同一 TTL 内の HEAD はオリジンを叩かない
+      const g1 = await handleRequest(new Request(summaryUrl), baseEnv, {}, at(0));
+      const afterGet = originFetches;
+      const h1 = await handleRequest(new Request(summaryUrl, { method: "HEAD" }), baseEnv, {}, at(2000));
+      const h1Body = await h1.text();
+      ok(
+        "GET 後の TTL 内 HEAD /api/summary はオリジンへ fetch せず空ボディ・no-store を返す",
+        g1.status === 200 && afterGet === 4 && originFetches === afterGet &&
+          h1.status === 200 && h1Body === "" && h1.headers.get("Cache-Control") === "no-store",
+        `fetches=${originFetches} cc=${h1.headers.get("Cache-Control")}`
+      );
+
+      // HEAD でキャッシュ未ヒット → 取得結果を保存し、続く HEAD・GET はオリジンを叩かない
+      mod.resetSummaryCacheForTest();
+      originFetches = 0;
+      const h2 = await handleRequest(new Request(summaryUrl, { method: "HEAD" }), baseEnv, {}, at(0));
+      const afterHeadMiss = originFetches;
+      const h3 = await handleRequest(new Request(summaryUrl, { method: "HEAD" }), baseEnv, {}, at(3000));
+      const g2 = await handleRequest(new Request(summaryUrl), baseEnv, {}, at(6000));
+      const g2Json = await g2.json();
+      ok(
+        "HEAD でもキャッシュを共有し、TTL 内の後続 HEAD・GET はオリジンへ fetch しない",
+        h2.status === 200 && afterHeadMiss === 4 && h3.status === 200 && (await h3.text()) === "" &&
+          g2.status === 200 && g2Json.ok === true && originFetches === afterHeadMiss &&
+          g2.headers.get("Cache-Control") === "no-store",
+        `fetches=${originFetches}`
+      );
+
+      // TTL（12 秒）を過ぎた HEAD は再取得する
+      await handleRequest(new Request(summaryUrl, { method: "HEAD" }), baseEnv, {}, at(mod.SUMMARY_CACHE_TTL_MS + 1));
+      ok(
+        "TTL 経過後の HEAD /api/summary はオリジンから再取得する",
+        mod.SUMMARY_CACHE_TTL_MS === 12000 && originFetches === afterHeadMiss + 4,
+        `ttl=${mod.SUMMARY_CACHE_TTL_MS} fetches=${originFetches}`
+      );
+    } finally {
+      mod.resetSummaryCacheForTest();
+    }
   },
 };

@@ -82,7 +82,6 @@ function register(app, db, authLimiter) {
     const redirectUri = auth.resolveRedirectUri(req, '/auth/discord/callback');
     const state = createOAuthState({ returnTo, clientId, redirectUri });
     const authUrl = auth.getDiscordAuthUrl(state, redirectUri);
-    console.log('[auth/discord] Full Redirect URL:', authUrl);
     res.redirect(authUrl);
   });
 
