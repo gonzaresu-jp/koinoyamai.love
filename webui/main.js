@@ -1206,7 +1206,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', event => {
             if (event.data?.type === 'NAVIGATE' && event.data.url) {
-                window.location.href = event.data.url;
+                // SW からの URL は http(s) のみ許可（javascript:/data: 等での任意実行を防ぐ）
+                try {
+                    const parsed = new URL(String(event.data.url), window.location.origin);
+                    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                        window.location.href = parsed.href;
+                    }
+                } catch { /* 不正 URL は無視 */ }
             }
         });
     }

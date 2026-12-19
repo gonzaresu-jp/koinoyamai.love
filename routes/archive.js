@@ -85,9 +85,9 @@ function register(app, opts = {}) {
   // 認証は x-notify-token（NOTIFY_API_TOKEN、timingSafeEqual・fail-closed）
   app.post("/api/internal/archive/refresh", async (req, res) => {
     if (!ctx.NOTIFY_API_TOKEN) return res.status(503).json({ error: "Notification API is not configured" });
-    const provided = String(req.headers["x-notify-token"] || "");
-    const expected = String(ctx.NOTIFY_API_TOKEN);
-    const valid = provided.length === expected.length && crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+    const providedBuf = Buffer.from(String(req.headers["x-notify-token"] || ""), "utf8");
+    const expectedBuf = Buffer.from(String(ctx.NOTIFY_API_TOKEN), "utf8");
+    const valid = providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);
     if (!valid) return res.status(401).json({ error: "Unauthorized" });
     const snap = await refreshArchiveSnapshot({ includeBuzzwords: req.query.buzzwords !== "0" });
     return res.json({
@@ -149,7 +149,17 @@ function register(app, opts = {}) {
   // 字幕の有無と出自は動画ごとに不変なので、上流への問い合わせをキャッシュする
   // （ページ送りのたびに N 本分のリクエストが飛ぶのを防ぐ）
   const TRANSCRIPT_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h
+  // キーは形式が正しければ存在しない動画 ID でも作られる（上流 404 もキャッシュする）ため、
+  // 上限なしだと無制限に肥大する。Map の挿入順を使った LRU で打ち切る（#284 SEC-16）。
+  const TRANSCRIPT_CACHE_MAX = Math.max(1, Number(opts.transcriptCacheMax) || 2000);
   const transcriptCache = new Map();
+  const transcriptCacheSet = (key, entry) => {
+    transcriptCache.delete(key);
+    transcriptCache.set(key, entry);
+    while (transcriptCache.size > TRANSCRIPT_CACHE_MAX) {
+      transcriptCache.delete(transcriptCache.keys().next().value);
+    }
+  };
   app.get("/api/archive/transcript/:id", async (req, res) => {
     const id = req.params.id;
     if (!VIDEO_ID_RE.test(id)) return res.status(400).json({ error: "invalid video_id" });
@@ -157,9 +167,12 @@ function register(app, opts = {}) {
     const cacheKey = `/api/archive/transcript/${id}`;
     const cached = transcriptCache.get(cacheKey);
     if (cached && Date.now() < cached.expires) {
+      // 参照されたものを末尾へ（LRU）
+      transcriptCacheSet(cacheKey, cached);
       res.set("X-Archive-Cache", "HIT");
       return res.json(cached.value);
     }
+    if (cached) transcriptCache.delete(cacheKey);
 
     let upstream;
     try {
@@ -177,7 +190,7 @@ function register(app, opts = {}) {
       const source = (body && body.meta && body.meta.source) || null;
       value = { video_id: id, has_transcript: true, source };
     }
-    transcriptCache.set(cacheKey, { value, expires: Date.now() + TRANSCRIPT_CACHE_TTL_MS });
+    transcriptCacheSet(cacheKey, { value, expires: Date.now() + TRANSCRIPT_CACHE_TTL_MS });
     res.set("X-Archive-Cache", "MISS");
     return res.json(value);
   });
@@ -192,11 +205,16 @@ function register(app, opts = {}) {
 
   // 要約の有無を、与えられた video_ids から判定して返す（バッジ表示用）
   // data: { flags: { <video_id>: { has_minutes: true } , ... } }
+  // ids は重複を除いて先頭 MINUTES_IDS_MAX 件まで。件数無制限だと IN (?, ?, …) が巨大になり
+  // SQLite の変数上限や DB 負荷に直結する（#284 SEC-16）。画面は 1 ページ分（≤100）しか送らない。
+  const MINUTES_IDS_MAX = 100;
   app.get("/api/archive/minutes", async (req, res) => {
-    const ids = String(req.query.ids || "")
+    const rawIds = String(req.query.ids || "");
+    const ids = [...new Set(rawIds
       .split(",")
       .map((s) => String(s).trim())
-      .filter((s) => VIDEO_ID_RE.test(s));
+      .filter((s) => VIDEO_ID_RE.test(s)))]
+      .slice(0, MINUTES_IDS_MAX);
     const flags = {};
     if (!ids.length) return res.json({ flags });
     if (!ctx.db) return res.json({ flags });

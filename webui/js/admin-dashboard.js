@@ -175,7 +175,7 @@
                 }
                 
                 const result = await response.json();
-                showStatus(`<i class="fa-solid fa-circle-check"></i> 送信成功！（${result.message || '完了'}）`, 'success');
+                showStatus(`<i class="fa-solid fa-circle-check"></i> 送信成功！（${evEscapeHtml(result.message || '完了')}）`, 'success');
                 
                 // フォームをクリア
                 setTimeout(() => {
@@ -187,7 +187,7 @@
                 }, 2000);
                 
             } catch (error) {
-                showStatus(`<i class="fa-solid fa-circle-xmark"></i> 送信エラー: ${error.message}`, 'error');
+                showStatus(`<i class="fa-solid fa-circle-xmark"></i> 送信エラー: ${evEscapeHtml(error.message)}`, 'error');
             } finally {
                 btnSend.disabled = false;
                 btnSend.innerHTML = '<i class="fa-solid fa-paper-plane"></i> 全員に送信';
@@ -326,9 +326,20 @@
         let editingEventId = null;
 
         function evEscapeHtml(text) {
-            const div = document.createElement('div');
-            div.textContent = text == null ? '' : String(text);
-            return div.innerHTML;
+            return String(text == null ? '' : text)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+
+        function evToSafeHttpUrl(raw) {
+            if (raw == null || raw === '') return '';
+            try {
+                const parsed = new URL(String(raw).trim(), window.location.origin);
+                if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+                return parsed.href;
+            } catch {
+                return '';
+            }
         }
 
         function evToDatetimeLocal(value) {
@@ -383,10 +394,12 @@
         }
 
         function evRenderEventItem(event) {
-            const thumbHtml = event.thumbnail_url
-                ? `<div class="event-thumbnail"><img src="${event.thumbnail_url}" alt="${evEscapeHtml(event.title)}"></div>`
+            const safeThumbUrl = evToSafeHttpUrl(event.thumbnail_url);
+            const thumbHtml = safeThumbUrl
+                ? `<div class="event-thumbnail"><img src="${evEscapeHtml(safeThumbUrl)}" alt="${evEscapeHtml(event.title)}"></div>`
                 : '<div class="event-thumbnail"></div>';
-            const statusText = event.status === 'live' ? 'LIVE' : event.status === 'ended' ? '終了' : '予定';
+            const statusKey = event.status === 'live' ? 'live' : event.status === 'ended' ? 'ended' : 'scheduled';
+            const statusText = statusKey === 'live' ? 'LIVE' : statusKey === 'ended' ? '終了' : '予定';
             const platformBadge = event.platform === 'youtube'
                 ? '<span class="badge badge-youtube">YouTube</span>'
                 : event.platform === 'twitcasting'
@@ -410,14 +423,14 @@
                         <div class="event-title">${evEscapeHtml(event.title || '')}</div>
                         <div class="event-meta"><i class="fa-regular fa-clock"></i> ${startTimeText}</div>
                         <div class="event-badges">
-                            <span class="badge badge-${event.status || 'scheduled'}">${statusText}</span>
+                            <span class="badge badge-${statusKey}">${statusText}</span>
                             ${platformBadge}
                             ${confirmedBadge}
                         </div>
                     </div>
                     <div class="event-actions">
-                        <button type="button" class="event-btn event-btn-sub" data-action="edit" data-id="${event.id}">編集</button>
-                        <button type="button" class="event-btn event-btn-danger" data-action="delete" data-id="${event.id}">削除</button>
+                        <button type="button" class="event-btn event-btn-sub" data-action="edit" data-id="${evEscapeHtml(event.id)}">編集</button>
+                        <button type="button" class="event-btn event-btn-danger" data-action="delete" data-id="${evEscapeHtml(event.id)}">削除</button>
                     </div>
                 </div>
             `;
@@ -491,7 +504,7 @@
                 evToggleMemoMode();
                 eventModal.classList.add('active');
             } catch (error) {
-                showStatus(`イベント読込エラー: ${error.message}`, 'error');
+                showStatus(`イベント読込エラー: ${evEscapeHtml(error.message)}`, 'error');
             }
         }
 
@@ -502,7 +515,7 @@
                 showStatus('イベントを削除しました', 'success');
                 await evLoadEvents();
             } catch (error) {
-                showStatus(`削除エラー: ${error.message}`, 'error');
+                showStatus(`削除エラー: ${evEscapeHtml(error.message)}`, 'error');
             }
         }
 
@@ -543,7 +556,7 @@
                 evCloseModal();
                 await evLoadEvents();
             } catch (error) {
-                showStatus(`保存エラー: ${error.message}`, 'error');
+                showStatus(`保存エラー: ${evEscapeHtml(error.message)}`, 'error');
             }
         }
 
@@ -681,7 +694,7 @@
                         if (!pks.length) { listEl.textContent = '登録済みパスキー: なし'; return; }
                         listEl.innerHTML = '登録済みパスキー: ' + pks.map((p) => {
                             const dt = new Date(p.created_at).toLocaleDateString('ja-JP');
-                            return `<span class="passkey-item"><i class="fa-solid fa-key"></i> ${p.label ? p.label : p.credential_id} (${dt})</span>`;
+                            return `<span class="passkey-item"><i class="fa-solid fa-key"></i> ${evEscapeHtml(p.label ? p.label : p.credential_id)} (${dt})</span>`;
                         }).join('');
                     })
                     .catch(() => {});
@@ -734,7 +747,7 @@
                     if (e && e.name === 'NotAllowedError') {
                         showPkStatus('認証がキャンセルされました', 'error');
                     } else {
-                        showPkStatus('登録失敗: ' + (e.message || e), 'error');
+                        showPkStatus('登録失敗: ' + evEscapeHtml(e.message || e), 'error');
                     }
                 } finally {
                     btn.disabled = false;

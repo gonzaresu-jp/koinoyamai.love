@@ -16,9 +16,9 @@ function register(app, db) {
     // 通知APIと同じ NOTIFY_API_TOKEN で統一（ADMIN_NOTIFY_TOKEN は使わない）。
     // 未設定時は503で閉じる（認証なしの書き込みを許さない）。
     if (!ctx.NOTIFY_API_TOKEN) return res.status(503).json({ error: "Internal API is not configured" });
-    const provided = String(token || "");
-    const expected = String(ctx.NOTIFY_API_TOKEN);
-    const valid = provided.length === expected.length && crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+    const provided = Buffer.from(String(token || ""), "utf8");
+    const expected = Buffer.from(String(ctx.NOTIFY_API_TOKEN), "utf8");
+    const valid = provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
     if (!valid) return res.status(401).json({ error: "Unauthorized" });
     const lastRun = (status === "success" || status === "running") ? new Date().toISOString() : null;
     const now = new Date().toISOString();

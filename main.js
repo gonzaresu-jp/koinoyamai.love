@@ -125,11 +125,12 @@ app.post("/api/notify", (req, res) => {
     req.headers["x-notify-token"] ||
     req.body?.token;
   // タイミング攻撃面を減らすため timingSafeEqual で比較する
-  const provided = String(token || "");
-  const expected = String(LOCAL_API_TOKEN);
+  // 長さは UTF-16 文字数ではなく UTF-8 バイト列で揃える（マルチバイト混入時の RangeError 防止）
+  const providedBuf = Buffer.from(String(token || ""), "utf8");
+  const expectedBuf = Buffer.from(String(LOCAL_API_TOKEN), "utf8");
   const valid =
-    provided.length === expected.length &&
-    crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+    providedBuf.length === expectedBuf.length &&
+    crypto.timingSafeEqual(providedBuf, expectedBuf);
   if (!valid) {
     console.warn("Unauthorized /api/notify attempt");
     return res.status(401).send("Unauthorized");
