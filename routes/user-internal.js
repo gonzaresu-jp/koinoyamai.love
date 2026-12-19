@@ -20,7 +20,8 @@ function toNaiveJst(d) {
 function register(app, db) {
   function getInternalToken(req) {
     const token = process.env.INTERNAL_API_TOKEN || null;
-    const authToken = req.headers['x-notify-token'] || req.query.token || '';
+    // トークンはヘッダ専用。クエリ文字列はアクセスログ・ブラウザ履歴・リファラに残るため受け付けない（issue #283）。
+    const authToken = req.headers['x-notify-token'] || '';
     if (!token) return { authorized: false, error: 'Internal API not configured' };
     // タイミング差で盗られないように定数時間比較にする（AGENTS.md §3 と同じ方針）。
     const a = Buffer.from(String(authToken));

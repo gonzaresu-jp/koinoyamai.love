@@ -265,9 +265,9 @@ async function findDuplicateSchedule(username, scheduleInfo, tweetId, urls) {
       external_id: external_id,
       scheduled_at: scheduleInfo.scheduled_at,
       title: scheduleInfo.title,
-      url: dedupUrl,
-      token: SCHEDULE_TOKEN
+      url: dedupUrl
     });
+    // トークンは X-Notify-Token ヘッダのみで送る（クエリはアクセスログに残るため送らない。issue #283）。
 
     const res = await retryAsync(() => fetch(`${API_ORIGIN}/api/internal/events/find-duplicate?${queryParams}`, {
       method: 'GET',

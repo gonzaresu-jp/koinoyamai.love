@@ -4,6 +4,7 @@
 // routes/admin-archive.js などと同じ video_id 書式（他ルートとの整合）
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const rateLimit = require("express-rate-limit");
+const { sharedSearchLimiter, MAX_SEARCH_QUERY_CHARS } = require("../lib/search-limit");
 
 const fs = require("fs");
 const path = require("path");
@@ -12,6 +13,7 @@ const vectordb = require("../services/vectordb");
 const aiQuota = require("../services/ai-quota");
 const aiClient = require("../services/ai-client");
 const { dbGet, dbRun, dbAll } = require("./user-helpers");
+const { getArchiveSnapshot } = require("../services/archive-snapshot");
 
 const KNOWLEDGE_FILE = process.env.KNOWLEDGE_FILE || path.join(__dirname, "..", "rag-knowledge.json");
 function loadKnowledge() {
@@ -254,13 +256,14 @@ function candidateQueries(question) {
   return qs;
 }
 
-async function fetchTranscriptOnce(q) {
+async function fetchTranscriptOnce(q, { includeDeleted = false } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TRANSCRIPT_TIMEOUT_MS);
   try {
-    // include_deleted=1 で「YTから削除された動画」の字幕もAI参照に含める
-    // （公開検索 api/archive/search はデフォルトで除外されるため画面検索には出ない）
-    const params = new URLSearchParams({ q, kind: "transcript", limit: String(TRANSCRIPT_TOPK), include_deleted: "1" });
+    // include_deleted=1 で「YTから削除された動画」の字幕もAI参照に含める。
+    // 削除済み動画の字幕は公開してよい情報ではないため、管理者用 /api/admin/ask に限る。
+    // 公開 /api/ask は応答の transcripts に字幕本文・URL を含めるので付けない（issue #283）。
+    const params = new URLSearchParams(transcriptSearchParams(q, { includeDeleted }));
     const res = await fetch(`${ARCHIVE_API_BASE}/api/search?${params}`, { signal: controller.signal });
     if (!res.ok) throw new Error(`archive search ${res.status}`);
     const data = await res.json();
@@ -321,7 +324,14 @@ function cosine(a, b) {
   return na && nb ? dot / (na * nb) : 0;
 }
 
-async function fetchTranscriptHits(question, questionVec) {
+// 上流の字幕検索に渡すクエリ。includeDeleted は管理者経路だけ true にする。
+function transcriptSearchParams(q, { includeDeleted = false } = {}) {
+  const params = { q, kind: "transcript", limit: String(TRANSCRIPT_TOPK) };
+  if (includeDeleted === true) params.include_deleted = "1";
+  return params;
+}
+
+async function fetchTranscriptHits(question, questionVec, { includeDeleted = false } = {}) {
   if (!TRANSCRIPT_ENABLED) return { query: "", hits: [], neural: false };
   const baseQs = candidateQueries(question);
   const llmKw = await expandQueryKeywords(question);
@@ -330,7 +340,7 @@ async function fetchTranscriptHits(question, questionVec) {
     .filter(Boolean)
     .filter((q, i, arr) => arr.indexOf(q) === i)
     .slice(0, 10);
-  const results = await Promise.all(qs.map(q => fetchTranscriptOnce(q)));
+  const results = await Promise.all(qs.map(q => fetchTranscriptOnce(q, { includeDeleted })));
   if (results.some(r => r === null)) return { query: "", hits: [], neural: false };
   const toks = buildTranscriptQuery(question);
   const seen = new Map();
@@ -480,6 +490,38 @@ function sourceLine(hit) {
   return `[${p.platform || "通知"}] ${p.title || ""}${p.body ? `: ${p.body}` : ""}${p.url ? ` ${p.url}` : ""}`;
 }
 
+// 公開RAGでは、公開アーカイブ一覧に存在する動画の要約だけを扱う。
+// スナップショットが無い場合は公開カタログを確認できないため、minutesを全件除外してfail-closedにする。
+// スナップショットは更新時に別オブジェクトへ差し替わるので、オブジェクト単位で Set をメモ化する。
+const publicVideoIdsBySnapshot = new WeakMap();
+function getPublicArchiveVideoIds() {
+  try {
+    const snapshot = getArchiveSnapshot();
+    if (!snapshot || typeof snapshot !== "object" || !Array.isArray(snapshot.videos)) return null;
+    const memo = publicVideoIdsBySnapshot.get(snapshot);
+    if (memo) return memo;
+    const ids = new Set(
+      snapshot.videos
+        .map((v) => v && v.video_id)
+        .filter((id) => VIDEO_ID_RE.test(String(id || "")))
+        .map((id) => String(id))
+    );
+    publicVideoIdsBySnapshot.set(snapshot, ids);
+    return ids;
+  } catch (e) {
+    console.warn("[rag] public archive snapshot unavailable:", e?.message || e);
+    return null;
+  }
+}
+
+function filterPublicRagHits(hits, publicVideoIds) {
+  return (Array.isArray(hits) ? hits : []).filter((h) => {
+    if (h?.payload?.source !== "minutes") return true;
+    const videoId = h.payload.video_id;
+    return publicVideoIds !== null && publicVideoIds.has(String(videoId || ""));
+  });
+}
+
 // セッションに保存された「だーりんのお願い・好み」(R18用)をシステムプロンプトのブロックに組み立てる。
 // prefs は { likes:[], dislikes:[], scene:"", call:"" } 形式を想定（タグが無い要素はスキップ）。
 function sessionPrefsBlock(prefs) {
@@ -552,8 +594,9 @@ function chatRoute(useR18) {
   return {
     name: "ollama",
     endpoint: CHAT_ENDPOINT,
-    // 旧実装はローカル経路にも MINUTES_API_KEY を Authorization で送っていたため互換維持
-    apiKey: R18_CHAT_API_KEY,
+    // 外部プロバイダ用の R18/Minutes キーをローカル LLM へ送らない（issue #283）。
+    // ローカル側が認証を要求する場合のみ専用キーを設定する。
+    apiKey: process.env.RAG_CHAT_LOCAL_API_KEY || "",
     model: CHAT_MODEL,
     body: { temperature: CHAT_TEMPERATURE, max_tokens: CHAT_MAX_TOKENS, extra_body: { think: false } },
   };
@@ -616,22 +659,26 @@ async function chatStream(messages, useR18 = false, onDelta, cancelSignal) {
   return full.trim();
 }
 
-function register(app, db) {
+function register(app, db, opts = {}) {
   // --- セマンティック検索 ---
   // GET /api/search?q=...&k=10&source=notifications|events
-  app.get("/api/search", async (req, res) => {
-    if (!ready()) return res.status(503).json({ error: "vector search not configured" });
+  // 埋め込み計算＋ベクトル検索を伴うため、公開検索共通のレート制限とクエリ長上限を掛ける（issue #283）
+  const searchLimiter = (opts && opts.searchLimiter) || sharedSearchLimiter();
+  app.get("/api/search", searchLimiter, async (req, res) => {
     const q = (req.query.q || "").toString().trim();
     if (!q) return res.status(400).json({ error: "q required" });
+    if (q.length > MAX_SEARCH_QUERY_CHARS) return res.status(400).json({ error: `q too long (max ${MAX_SEARCH_QUERY_CHARS} chars)` });
+    if (!ready()) return res.status(503).json({ error: "vector search not configured" });
     const k = Math.min(50, Math.max(1, parseInt(req.query.k, 10) || 10));
     const source = req.query.source ? String(req.query.source) : null;
     const filter = source ? { must: [{ key: "source", match: { value: source } }] } : null;
     try {
       const vec = await embeddings.embedQuery(q);
       const hits = await vectordb.search(vec, k, filter);
+      const visibleHits = filterPublicRagHits(hits, getPublicArchiveVideoIds());
       res.json({
         query: q,
-        results: hits.map(h => ({ score: h.score, source: h.payload?.source, ...h.payload })),
+        results: visibleHits.map(h => ({ score: h.score, source: h.payload?.source, ...h.payload })),
       });
     } catch (e) {
       console.error("[/api/search] error:", e?.message);
@@ -653,16 +700,19 @@ function register(app, db) {
       const [upcoming, temporal, trResult, recentTweets, hits] = await Promise.all([
         getUpcomingEvents(db, nowStr, 5),
         getTemporalTweets(db, question),
-        fetchTranscriptHits(question, vec),
+        // 削除済み動画の字幕は管理者経路（allowR18Only = /api/admin/ask）だけで参照する
+        fetchTranscriptHits(question, vec, { includeDeleted: allowR18Only === true }),
         getRecentTweets(db, 6),
         vectordb.search(vec, ASK_TOPK),
       ]);
       console.log(`[ask] retrieval=${Date.now() - tRet0}ms`);
-      const hitLines = hits.map((h, i) => `${i + 1}. ${sourceLine(h)}`).join("\n");
+      const publicVideoIds = allowR18Only === true ? null : getPublicArchiveVideoIds();
+      const visibleHits = allowR18Only === true ? hits : filterPublicRagHits(hits, publicVideoIds);
+      const hitLines = visibleHits.map((h, i) => `${i + 1}. ${sourceLine(h)}`).join("\n");
 
       // minutes(配信要約)ヒット → parent-document(生字幕) を引用として補強
       // スコア閾値でふるい、video_id ごとに最良1件だけを選ぶ（同配信の重複引用ノイズを防止）
-      const minuteHits = hits
+      const minuteHits = visibleHits
         .filter(h => h.payload?.source === "minutes")
         .sort((a, b) => (b.score || 0) - (a.score || 0))
         .filter(h => (h.score || 0) >= MINUTES_PARENT_MIN_SCORE);
@@ -776,7 +826,7 @@ const r18Extra = r18
         let sessionTitle = null;
         if (sessionId && req.adminUser) {
           const srcJson = JSON.stringify(
-            hits.map(h => ({ score: h.score, source: h.payload?.source, title: h.payload?.title, section: h.payload?.section, url: h.payload?.url })).slice(0, 5)
+            visibleHits.map(h => ({ score: h.score, source: h.payload?.source, title: h.payload?.title, section: h.payload?.section, url: h.payload?.url })).slice(0, 5)
           );
           await dbRun(db,
             "INSERT INTO chat_messages (session_id, role, content, sources_json) VALUES (?,?,?,?)",
@@ -799,7 +849,7 @@ const r18Extra = r18
       const metaPayload = () => ({
         question,
         upcoming: upcoming.map(e => ({ title: e.title, start_time: e.start_time, time_period: e.time_period, url: e.url })),
-        sources: hits.map(h => ({ score: h.score, source: h.payload?.source, title: h.payload?.title, section: h.payload?.section, url: h.payload?.url })),
+        sources: visibleHits.map(h => ({ score: h.score, source: h.payload?.source, title: h.payload?.title, section: h.payload?.section, url: h.payload?.url })),
         transcripts: transcriptHits.map(h => ({ title: h.title, stream_date_jst: h.stream_date_jst, start: h.start, url: h.url, text: (h.text || "").slice(0, 200) })),
         minutes: parents.map(p => ({ title: p.title, stream_date_jst: p.stream_date_jst, section: p.section, start_ms: p.start_ms, url: p.url, text: p.text })),
       });
@@ -1224,4 +1274,4 @@ const r18Extra = r18
   });
 }
 
-module.exports = { register };
+module.exports = { register, filterPublicRagHits };

@@ -15,6 +15,22 @@ export const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
 export const KV_STATE_KEY = "status:state";
 export const MAX_RECENT_ENTRIES = 288;
 export const MAX_DAILY_DAYS = 30;
+// /api/summary はオリジンへ4本のリクエストを飛ばすため、 isolate 内で短時間だけ共有キャッシュする（issue #283）
+export const SUMMARY_CACHE_TTL_MS = 12 * 1000;
+// Workers の env オブジェクト参照はリクエスト間で同一とは限らないため、origin URLをキーにする。
+// 保持するのは解決済みのプレーンな payload のみ。Promise（I/O）はリクエストの I/O コンテキストに
+// 紐づくため、リクエストを跨いで in-flight Promise を共有してはならない（workerd の制約）。
+const summaryCacheByOrigin = new Map();
+
+function normalizeOriginBaseUrl(env) {
+  let baseUrl = String(env?.ORIGIN_BASE_URL || "https://koinoyamai.love");
+  while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
+  return baseUrl;
+}
+
+export function resetSummaryCacheForTest() {
+  summaryCacheByOrigin.clear();
+}
 // 計画メンテナンス（事前告知＋実施中表示＋稼働率への不算入）
 // 次回メンテ時に { start, end, message }（ISO8601 +09:00）を追加し、Worker を再デプロイする
 export const MAINTENANCE_WINDOWS = Object.freeze([]);
@@ -201,10 +217,7 @@ async function fetchJsonEndpoint(url, fetchImpl, timeoutMs) {
 }
 
 export async function fetchOriginBundle(env, fetchImpl = globalThis.fetch, timeoutMs = LIVE_FETCH_TIMEOUT_MS, nowMs = Date.now()) {
-  let baseUrl = String(env?.ORIGIN_BASE_URL || "https://koinoyamai.love");
-  while (baseUrl.endsWith("/")) {
-    baseUrl = baseUrl.slice(0, -1);
-  }
+  const baseUrl = normalizeOriginBaseUrl(env);
   const [healthRes, sysRes, scraperRes, aiRes] = await Promise.all([
     fetchJsonEndpoint(`${baseUrl}/api/health`, fetchImpl, timeoutMs),
     fetchJsonEndpoint(`${baseUrl}/api/system-info`, fetchImpl, timeoutMs),
@@ -479,9 +492,18 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405);
     }
+    // 同一 isolate・同一オリジンの短時間の応答を使い回し、オリジンへの4本の fetch を抑える（issue #283）。
+    // 時刻は deps.now（テスト注入）も使うので、テストが異なる now でキャッシュを汚すことはない。
+    const nowMs = nowDate.getTime();
+    const cacheKey = normalizeOriginBaseUrl(env);
+    const cached = summaryCacheByOrigin.get(cacheKey);
+    if (cached && nowMs >= cached.at && nowMs - cached.at < SUMMARY_CACHE_TTL_MS) {
+      return summaryResponse(request, cached.payload);
+    }
+    // キャッシュ未ヒット時は各リクエストが自身の I/O コンテキスト内で取得する（同時ミス時の重複取得は許容）。
     const [state, bundle] = await Promise.all([
       readKvState(env),
-      fetchOriginBundle(env, fetchImpl, LIVE_FETCH_TIMEOUT_MS, nowDate.getTime()),
+      fetchOriginBundle(env, fetchImpl, LIVE_FETCH_TIMEOUT_MS, nowMs),
     ]);
     const snap = state.lastSnapshot || {};
     const usingSnapshot = {
@@ -511,22 +533,26 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
       },
       history: buildHistorySummary(state),
     };
-
-    if (request.method === "HEAD") {
-      return withSecurityHeaders(
-        new Response(null, {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json; charset=UTF-8",
-            "Cache-Control": "no-store",
-          },
-        })
-      );
-    }
-    return jsonResponse(payload, 200);
+    summaryCacheByOrigin.set(cacheKey, { at: nowMs, payload });
+    return summaryResponse(request, payload);
   }
 
   return withSecurityHeaders(new Response("Not Found", { status: 404 }));
+}
+
+function summaryResponse(request, payload) {
+  if (request.method === "HEAD") {
+    return withSecurityHeaders(
+      new Response(null, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=UTF-8",
+          "Cache-Control": "no-store",
+        },
+      })
+    );
+  }
+  return jsonResponse(payload, 200);
 }
 
 export default {
