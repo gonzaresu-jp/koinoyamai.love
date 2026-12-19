@@ -76,6 +76,17 @@ module.exports = {
     ok("parseNpmAudit: 件数", auditParsed.advisories.length === 2);
     ok("parseNpmAudit: critical が先", auditParsed.advisories[0].severity === "critical");
     ok("parseNpmAudit: advisory URL を保持", (auditParsed.advisories[0].via || []).some((u) => String(u).includes("GHSA-")));
+    // advisory 識別子（finding の key）: URL の形に左右されず、複数の GHSA を取りこぼさない（PR #299 レビュー）
+    ok("npmAdvisoryId: URL から GHSA を取り出す",
+      secChecks.npmAdvisoryId({ via: ["https://github.com/advisories/GHSA-jqcg-44mw-7w3h"] }) === "GHSA-jqcg-44mw-7w3h");
+    ok("npmAdvisoryId: 末尾スラッシュ・クエリ付き URL でも取り出す",
+      secChecks.npmAdvisoryId({ via: ["https://github.com/advisories/GHSA-jqcg-44mw-7w3h/?x=1#y"] }) === "GHSA-jqcg-44mw-7w3h");
+    ok("npmAdvisoryId: 複数の GHSA を重複なく並べる（advisory が増えたら key が変わる）",
+      secChecks.npmAdvisoryId({ via: ["https://github.com/advisories/GHSA-wwww-xxxx-yyyy", "https://github.com/advisories/GHSA-aaaa-bbbb-cccc", "https://github.com/advisories/GHSA-WWWW-xxxx-yyyy"] })
+        === "GHSA-aaaa-bbbb-cccc+GHSA-wwww-xxxx-yyyy");
+    ok("npmAdvisoryId: GHSA が無ければ先頭の via（経由パッケージ名）",
+      secChecks.npmAdvisoryId({ via: ["minimist"], severity: "high" }) === "minimist");
+    ok("npmAdvisoryId: via が空なら深刻度", secChecks.npmAdvisoryId({ via: [], severity: "low" }) === "low");
 
     // 9-7. 通知の差分判定（新規 / 継続 / 解消 / 承認済み）
     const nowIso = new Date().toISOString();

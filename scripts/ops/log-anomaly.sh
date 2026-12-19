@@ -4,10 +4,11 @@
 set -uo pipefail
 
 BASE="/var/www/html/koinoyamai.love"
-PM2_LOG_DIR="$HOME/.pm2/logs"
-STATE_FILE="/var/lib/mai-push/log-anomaly-state.json"
+PM2_LOG_DIR="${LOG_ANOMALY_PM2_LOG_DIR:-$HOME/.pm2/logs}"
+STATE_FILE="${LOG_ANOMALY_STATE_FILE:-/var/lib/mai-push/log-anomaly-state.json}"
 NODE_BIN="${NODE_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/node}"
 [ -x "$NODE_BIN" ] || NODE_BIN="node"
+source "$(dirname "$0")/discord-alert.sh"
 
 env_val() {
     grep -m1 "^$1=" "$BASE/.env" 2>/dev/null | cut -d= -f2- | tr -d "\"'" | tr -d ' \r\n'
@@ -19,14 +20,7 @@ HOSTNAME=$(hostname)
 send_alert() {
     local level="$1" title="$2" desc="$3"
     [ -z "$DISCORD_BOT_TOKEN" ] || [ -z "$DISCORD_CHANNEL_ID" ] && return 0
-    local color=3066993
-    [ "$level" = "ERROR" ] && color=16711680
-    [ "$level" = "WARN" ] && color=16776960
-    curl -s -H "Content-Type: application/json" \
-         -K <(printf 'header = "Authorization: Bot %s"\n' "$DISCORD_BOT_TOKEN") \
-         -H "User-Agent: mai-push-log-anomaly (https://koinoyamai.love, 1.0)" \
-         -X POST "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_ID/messages" \
-         -d "{\"embeds\":[{\"title\":\"$title\",\"description\":\"$desc\",\"color\":$color,\"footer\":{\"text\":\"Host: $HOSTNAME | log-anomaly\"},\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]}" > /dev/null 2>&1
+    send_discord_alert "$level" "$title" "$desc" "log-anomaly"
 }
 
 log() { echo "[$(date '+%F %T')] $*"; }
@@ -38,52 +32,101 @@ PROCS="mai-push-api mai-push-worker discord-bot"
 # これらにマッチする行を「エラー」としてカウントする
 ERROR_PATTERNS="ERROR|Error:|error:|FATAL|fatal|Uncaught|uncaught|Exception|SQLITE_BUSY|ECONNREFUSED|ETIMEDOUT|AbortError|TypeError|ReferenceError|SyntaxError|Cannot find module|MODULE_NOT_FOUND"
 
-# --- 過去24時間のエラー数をカウント ---
-count_errors() {
-    local proc="$1"
-    local log_file="$PM2_LOG_DIR/${proc}-error.log"
-    local count=0
-    if [ -f "$log_file" ]; then
-        count=$(grep -cE "$ERROR_PATTERNS" "$log_file" 2>/dev/null || true)
-        count=${count:-0}
-    fi
-    # ローテートされたファイルも確認（過去24時間以内にローテートされたもの）
-    for rotated in "$PM2_LOG_DIR"/${proc}-error__*.log; do
-        [ -f "$rotated" ] || continue
-        # ファイルの mtime が 1 日以内なら含める
-        if find "$rotated" -mtime -2 2>/dev/null | grep -q .; then
-            local rc
-            rc=$(grep -cE "$ERROR_PATTERNS" "$rotated" 2>/dev/null || true)
-            rc=${rc:-0}
-            count=$((count + rc))
-        fi
-    done
-    echo "$count"
-}
+# --- 前回実行からの差分を走査する ---
+# PM2 のエラーログは行頭に日時が付かない行（スタックトレース・console.error の素の出力）が大半のため、
+# 「行頭の日付で今日分を絞る」方式では実ログのほぼ全件が除外され、監視が盲目になる（PR #299 レビュー B3）。
+# そこで「前回実行時点のファイル位置（inode + バイト位置）」を状態に記録し、その後に追記された部分だけを
+# 走査する。エラー数（count）と重大エラー（criticals）は**同じ区間**から数える（過去の重大エラーを毎日
+# 再通知しない）。
+#   - 同じ inode でサイズが記録以上 → 記録位置から末尾まで
+#   - inode が変わった（pm2-logrotate の rename） → 旧 inode のローテート済みファイルを記録位置から、
+#     それ以外で前回実行より後に更新されたローテート済みファイルは全体、現行ファイルは先頭から
+#   - 同じ inode でサイズが縮んだ、または前回実行後に新規ローテート済みが出来た（copytruncate。縮んだ後に
+#     前回位置以上まで伸びた場合も含む） → 前回実行後に作られた最新のローテート済みファイルを
+#     記録位置から、それ以外の新しいローテート済みファイルは全体、現行ファイルは先頭から
+#   - 位置の記録が無い（初回・旧形式の状態ファイル） → 位置だけ記録し、その回は通知しない
+# 出力（タブ区切り・1 プロセス 1 行）: proc count prev_count baseline(0/1) 重大エラーの要約
+CRITICAL_PATTERNS="Uncaught|FATAL|SQLITE_BUSY|ECONNREFUSED|MODULE_NOT_FOUND|Cannot find module"
 
-# --- 重大エラーパターンの検出 ---
-detect_critical() {
-    local proc="$1"
-    local log_file="$PM2_LOG_DIR/${proc}-error.log"
-    local criticals=""
-    if [ -f "$log_file" ]; then
-        # 過去24時間の重大エラーパターンを抽出（最新 5 件）
-        criticals=$(grep -E "Uncaught|FATAL|SQLITE_BUSY|ECONNREFUSED|MODULE_NOT_FOUND|Cannot find module" "$log_file" 2>/dev/null | tail -5)
-    fi
-    echo "$criticals"
-}
+scan_logs() {
+    LA_DIR="$PM2_LOG_DIR" LA_PROCS="$PROCS" LA_STATE="$STATE_FILE" LA_TODAY="$TODAY" \
+    LA_ERR="$ERROR_PATTERNS" LA_CRIT="$CRITICAL_PATTERNS" python3 -c '
+import glob, json, os, re, sys, tempfile, time
 
-# --- 状態ファイルの読み書き ---
-load_state() {
-    if [ -f "$STATE_FILE" ]; then
-        cat "$STATE_FILE"
-    else
-        echo '{}'
-    fi
-}
-save_state() {
-    mkdir -p "$(dirname "$STATE_FILE")"
-    echo "$1" > "$STATE_FILE"
+d = os.environ["LA_DIR"]
+state_path = os.environ["LA_STATE"]
+err_re = re.compile(os.environ["LA_ERR"])
+crit_re = re.compile(os.environ["LA_CRIT"])
+try:
+    with open(state_path, encoding="utf-8") as f:
+        old = json.load(f)
+    if not isinstance(old, dict):
+        old = {}
+except Exception:
+    old = {}
+
+def read_from(path, offset):
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, offset))
+            return f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+
+now = time.time()
+new_state = {}
+for proc in os.environ["LA_PROCS"].split():
+    cur = os.path.join(d, proc + "-error.log")
+    prev = old.get(proc) if isinstance(old.get(proc), dict) else {}
+    try:
+        st = os.stat(cur)
+        cur_ino, cur_size = st.st_ino, st.st_size
+    except OSError:
+        cur_ino, cur_size = None, 0
+    p_ino, p_off, p_at = prev.get("inode"), prev.get("offset"), prev.get("at")
+    baseline = not (isinstance(p_off, int) and isinstance(p_at, (int, float)))
+    lines = []
+    if not baseline:
+        rotated = []
+        for r in glob.glob(os.path.join(d, glob.escape(proc) + "-error__*.log")):
+            try:
+                rs = os.stat(r)
+            except OSError:
+                continue
+            rotated.append((rs.st_mtime, rs.st_ino, r))
+        rotated.sort()
+        # 前回実行後に作られた（mtime > 前回時刻）ローテート済み。copytruncate の退避先はここに現れる
+        newer = [x for x in rotated if x[0] > p_at]
+        if cur_ino is not None and cur_ino == p_ino and cur_size >= p_off and not newer:
+            lines = read_from(cur, p_off)
+        else:
+            renamed = [x for x in rotated if x[1] == p_ino]
+            # copytruncate: 同じ inode が縮んだ、または縮んだ後に再び伸びた（新規ローテート済みがある）→ 直後に作られた（最も古い新規）ローテート済みが前回の続き
+            truncated = cur_ino is not None and cur_ino == p_ino
+            cont = renamed[-1] if renamed else (newer[0] if truncated and newer else None)
+            if cont is not None:
+                lines += read_from(cont[2], p_off)
+            for x in newer:
+                if cont is None or x[2] != cont[2]:
+                    lines += read_from(x[2], 0)
+            if cur_ino is not None:
+                lines += read_from(cur, 0)
+    count = sum(1 for l in lines if err_re.search(l))
+    crits = [l for l in lines if crit_re.search(l)][-5:]
+    prev_count = prev.get("count", 0) if isinstance(prev.get("count", 0), int) else 0
+    summary = " ".join(c.strip() for c in crits[:3])
+    summary = re.sub(r"[\x00-\x1f\x7f\\\\\"]", " ", summary)[:200]
+    print("\t".join([proc, str(count), str(prev_count), "1" if baseline else "0", summary]))
+    new_state[proc] = {"count": count, "date": os.environ["LA_TODAY"],
+                       "inode": cur_ino, "offset": cur_size, "at": now}
+
+os.makedirs(os.path.dirname(state_path) or ".", exist_ok=True)
+fd, tmp = tempfile.mkstemp(prefix=os.path.basename(state_path) + ".", dir=os.path.dirname(state_path) or ".")
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    json.dump(new_state, f)
+    f.write("\n")
+os.replace(tmp, state_path)
+'
 }
 
 # --- main ---
@@ -93,51 +136,41 @@ if [ ! -f "$STATE_FILE" ]; then
     FIRST_RUN=1
     log "初回実行: ベースラインを記録します（アラートは送りません）"
 fi
-STATE=$(load_state)
 TODAY=$(date +%Y%m%d)
 ALERT_NEEDED=0
 ALERT_MSG=""
 
-for proc in $PROCS; do
-    CURRENT=$(count_errors "$proc")
-    PREV=$(echo "$STATE" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('$proc',{}).get('count',0))" 2>/dev/null || echo "0")
-    PREV=${PREV:-0}
+if ! SCAN_OUT="$(scan_logs | tr -d '\r')"; then
+    log "ERROR: ログの走査または状態ファイル（$STATE_FILE）の更新に失敗"
+    send_alert "ERROR" "Log Anomaly: 監視の実行に失敗" "pm2 ログの走査または状態ファイルの更新に失敗しました。log-anomaly.log を確認してください。"
+    exit 1
+fi
 
-    log "$proc: errors today=$CURRENT, yesterday=$PREV"
+while IFS=$'\t' read -r proc CURRENT PREV BASELINE CRIT_SUMMARY; do
+    [ -n "$proc" ] || continue
+    if [ "$BASELINE" = "1" ]; then
+        log "$proc: ログ位置を記録（前回位置の記録が無いため、この回は数えない）"
+        continue
+    fi
+    log "$proc: errors since last run=$CURRENT, previous run=$PREV"
 
-    # 異常判定: 前日の 2 倍以上、または前日 0 で今日 5 件以上
+    # 異常判定: 前回の 2 倍以上、または前回 0 で今回 5 件以上、または今回の区間に重大エラーあり
     ANOMALY=0
     if [ "$PREV" -gt 0 ] && [ "$CURRENT" -gt $((PREV * 2)) ]; then
         ANOMALY=1
     elif [ "$PREV" -eq 0 ] && [ "$CURRENT" -ge 5 ]; then
         ANOMALY=1
     fi
-
-    # 重大エラーパターンの検出
-    CRITICALS=$(detect_critical "$proc")
-    if [ -n "$CRITICALS" ]; then
+    if [ -n "$CRIT_SUMMARY" ]; then
         ANOMALY=1
-        CRIT_SUMMARY=$(echo "$CRITICALS" | head -3 | tr '\n' ' ' | cut -c1-200)
-        ALERT_MSG="${ALERT_MSG}\\n**$proc**: $CURRENT 件 (前日 $PREV 件)\\n重大エラー: $CRIT_SUMMARY"
+        ALERT_MSG="${ALERT_MSG}\\n**$proc**: $CURRENT 件 (前回 $PREV 件)\\n重大エラー: $CRIT_SUMMARY"
     elif [ "$ANOMALY" -eq 1 ]; then
-        ALERT_MSG="${ALERT_MSG}\\n**$proc**: $CURRENT 件 (前日 $PREV 件) — 前日の 2 倍以上"
+        ALERT_MSG="${ALERT_MSG}\\n**$proc**: $CURRENT 件 (前回 $PREV 件) — 前回の 2 倍以上"
     fi
-
     if [ "$ANOMALY" -eq 1 ]; then
         ALERT_NEEDED=1
     fi
-done
-
-# 状態を更新
-NEW_STATE="{"
-FIRST=1
-for proc in $PROCS; do
-    CURRENT=$(count_errors "$proc")
-    if [ $FIRST -eq 1 ]; then FIRST=0; else NEW_STATE="$NEW_STATE,"; fi
-    NEW_STATE="$NEW_STATE\"$proc\":{\"count\":$CURRENT,\"date\":\"$TODAY\"}"
-done
-NEW_STATE="$NEW_STATE}"
-save_state "$NEW_STATE"
+done <<< "$SCAN_OUT"
 
 if [ "$FIRST_RUN" -eq 1 ]; then
     log "初回実行: ベースライン記録完了（アラートスキップ）"

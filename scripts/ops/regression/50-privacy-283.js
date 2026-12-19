@@ -1,5 +1,5 @@
 "use strict";
-// 回帰テスト [45] issue #283 プライバシー・情報漏えい対策
+// 回帰テスト [50] issue #283 プライバシー・情報漏えい対策
 // 個人宛通知の公開履歴混入・削除済み字幕の露出・秘密情報の伝送経路を検証する。
 // 攻撃手順は書かない（公開リポジトリ）。
 const fs = require("fs");
@@ -8,10 +8,10 @@ const path = require("path");
 const { pathToFileURL } = require("url");
 
 module.exports = {
-  id: 45,
+  id: 50,
   async run(ctx) {
     const { ok, projectDir } = ctx;
-    console.log("\n[45] プライバシー対策（issue #283）");
+    console.log("\n[50] プライバシー対策（issue #283）");
 
     // ===== SEC-02: 個人宛通知を公開履歴へ載せない =====
     const notif = require(path.join(projectDir, "services", "notification.js"));
@@ -194,8 +194,12 @@ module.exports = {
     ];
     const leaked = opsScripts.filter((f) =>
       /Authorization: Bot \$DISCORD_BOT_TOKEN/.test(fs.readFileSync(path.join(opsDir, f), "utf8")));
-    const usingConfig = opsScripts.filter((f) =>
-      /-K <\(printf 'header = "Authorization: Bot %s"/.test(fs.readFileSync(path.join(opsDir, f), "utf8")));
+    const configPattern = /-K <\(printf 'header = "Authorization: Bot %s"/;
+    const discordAlert = fs.readFileSync(path.join(opsDir, "discord-alert.sh"), "utf8");
+    const usingConfig = opsScripts.filter((f) => {
+      const src = fs.readFileSync(path.join(opsDir, f), "utf8");
+      return configPattern.test(src) || (/\bsend_discord_alert\b/.test(src) && configPattern.test(discordAlert));
+    });
     ok(
       "Discord Bot トークンが curl 引数に露出せず -K 経由",
       leaked.length === 0 && usingConfig.length === opsScripts.length,

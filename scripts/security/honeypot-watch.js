@@ -54,6 +54,7 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const HONEY_LOG = process.env.HONEY_LOG || "/var/log/nginx/honey.log";
 const WATCH_STATE = process.env.HONEY_WATCH_STATE || path.join(REPO_ROOT, "data", "honeypot-watch-state.json");
 const CANARY_STATE = process.env.HONEY_CANARY_STATE || path.join(REPO_ROOT, "data", "honeypot-canary.json");
+const WATCH_LOCK = process.env.HONEY_WATCH_LOCK || "/tmp/mai-push-honeypot-watch.lock";
 const LOG_FILE = path.join(REPO_ROOT, "logs", "honeypot.log");
 const PENDING_LIMIT = 200;
 // 同じイベント（種別・IP・パス・status）を再通知しない期間。
@@ -85,6 +86,7 @@ require("dotenv").config({
 
 const notify = require(path.join(REPO_ROOT, "scripts", "security", "notify.js"));
 const { chunkLines } = require(path.join(REPO_ROOT, "scripts", "security", "discord-chunk.js"));
+const { parseHoneyLine } = require(path.join(REPO_ROOT, "services", "honeyfmt.js"));
 
 // パターン本体は nginx 側と**共有**する（scripts/nginx/honey-path-pattern.txt）。
 // 二重管理すると「配信はされるのに監視が拾えない」不整合が起きる。
@@ -119,9 +121,43 @@ function writeJson(file, obj) {
 }
 
 /** honeyfmt の 1 行をパースする。
- *  固定フィールドは UA より**前**に並ぶため、UA に紛れ込まれた
- *  `status=` や `uri=` を拾うことはない（先頭一致で読む）。 */
+ *  services/honeyfmt.js（集計と共有）で**行全体を固定順にアンカー**して読む。
+ *  現行形式はサーバ生成の固定フィールド（ip/st/bytes）がクライアント由来の値
+ *  （uri/cf/xff/req/ref/ua。すべて引用符付き）より前に並ぶため、
+ *  UA や CF/XFF ヘッダに紛れ込まれた `st=` や `uri=` を拾うことはない（#284 SEC-10）。
+ *  どちらの形式にも一致しない行だけ、従来の緩い読み方にフォールバックする
+ *  （読めない行を捨てると検知漏れになるため、取りこぼしはしない）。 */
 function parseLine(line) {
+  const strict = parseHoneyLine(line);
+  if (strict) {
+    const out = { raw: line };
+    out.time = strict.time;
+    out.cf = strict.cf || "-";
+    out.xff = strict.xff || "-";
+    out.remote = strict.remote;
+    // 表示用の IP: Cloudflare 経由なら cf=（実クライアント）。直接アクセスなら実 peer。
+    // ※ xff は攻撃者が任意に set できるので、表示には使わない（誤誘導を避ける）。
+    out.ip = (out.cf && out.cf !== "-") ? out.cf : strict.remote;
+    out.ua = strict.ua != null ? strict.ua : "?";
+    out.status = strict.status;
+    out.uri = strict.uri;
+    out.bytes = strict.bytes;
+    if (strict.req) {
+      const m = /^(\S+)\s+(\S+)/.exec(strict.req);
+      if (m) { out.method = m[1]; out.path = m[2]; }
+    }
+    if (!out.path && out.uri) out.path = safeDecode(out.uri);
+    return out;
+  }
+  return parseLineLoose(line);
+}
+
+function safeDecode(s) {
+  try { return decodeURIComponent(s); } catch (e) { return s; }
+}
+
+/** 旧来の緩いパース（どの形式にも一致しない行のフォールバック専用） */
+function parseLineLoose(line) {
   const out = { raw: line };
   const t = /^(\S+)\s/.exec(line);
   if (t) out.time = t[1];
@@ -149,7 +185,7 @@ function parseLine(line) {
     if (m) { out.method = m[1]; out.path = m[2]; }
   }
   // path が無ければ uri を使う（判定は uri 基準）
-  if (!out.path && out.uri) out.path = decodeURIComponent(out.uri);
+  if (!out.path && out.uri) out.path = safeDecode(out.uri);
   return out;
 }
 
@@ -276,7 +312,7 @@ async function reportStatus(status, message) {
   const apiBase = process.env.HONEY_API_BASE || "http://127.0.0.1:8080";
   const res = await notify.reportScraperStatus(
     { token: process.env.NOTIFY_API_TOKEN, apiBase },
-    { status, message, name: "ハニーポット監視" }
+    { id: "honeypot-watch", status, message, name: "ハニーポット監視" }
   );
   if (!res || !res.ok) {
     log(`scraper-status 報告に失敗: ${(res && res.error) || "unknown"}`);
@@ -327,6 +363,20 @@ function selftest() {
   check("UA 注入で status 判定が変わらない", ev.status === 404);
   check("UA 注入で uri 判定が変わらない", ev.uri === "/nothing");
 
+  // 4a) 現行形式（v2）: CF/XFF ヘッダに st= / uri= を注入しても判定は変わらない（#284 SEC-10）
+  const v2 = parseLine('2026-10-22T00:00:00Z ip=1.1.1.1 st=200 bytes=10 uri="/.env" cf="203.0.113.9 st=404 uri=/nothing" xff="x st=404 uri=/nothing" req="GET /.env HTTP/1.1" ref="-" ua="x st=404"');
+  check("v2: ヘッダ注入で status 判定が変わらない", v2.status === 200);
+  check("v2: ヘッダ注入で uri 判定が変わらない", v2.uri === "/.env" && v2.path === "/.env");
+  const v2c = classify(v2, []);
+  check("v2: ヘッダ注入があっても stolen と判定する", v2c && v2c.kind === "stolen");
+  const v2local = parseLine('2026-10-22T00:00:00Z ip=127.0.0.1 st=200 bytes=10 uri="/.env" cf="" xff="" req="GET /.env HTTP/1.1" ref="" ua="curl/8"');
+  check("v2: 自機(127.0.0.1 + cf 無し)はローカル扱い", isLocalSelfTest(v2local));
+  const v2cf = parseLine('2026-10-22T00:00:00Z ip=127.0.0.1 st=200 bytes=10 uri="/.env" cf="203.0.113.9" xff="-" req="GET /.env HTTP/1.1" ref="-" ua="x"');
+  check("v2: Cloudflare 経由はローカル扱いでない", !isLocalSelfTest(v2cf) && v2cf.ip === "203.0.113.9");
+  // 4c) uri に % を含んでも落ちない（decodeURIComponent の URIError で watcher を止めない）
+  const pct = parseLine('2026-10-22T00:00:00Z ip=1.1.1.1 st=404 bytes=10 uri="/a%zz" cf="-" xff="-" req="-" ref="-" ua="x"');
+  check("v2: 不正な % を含む uri でも例外にならない", pct && pct.path === "/a%zz");
+
   // 4b) 自機リクエストの判定
   const localEv = parseLine('2026-10-22T00:00:00Z ip=127.0.0.1 cf=- xff="-" st=200 uri=/.env bytes=10 | ua="curl/8"');
   const cfEv = parseLine('2026-10-22T00:00:00Z ip=127.0.0.1 cf=203.0.113.9 xff="203.0.113.9" st=200 uri=/.env bytes=10 | ua="x"');
@@ -367,6 +417,36 @@ async function main() {
     log(res && res.ok ? "通知テスト: 成功" : `通知テスト: 失敗 ${(res && res.error) || "unknown"}`);
     return res && res.ok ? 0 : 1;
   }
+
+  // cron の間隔より通知処理が長引くことがあるため、状態ファイルを同時更新しない。
+  // PID を記録し、異常終了で残ったロックは所有プロセスがいない場合だけ回収する。
+  let lockFd;
+  try {
+    try {
+      lockFd = fs.openSync(WATCH_LOCK, "wx");
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      const owner = Number(fs.readFileSync(WATCH_LOCK, "utf8").trim());
+      let alive = false;
+      if (Number.isInteger(owner) && owner > 0) {
+        try { process.kill(owner, 0); alive = true; } catch (probe) { alive = probe.code !== "ESRCH"; }
+      }
+      if (alive) {
+        log("別の honeypot-watch が実行中のためスキップします");
+        return 0;
+      }
+      fs.unlinkSync(WATCH_LOCK);
+      lockFd = fs.openSync(WATCH_LOCK, "wx");
+    }
+    fs.writeSync(lockFd, String(process.pid));
+  } catch (e) {
+    log(`監視ロックを取得できないためスキップします: ${e.message}`);
+    return 0;
+  }
+  process.on("exit", () => {
+    try { fs.closeSync(lockFd); } catch {}
+    try { fs.unlinkSync(WATCH_LOCK); } catch {}
+  });
 
   const canaryState = readJson(CANARY_STATE, {});
   const canaryPaths = canaryPathsFrom(canaryState);

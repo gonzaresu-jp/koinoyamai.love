@@ -131,7 +131,21 @@ ok "install は root クローン以外から実行すると止まる" "$(grep -
 ok "install は auto-apply と同じロックを取る" "$(grep -q 'flock -w' "$ROOT/scripts/nginx/install-auto-apply.sh" && echo 0 || echo 1)"
 ok "deploy.sh は配置中に中断されたらバックアップへ戻す" "$(grep -q "trap .*restore_from_backup.* TERM INT HUP" "$ROOT/scripts/nginx/deploy.sh" && echo 0 || echo 1)"
 ok "service に TimeoutStartSec がある（止まっても次の回が動く）" "$(grep -q '^TimeoutStartSec=' "$ROOT/scripts/nginx/install-auto-apply.sh" && echo 0 || echo 1)"
-for f in auto-apply.sh install-auto-apply.sh deploy.sh; do
+# nginx を変更する root の経路は root 専用のロック（auto-apply と同じ）を共有し、一般ユーザー用の deploy.lock を使わない
+#   （root が deploy.lock を作ると root 所有になり、auto-deploy / update-subscribers が恒久的に止まる。PR #299 レビュー B1）
+NGINX_LOCK='/var/lib/koinoyamai-nginx/lock'
+ok "apply-maintenance は auto-apply と同じ nginx ロックを取る" "$(grep -q "^NGINX_LOCK_FILE=\"$NGINX_LOCK\"" "$ROOT/scripts/nginx/apply-maintenance.sh" && grep -q 'flock -w' "$ROOT/scripts/nginx/apply-maintenance.sh" && echo 0 || echo 1)"
+ok "deploy.sh --apply も同じ nginx ロックを取る" "$(grep -q "NGINX_LOCK_FILE=\"$NGINX_LOCK\"" "$ROOT/scripts/nginx/deploy.sh" && echo 0 || echo 1)"
+ok "auto-apply のロックは同じパス（STATE_DIR/lock）" "$(grep -q '^STATE_DIR="\${NGINX_AUTO_STATE_DIR:-/var/lib/koinoyamai-nginx}"' "$APPLY" && grep -q 'exec 9>"\$STATE_DIR/lock"' "$APPLY" && echo 0 || echo 1)"
+# （コメント中の説明は数えない。実際に開く・取る行だけを見る）
+ok "nginx 系は一般ユーザー用の deploy.lock を使わない" "$(grep -lE '^[^#]*deploy\.lock' "$ROOT"/scripts/nginx/*.sh 2>/dev/null | grep -q . && echo 1 || echo 0)"
+am_lock="$(grep -n '^exec 9>"\$NGINX_LOCK_FILE"' "$ROOT/scripts/nginx/apply-maintenance.sh" | head -1 | cut -d: -f1)"
+am_root="$(grep -n 'id -u)" -eq 0' "$ROOT/scripts/nginx/apply-maintenance.sh" | head -1 | cut -d: -f1)"
+am_args="$(grep -n '^  \*) echo "usage' "$ROOT/scripts/nginx/apply-maintenance.sh" | head -1 | cut -d: -f1)"
+ok "apply-maintenance は引数検証・root 確認の後にロックを取る" "$([ -n "$am_lock" ] && [ -n "$am_root" ] && [ -n "$am_args" ] && [ "$am_lock" -gt "$am_root" ] && [ "$am_lock" -gt "$am_args" ] && echo 0 || echo 1)"
+ok "deploy.sh は auto-apply から呼ばれたとき（PINNED）ロックを取り直さない" "$(grep -q 'NGINX_DEPLOY_PINNED:-}" != "1" ]; then' "$ROOT/scripts/nginx/deploy.sh" && echo 0 || echo 1)"
+ok "一般ユーザー用の deploy.lock は auto-deploy と update-subscribers だけが使う" "$(diff <(grep -rlE '^[^#]*deploy\.lock' "$ROOT/scripts" --include='*.sh' | grep -v '/scripts/ci/' | sed "s#^$ROOT/##" | sort) <(printf '%s\n' scripts/ops/auto-deploy.sh scripts/ops/update-subscribers-and-commit.sh) >/dev/null && echo 0 || echo 1)"
+for f in auto-apply.sh install-auto-apply.sh deploy.sh apply-maintenance.sh; do
   bash -n "$ROOT/scripts/nginx/$f"; ok "構文: $f" "$?"
 done
 

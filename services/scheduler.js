@@ -136,6 +136,8 @@ function buildEventNotificationPayload(event, phase) {
 }
 
 async function syncEventNotifications() {
+  if (syncEventNotifications._inFlight) return syncEventNotifications._inFlight;
+  syncEventNotifications._inFlight = (async () => {
   const db = ctx.db;
   const now = Date.now();
   const maxOffset = Math.max(...EVENT_PRE_OFFSETS_MS);
@@ -183,6 +185,8 @@ async function syncEventNotifications() {
   }
   await new Promise(r => db.run("DELETE FROM scheduled_notifications WHERE sent = 0 AND (kind LIKE 'event_pre_%' OR kind = 'event_start') AND ref_id NOT IN (SELECT id FROM events WHERE start_time IS NOT NULL AND status = 'scheduled')", [], function (cleanupErr) { if (!cleanupErr) deleted += this.changes || 0; r(); }));
   if (inserted || updated || deleted) console.log(`[Event Notify Sync] inserted=${inserted} updated=${updated} deleted=${deleted}`);
+  })().finally(() => { syncEventNotifications._inFlight = null; });
+  return syncEventNotifications._inFlight;
 }
 
 async function sendUserScheduleReminders() {

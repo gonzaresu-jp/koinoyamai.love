@@ -404,14 +404,16 @@ function insertMediaRecord(tweet, username, mediaType, originalUrl, localPath, f
 }
 
 /**
- * このツイートのメディアが既にDB登録済みかチェック
+ * 個別メディアが既にDB登録済みかチェック。
+ * ツイート単位で判定すると、画像1枚の失敗後に残りのメディアまで永久に再試行されない。
  */
-function isAlreadySaved(tweetId) {
+function isMediaSaved(tweetId, originalUrl, localPath) {
   return new Promise((resolve) => {
     if (!_db) return resolve(false);
     _db.get(
-      'SELECT COUNT(*) as cnt FROM twitter_media WHERE tweet_id = ?',
-      [tweetId],
+      `SELECT COUNT(*) as cnt FROM twitter_media
+       WHERE tweet_id = ? AND (original_url = ? OR local_path = ?)`,
+      [tweetId, originalUrl || '', localPath],
       (err, row) => {
         if (err) return resolve(false);
         resolve(row && row.cnt > 0);
@@ -429,12 +431,6 @@ async function saveMediaForTweet(tweet, username) {
   // ファイル名に埋め込むため、パス区切り等を含まない形式だけ許可する（issue #283）。
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(String(tweetId))) return;
 
-  // 既に保存済みならスキップ
-  const alreadySaved = await isAlreadySaved(tweetId);
-  if (alreadySaved) {
-    return;
-  }
-
   const mediaDir = getMediaDir(username, tweet.datetime);
   let savedCount = 0;
 
@@ -446,8 +442,9 @@ async function saveMediaForTweet(tweet, username) {
     const fileName = `${tweetId}_img_${i}.${ext}`;
     const filePath = path.join(mediaDir, fileName);
 
-    // 既にファイルがある場合スキップ
-    if (fs.existsSync(filePath)) {
+    // DB にこのメディアがある場合だけスキップする。ファイルだけ残っている場合は、
+    // 部分失敗後の DB レコード欠落を補完するため再利用して登録する。
+    if (await isMediaSaved(tweetId, origUrl, filePath)) {
       console.log(`[TwitterMedia] スキップ（ファイル存在）: ${fileName}`);
       continue;
     }
@@ -483,7 +480,11 @@ async function saveMediaForTweet(tweet, username) {
 
     if (videoFiles && videoFiles.length > 0) {
       for (const vf of videoFiles) {
-        const inserted = await insertMediaRecord(tweet, username, 'video', tweetUrl, vf.filePath, vf.fileSize);
+        // DB の UNIQUE(tweet_id, original_url) に同じツイートの複数動画を衝突させない。
+        // ファイル名は yt-dlp の出力単位で安定しているため、メディア単位のキーにする。
+        const mediaKey = `${tweetUrl}#${vf.fileName}`;
+        if (await isMediaSaved(tweetId, mediaKey, vf.filePath)) continue;
+        const inserted = await insertMediaRecord(tweet, username, 'video', mediaKey, vf.filePath, vf.fileSize);
         if (inserted) {
           savedCount++;
           console.log(`[TwitterMedia] 動画保存: ${vf.fileName} (${(vf.fileSize / 1024 / 1024).toFixed(1)}MB)`);

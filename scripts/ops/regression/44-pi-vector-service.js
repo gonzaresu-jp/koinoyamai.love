@@ -1,0 +1,233 @@
+"use strict";
+// 回帰テスト [44] pi-vector-service（pi-vector-service/server.js）の本文上限と JSONL 追記
+// - 既定の本文上限で、呼び出し側の通常バッチ（768 次元 × 100 / 200 点）と MAX_POINTS_PER_REQUEST（1000 点）が通る
+// - 上限超過は 413 + Connection: close（Content-Length 申告 / chunked の両方）
+// - 追記は既存ファイルを読み直さず appendFileSync で行い、全量書き換え（一時ファイル + rename）は起動時のみ
+// - 再起動時のコンパクションで、途中で切れた最終行を捨てて読み込める
+const fs = require("fs");
+const http = require("http");
+const net = require("net");
+const os = require("os");
+const path = require("path");
+const { spawn } = require("child_process");
+
+const DIM = 768;
+const API_KEY = "regression-pi-vector-" + process.pid;
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function makePoints(n, startId) {
+  const payload = {
+    source: "minutes",
+    topic: "回帰テストの話題".repeat(5),
+    summary: "要約本文".repeat(100),
+    facts: "事実".repeat(150),
+    title: "配信タイトル".repeat(10),
+    url: "https://www.youtube.com/watch?v=abcdefghijk&t=1",
+  };
+  const points = [];
+  for (let i = 0; i < n; i++) {
+    const vector = new Array(DIM);
+    // 実際の埋め込み（float32 由来）と同程度の桁数になるよう fround する
+    for (let d = 0; d < DIM; d++) vector[d] = Math.fround(Math.sin(startId + i + d * 0.37) * 0.08);
+    points.push({ id: startId + i, vector, payload: { ...payload, ref_id: startId + i } });
+  }
+  return points;
+}
+
+function request(port, method, pathname, body, extraHeaders = {}) {
+  return new Promise((resolve, reject) => {
+    const buf = body === undefined ? null : Buffer.from(JSON.stringify(body));
+    const req = http.request({
+      host: "127.0.0.1", port, method, path: pathname,
+      headers: {
+        "x-api-key": API_KEY,
+        "content-type": "application/json",
+        ...(buf ? { "content-length": buf.length } : {}),
+        ...extraHeaders,
+      },
+    }, (res) => {
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* 非 JSON */ }
+        resolve({ status: res.statusCode, headers: res.headers, json, bytes: buf ? buf.length : 0 });
+      });
+    });
+    req.on("error", reject);
+    req.end(buf || undefined);
+  });
+}
+
+// 本文を送り切らずに応答を待つ（上限超過の早期拒否用）。応答を受けたら送信を止める。
+function requestStreaming(port, headers, chunkBytes, maxChunks) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const req = http.request({
+      host: "127.0.0.1", port, method: "PUT", path: "/points",
+      headers: { "x-api-key": API_KEY, "content-type": "application/json", ...headers },
+    }, (res) => {
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => {
+        settled = true;
+        let json = null;
+        try { json = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* 非 JSON */ }
+        resolve({ status: res.statusCode, headers: res.headers, json });
+        req.destroy();
+      });
+    });
+    req.on("error", (e) => { if (!settled) reject(e); });
+    const chunk = Buffer.alloc(chunkBytes, 0x20);
+    let sent = 0;
+    const pump = () => {
+      while (!settled && sent < maxChunks) {
+        sent++;
+        if (!req.write(chunk)) { req.once("drain", pump); return; }
+      }
+      if (!settled && sent >= maxChunks) req.end();
+    };
+    pump();
+    setTimeout(() => { if (!settled) { settled = true; req.destroy(); reject(new Error("timeout")); } }, 15000).unref();
+  });
+}
+
+async function startService(projectDir, dataFile, extraEnv = {}) {
+  const port = await freePort();
+  const child = spawn(process.execPath, [path.join(projectDir, "pi-vector-service", "server.js")], {
+    env: { ...process.env, PORT: String(port), API_KEY, DATA_FILE: dataFile, ...extraEnv },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let log = "";
+  child.stdout.on("data", (d) => { log += d; });
+  child.stderr.on("data", (d) => { log += d; });
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) break;
+    try {
+      const r = await request(port, "GET", "/health");
+      if (r.status === 200) return { port, child, getLog: () => log };
+    } catch { /* 起動待ち */ }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  child.kill();
+  throw new Error("pi-vector-service が起動しませんでした: " + log.slice(0, 500));
+}
+
+function stopService(svc) {
+  return new Promise((resolve) => {
+    if (!svc || svc.child.exitCode !== null) return resolve();
+    svc.child.once("exit", () => resolve());
+    svc.child.kill();
+  });
+}
+
+function countLines(file) {
+  return fs.readFileSync(file, "utf8").split("\n").filter((l) => l.trim()).length;
+}
+
+module.exports = {
+  id: 44,
+  async run(ctx) {
+    const { ok, projectDir } = ctx;
+    console.log("\n[44] pi-vector-service の本文上限と JSONL 追記");
+
+    // 静的検査: 追記経路で全文読み込み・アトミック全量置換をしていないこと
+    const src = fs.readFileSync(path.join(projectDir, "pi-vector-service", "server.js"), "utf8");
+    const appendBody = (src.match(/function appendPoints\([^)]*\)\s*\{([\s\S]*?)\n\}/) || [])[1] || "";
+    ok(
+      "appendPoints は appendFileSync で追記し、readFileSync / writeFileAtomic を使わない",
+      appendBody.includes("fs.appendFileSync(") && !/readFileSync|writeFileAtomic|renameSync/.test(appendBody),
+      appendBody.slice(0, 300)
+    );
+    const compactBody = (src.match(/function loadAndCompact\(\)\s*\{([\s\S]*?)\n\}/) || [])[1] || "";
+    ok("loadAndCompact はアトミック置換（writeFileAtomic）で書き戻す", compactBody.includes("writeFileAtomic("));
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-vector-rt-"));
+    const dataFile = path.join(tmpDir, "vectors.jsonl");
+    let svc = null;
+    let small = null;
+    try {
+      // 既存データ: 正常な 1 行 + 途中で切れた最終行（改行なし）
+      const seed = JSON.stringify({ collection: "rt", id: 1, vector: makePoints(1, 1)[0].vector, payload: { seed: true } });
+      fs.writeFileSync(dataFile, seed + "\n" + '{"collection":"rt","id":2,"vec');
+      svc = await startService(projectDir, dataFile);
+      ok(
+        "起動時コンパクションで途中で切れた行を捨て、改行終端の JSONL に書き直す",
+        countLines(dataFile) === 1 && fs.readFileSync(dataFile, "utf8").endsWith("\n"),
+        svc.getLog().slice(0, 300)
+      );
+
+      // 呼び出し側の通常バッチ（vector-sync = 100 / minutes-sync = 200）が既定上限で通る
+      const r100 = await request(svc.port, "PUT", "/points", { collection: "rt", points: makePoints(100, 1000) });
+      ok(`768 次元 × 100 点（${(r100.bytes / 1048576).toFixed(2)}MiB）を受け付ける`,
+        r100.status === 200 && r100.json && r100.json.upserted === 100, JSON.stringify(r100.json));
+
+      const before = fs.readFileSync(dataFile);
+      const r200 = await request(svc.port, "PUT", "/points", { collection: "rt", points: makePoints(200, 2000) });
+      ok(`768 次元 × 200 点（${(r200.bytes / 1048576).toFixed(2)}MiB）を受け付ける`,
+        r200.status === 200 && r200.json && r200.json.upserted === 200, JSON.stringify(r200.json));
+      const after = fs.readFileSync(dataFile);
+      ok(
+        "追記後のファイルは追記前の内容をそのまま先頭に持ち、200 行増えて改行終端",
+        after.length > before.length && after.subarray(0, before.length).equals(before)
+          && countLines(dataFile) === 1 + 100 + 200 && after[after.length - 1] === 0x0a
+      );
+
+      // MAX_POINTS_PER_REQUEST（1000 点）も既定の本文上限に収まる（両上限の整合）
+      const r1000 = await request(svc.port, "PUT", "/points", { collection: "rt", points: makePoints(1000, 10000) });
+      ok(`MAX_POINTS_PER_REQUEST の 1000 点（${(r1000.bytes / 1048576).toFixed(2)}MiB）が既定上限で 413 にならない`,
+        r1000.status === 200 && r1000.json && r1000.json.upserted === 1000, `status=${r1000.status}`);
+      const r1001 = await request(svc.port, "PUT", "/points", { collection: "rt", points: makePoints(1001, 20000) });
+      ok("1001 点は 400 too many points", r1001.status === 400 && r1001.json && r1001.json.error === "too many points",
+        `status=${r1001.status}`);
+
+      const search = await request(svc.port, "POST", "/search", { collection: "rt", vector: makePoints(1, 2005)[0].vector, topK: 1 });
+      ok("追記した点を検索できる", search.status === 200 && search.json.result[0] && search.json.result[0].id === 2005,
+        JSON.stringify(search.json && search.json.result && search.json.result[0] && search.json.result[0].id));
+
+      // Content-Length で上限超過を申告したら本文を受け取る前に 413 + Connection: close
+      const big = await requestStreaming(svc.port, { "content-length": String(64 * 1024 * 1024) }, 64 * 1024, 4);
+      ok("Content-Length 超過は 413 + Connection: close",
+        big.status === 413 && String(big.headers.connection).toLowerCase() === "close",
+        JSON.stringify({ status: big.status, connection: big.headers.connection }));
+
+      // 413 の後もサービスは応答し続ける
+      const health = await request(svc.port, "GET", "/health");
+      ok("413 の後も /health が 200", health.status === 200);
+
+      await stopService(svc);
+      svc = null;
+
+      // 再起動で全件を読み戻せる（1 + 100 + 200 + 1000）
+      svc = await startService(projectDir, dataFile);
+      ok("再起動後のコンパクションで 1301 点を読み戻す", countLines(dataFile) === 1301, svc.getLog().slice(0, 300));
+      await stopService(svc);
+      svc = null;
+
+      // chunked（Content-Length なし）で上限を超えた場合も 413 + Connection: close
+      small = await startService(projectDir, path.join(tmpDir, "small.jsonl"), { MAX_BODY_BYTES: String(256 * 1024) });
+      const chunked = await requestStreaming(small.port, { "transfer-encoding": "chunked" }, 64 * 1024, 64);
+      ok("chunked 本文の上限超過も 413 + Connection: close",
+        chunked.status === 413 && String(chunked.headers.connection).toLowerCase() === "close",
+        JSON.stringify({ status: chunked.status, connection: chunked.headers.connection }));
+      const health2 = await request(small.port, "GET", "/health");
+      ok("chunked 413 の後も /health が 200", health2.status === 200);
+    } finally {
+      await stopService(svc);
+      await stopService(small);
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* 後片付け失敗は無視 */ }
+    }
+  },
+};

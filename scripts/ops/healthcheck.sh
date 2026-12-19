@@ -6,6 +6,7 @@ WORKER_BASE="http://localhost:3002"
 #   従来このスクリプトの通知は全て無言で失敗していた）
 # トークン類は .env から読む（GitHubに直接書かない。判定: FriendlyScanner流出検知対策）
 # .env の値は二重引用符で書かれていることがあるため除去する。
+source "$(dirname "$0")/discord-alert.sh"
 env_val() {
     grep -m1 "^$1=" /var/www/html/koinoyamai.love/.env 2>/dev/null | cut -d= -f2- | tr -d "\"'" | tr -d ' \r\n'
 }
@@ -18,21 +19,7 @@ send_alert() {
         echo "healthcheck: Discord Bot 設定が空のため通知をスキップ" >&2
         return 0
     fi
-    local color=16776960
-    [ "$level" = "ERROR" ] && color=16711680
-    curl -s -H "Content-Type: application/json" \
-         -K <(printf 'header = "Authorization: Bot %s"\n' "$DISCORD_BOT_TOKEN") \
-         -H "User-Agent: mai-push-healthcheck (https://koinoyamai.love, 1.0)" \
-         -X POST "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_ID/messages" \
-         -d "{
-           \"embeds\": [{
-             \"title\": \"$title\",
-             \"description\": \"$desc\",
-             \"color\": $color,
-             \"footer\": {\"text\": \"Host: $HOSTNAME | healthcheck\"},
-             \"timestamp\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
-           }]
-         }" > /dev/null 2>&1
+    send_discord_alert "$level" "$title" "$desc" "healthcheck"
 }
 
 # Check API (mai-push-api on 8080)

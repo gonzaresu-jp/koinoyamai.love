@@ -32,14 +32,8 @@ export function resetSummaryCacheForTest() {
   summaryCacheByOrigin.clear();
 }
 // 計画メンテナンス（事前告知＋実施中表示＋稼働率への不算入）
-export const MAINTENANCE_WINDOWS = Object.freeze([
-  Object.freeze({
-    start: "2026-12-19T12:00:00+09:00",
-    end: "2026-12-19T15:00:00+09:00",
-    message:
-      "サーバーメンテナンスのため、サイト・通知・アーカイブ検索を含む全サービスを停止しています。",
-  }),
-]);
+// 次回メンテ時に { start, end, message }（ISO8601 +09:00）を追加し、Worker を再デプロイする
+export const MAINTENANCE_WINDOWS = Object.freeze([]);
 
 export function maintenanceState(nowMs = Date.now(), windows = MAINTENANCE_WINDOWS) {
   for (const w of windows) {
@@ -431,8 +425,15 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
     }
     if (pathname.startsWith("/status/")) {
       const subPath = pathname.slice("/status".length) || "/";
-      const target = new URL(subPath, CANONICAL_ORIGIN);
+      // 🔒 #282 SEC-12: new URL(subPath, origin) だと "/status//evil.example" の subPath "//evil.example" が
+      //  プロトコル相対 URL として解決され、外部ドメインへ 301 していた（Open Redirect）。
+      //  pathname に代入してホストを固定し、念のため解決後のオリジンも確認する。
+      const target = new URL(CANONICAL_ORIGIN);
+      target.pathname = subPath.replace(/^\/+/, "/");
       target.search = url.search;
+      if (target.origin !== CANONICAL_ORIGIN) {
+        return withSecurityHeaders(new Response("Not Found", { status: 404 }));
+      }
       return withSecurityHeaders(Response.redirect(target.toString(), 301));
     }
     return withSecurityHeaders(new Response("Not Found", { status: 404 }));
