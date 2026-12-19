@@ -1,6 +1,6 @@
 // service-worker.js (iOS対応版 v3.60 - 履歴Invalidate/互換メッセージ付き)
 
-const VERSION = 'v3.73'; // キャッシュ管理用バージョン
+const VERSION = 'v3.74'; // キャッシュ管理用バージョン
 const CACHE_NAME = `mai-notification-${VERSION}`;
 const ALWAYS_OPEN_NEW_TAB = false;
 
@@ -16,8 +16,7 @@ const urlsToCache = [
 
 console.log(`[SW ${VERSION}] ========== Service Worker loaded ==========`);
 
-// 二重通知防止
-let isProcessingPush = false;
+// 二重通知防止（同時実行を止めず、ハッシュ単位で重複排除する）
 const processedNotifications = new Map();
 const NOTIFICATION_CACHE_TIME = 60000; // 60秒
 
@@ -237,7 +236,10 @@ self.addEventListener('fetch', (event) => {
         event.waitUntil((async () => {
           try {
             const fresh = await fetch(req);
-            if (fresh && fresh.ok) await cache.put(req, fresh.clone());
+            if (fresh && fresh.status === 200) {
+              try { await cache.put(req, fresh.clone()); }
+              catch (err) { console.warn(`[SW ${VERSION}] image cache update failed`, req.url, err); }
+            }
           } catch {
             // ignore
           }
@@ -248,7 +250,10 @@ self.addEventListener('fetch', (event) => {
       // キャッシュが無ければネットワーク→成功なら保存
       try {
         const fresh = await fetch(req);
-        if (fresh && fresh.ok) await cache.put(req, fresh.clone());
+        if (fresh && fresh.status === 200) {
+          try { await cache.put(req, fresh.clone()); }
+          catch (err) { console.warn(`[SW ${VERSION}] image cache write failed`, req.url, err); }
+        }
         return fresh;
       } catch (err) {
         console.warn(`[SW ${VERSION}] image fetch failed`, req.url, err);
@@ -294,12 +299,6 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', event => {
   console.log(`[SW ${VERSION}] ========== PUSH EVENT RECEIVED ==========`);
 
-  if (isProcessingPush) {
-    console.warn(`[SW ${VERSION}] ⚠️ Already processing push, ignoring duplicate`);
-    return;
-  }
-  isProcessingPush = true;
-
   event.waitUntil((async () => {
     try {
       let data = {};
@@ -339,15 +338,15 @@ self.addEventListener('push', event => {
       }
 
       const now = Date.now();
+      cleanupProcessedNotifications(now);
 
-      // 重複チェック（秒単位でまとめる：短時間の同一通知連打を抑止）
-      const notificationHash = `${title}:${url}:${Math.floor(now / 1000)}`;
+      // 重複チェック（同一内容の通知を 60 秒間抑止する。時刻バケットは使わない）
+      const notificationHash = JSON.stringify([title, body, url ?? '']);
       if (processedNotifications.has(notificationHash)) {
         console.warn(`[SW ${VERSION}] ⚠️ DUPLICATE DETECTED, ignoring`);
         return;
       }
       processedNotifications.set(notificationHash, now);
-      cleanupProcessedNotifications(now);
 
       const uniqueTag = 'mai-push-' + now;
 
@@ -386,9 +385,6 @@ self.addEventListener('push', event => {
 
     } catch (err) {
       console.error(`[SW ${VERSION}] ❌ push handler failed`, err);
-    } finally {
-      // 連続push対策のロック解除
-      isProcessingPush = false;
     }
   })());
 });

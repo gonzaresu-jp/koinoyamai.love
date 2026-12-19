@@ -143,5 +143,16 @@ module.exports = {
         /data\.channel === START_ALARM_CHANNEL/.test(notifSrc2) &&
         !/mai_stream_alarm/.test(stripComments(schedulerSrc2)) &&
         !/mai_stream_alarm/.test(stripComments(notifSrc2)));
+
+    // 12-10. 週間予定ウィジェットの日付のみ start_time と JST「今日」判定（PR #302）
+    const widgetKt = readKt(path.join("widget", "ScheduleWidgetProvider.kt"));
+    ok("Android: 週間予定ウィジェットが yyyy-MM-dd の start_time を JST ローカル日付として解析する",
+        /private fun parseServerLocalDateTime\(raw: String\): LocalDateTime\?/.test(widgetKt) &&
+        widgetKt.includes('Regex("^\\\\d{4}-\\\\d{2}-\\\\d{2}$")') &&
+        /LocalDate\.parse\(s\)\.atStartOfDay\(\)/.test(widgetKt));
+    ok("Android: 週間予定ウィジェットの「今日」判定が Asia/Tokyo に統一されている",
+        widgetKt.includes('ZoneId.of("Asia/Tokyo")') &&
+        (widgetKt.match(/LocalDate\.now\(JST\)/g) || []).length >= 6 &&
+        !/LocalDate\.now\(\)/.test(widgetKt));
   },
 };

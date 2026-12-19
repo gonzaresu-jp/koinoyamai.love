@@ -1,0 +1,377 @@
+"use strict";
+
+/**
+ * 回帰テスト [51]: フロントエンド / Service Worker の回帰確認
+ *
+ * - render-pages: 外部本文に含まれる {{...}} をテンプレートと誤認しない（EDGE-06）
+ * - render-pages: 不正な {{dl:…}}・閉じられていない <!--dl-if:…-->・プレースホルダ重複を拒否する（N1）
+ * - Service Worker: 同時 Push の両方表示、60 秒窓の内容ベース重複排除（N2）
+ * - Service Worker: 画像キャッシュの cache.put 失敗・206 部分応答で 503 にしない（EDGE-07）
+ * - archive.js: 外部由来 URL（javascript: 等）のフォールバックとクエリ付与（BUG-10）
+ */
+
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const { pathToFileURL } = require("url");
+
+function fakeResponse(status) {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    clone() { return fakeResponse(status); },
+  };
+}
+
+function createSwSandbox(projectDir, { cache, fetchImpl } = {}) {
+  const listeners = {};
+  const shown = [];
+  const opened = [];
+  const sandbox = {
+    console: { log() {}, warn() {}, error() {} },
+    URL,
+    URLSearchParams,
+    Response: class FakeResponse {
+      constructor(body, init = {}) {
+        this.body = body;
+        this.status = init.status ?? 200;
+        this.statusText = init.statusText ?? "";
+        this.ok = this.status >= 200 && this.status < 300;
+      }
+    },
+    fetch: fetchImpl || (async () => fakeResponse(503)),
+    caches: {
+      open: async () => cache || { match: async () => undefined, put: async () => {} },
+      keys: async () => [],
+      delete: async () => true,
+    },
+    setTimeout,
+    clearTimeout,
+    __now: 1000000,
+  };
+  sandbox.self = {
+    location: { origin: "https://koinoyamai.love" },
+    navigator: { userAgent: "Mozilla/5.0" },
+    clients: {
+      matchAll: async () => [],
+      openWindow: async (url) => { opened.push(url); },
+      claim: async () => {},
+    },
+    registration: {
+      showNotification: async (title, options) => { shown.push({ title, options }); },
+      navigationPreload: { enable: async () => {} },
+    },
+    skipWaiting: async () => {},
+    addEventListener: (type, fn) => { (listeners[type] || (listeners[type] = [])).push(fn); },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext("Date.now = () => globalThis.__now;", sandbox);
+  vm.runInContext(
+    fs.readFileSync(path.join(projectDir, "webui", "service-worker.js"), "utf8"),
+    sandbox
+  );
+  return { sandbox, listeners, shown, opened };
+}
+
+function firePush(env, payload) {
+  const waits = [];
+  const event = {
+    data: { json: () => payload, text: async () => JSON.stringify(payload) },
+    waitUntil: (p) => { waits.push(p); },
+  };
+  env.listeners.push[0](event);
+  return Promise.all(waits);
+}
+
+async function fireFetch(env, request) {
+  let responded = null;
+  const waits = [];
+  const event = {
+    request,
+    respondWith: (p) => { responded = p; },
+    waitUntil: (p) => { waits.push(p); },
+    preloadResponse: undefined,
+  };
+  env.listeners.fetch[0](event);
+  const response = responded ? await responded : null;
+  await Promise.all(waits);
+  return response;
+}
+
+function loadArchiveInSandbox(projectDir, { search, fetchHandler }) {
+  const elements = new Map();
+  const makeEl = (id) => ({
+    id,
+    value: "",
+    textContent: "",
+    innerHTML: "",
+    hidden: false,
+    disabled: false,
+    dataset: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    style: { setProperty() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    appendChild() {},
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    getBoundingClientRect() { return { top: 0 }; },
+    setAttribute() {},
+  });
+  for (const id of [
+    "ar-form", "ar-q", "ar-author", "ar-author-wrap", "ar-kind", "ar-kind-wrap",
+    "ar-mode", "ar-category", "ar-sort", "ar-sort-hits", "ar-clear", "ar-clear-wrap",
+    "ar-results", "ar-status", "ar-pager", "ar-load-more", "ar-load-more-wrap",
+  ]) {
+    elements.set(id, makeEl(id));
+  }
+  const sandbox = {
+    console: { log() {}, warn() {}, error() {} },
+    document: {
+      readyState: "complete",
+      getElementById: (id) => elements.get(id) || null,
+      createElement: (tag) => makeEl(tag),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} }, appendChild() {} },
+    },
+    location: { search, pathname: "/archive/", href: "https://koinoyamai.love/archive/" + search },
+    history: { pushState() {} },
+    URL,
+    URLSearchParams,
+    CSS: { escape: (s) => String(s) },
+    AbortController,
+    fetch: fetchHandler,
+    IntersectionObserver: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: (fn) => fn && fn(),
+    setTimeout,
+    clearTimeout,
+    addEventListener() {},
+    removeEventListener() {},
+    scrollY: 0,
+    pageYOffset: 0,
+    scrollTo() {},
+    matchMedia: () => ({ matches: false }),
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(projectDir, "webui", "js", "archive.js"), "utf8"), sandbox);
+  return { elements, el: (id) => elements.get(id) };
+}
+
+module.exports = {
+  id: 51,
+  async run(ctx) {
+    const { ok, projectDir } = ctx;
+    console.log("\n[51] フロントエンド / Service Worker 回帰確認");
+
+    // ---- 1. render-pages ----
+    const pagesMod = await import(pathToFileURL(path.join(projectDir, "scripts", "build", "render-pages.mjs")).href);
+    const pagesDir = path.join(projectDir, "webui", "pages");
+    const tmpName = `__regression48-${process.pid}-${Date.now()}.html`;
+    const tmpPath = path.join(pagesDir, tmpName);
+    const writeTmp = (meta, body) => fs.writeFileSync(tmpPath, `<!--page\n${JSON.stringify(meta)}\n-->\n${body}`, "utf8");
+    const baseMeta = { title: "tmp", description: "tmp", canonicalPath: "/__regression48/" };
+    try {
+      writeTmp({ ...baseMeta, runtime: "history" }, "{{history}}");
+      let edge06Html = "";
+      let edge06Ok = false;
+      try {
+        edge06Html = pagesMod.renderPage(tmpName, {
+          runtime: { history: { logs: [
+            { title: "{{evil}}", body: "{{logs}} {{v:/x}}", url: "https://example.com", platform: "youtube", timestamp: 1795910400 },
+          ] } },
+        });
+        edge06Ok = true;
+      } catch (_) {
+        edge06Ok = false;
+      }
+      ok(
+        "render-pages: 外部本文中の {{...}} をテンプレートと誤認しない (EDGE-06)",
+        edge06Ok && edge06Html.includes("{{evil}}") && edge06Html.includes("{{logs}}"),
+        edge06Html.slice(0, 200)
+      );
+
+      const dlMeta = { ...baseMeta, download: true };
+      const rejects = (body) => {
+        writeTmp(dlMeta, body);
+        try { pagesMod.renderPage(tmpName); return false; } catch (_) { return true; }
+      };
+      ok(
+        "render-pages: 不正な形式の {{dl:…}} を拒否する (N1)",
+        rejects("<p>{{dl:apk Ver}}</p>") && rejects("<p>{{dl:}}</p>")
+      );
+      ok(
+        "render-pages: 閉じられていない <!--dl-if:…--> を拒否する (N1)",
+        rejects("<!--dl-if:apkNotes--><p>x</p>")
+      );
+      ok(
+        "render-pages: 同じプレースホルダの重複を拒否する (N1)",
+        rejects("<p>{{dl:apkVer}}</p><p>{{dl:apkVer}}</p>") &&
+          (() => {
+            writeTmp(baseMeta, "{{logs}}{{logs}}");
+            try { pagesMod.renderPage(tmpName); return false; } catch (_) { return true; }
+          })()
+      );
+      writeTmp(dlMeta, "<!--dl-if:apkNotes--><p>{{dl:apkVer}}</p><!--dl-end-->");
+      let validDl = false;
+      try { validDl = pagesMod.renderPage(tmpName).includes("<p>"); } catch (_) { validDl = false; }
+      let downloadClean = false;
+      try { downloadClean = !/\{\{dl:|<!--dl-/.test(pagesMod.renderPage("download.html")); } catch (_) { downloadClean = false; }
+      ok(
+        "render-pages: 正しい dl 記法は展開され、download.html に dl トークンが残らない (N1)",
+        validDl && downloadClean
+      );
+    } finally {
+      try { fs.unlinkSync(tmpPath); } catch (_) {}
+    }
+
+    // ---- 2. Service Worker: push ----
+    {
+      const env = createSwSandbox(projectDir);
+      env.sandbox.__now = 1000000;
+      const p1 = firePush(env, { title: "A", body: "one", url: "https://example.com/a" });
+      const p2 = firePush(env, { title: "B", body: "two", url: "https://example.com/b" });
+      await Promise.all([p1, p2]);
+      ok("SW push: 同時に届いた別々の通知を両方表示する (RACE-07)", env.shown.length === 2, `shown=${env.shown.length}`);
+    }
+    {
+      const env = createSwSandbox(projectDir);
+      env.sandbox.__now = 1000000;
+      const payload = { title: "Same", body: "body", url: "https://example.com/same" };
+      await firePush(env, payload);
+      env.sandbox.__now = 1000200; // 秒の境界をまたいだ再送
+      await firePush(env, payload);
+      ok("SW push: 秒をまたいだ同一通知の再送を 60 秒間抑止する (N2)", env.shown.length === 1, `shown=${env.shown.length}`);
+      env.sandbox.__now = 1000300;
+      await firePush(env, { ...payload, body: "different body" });
+      ok("SW push: title/url が同じでも本文が違えば表示する (N2)", env.shown.length === 2, `shown=${env.shown.length}`);
+      env.sandbox.__now = 1060400;
+      await firePush(env, payload);
+      ok("SW push: 60 秒経過後は同じ通知を再表示できる (N2)", env.shown.length === 3, `shown=${env.shown.length}`);
+    }
+
+    // ---- 3. Service Worker: 画像キャッシュ ----
+    const imageReq = {
+      url: "https://koinoyamai.love/img/test.jpg",
+      method: "GET",
+      destination: "image",
+      mode: "no-cors",
+    };
+    {
+      const cache = {
+        puts: 0,
+        async match() { return undefined; },
+        async put() { this.puts++; throw new Error("QuotaExceededError"); },
+      };
+      const env = createSwSandbox(projectDir, { cache, fetchImpl: async () => fakeResponse(200) });
+      const res = await fireFetch(env, imageReq);
+      ok("SW fetch: cache.put 失敗でも画像の 200 応答を返す (EDGE-07)", res && res.status === 200 && cache.puts === 1, res && res.status);
+    }
+    {
+      const cache = {
+        puts: 0,
+        async match() { return undefined; },
+        async put() { this.puts++; },
+      };
+      const env = createSwSandbox(projectDir, { cache, fetchImpl: async () => fakeResponse(206) });
+      const res = await fireFetch(env, imageReq);
+      ok("SW fetch: 206 部分応答はキャッシュせずそのまま返す (EDGE-07)", res && res.status === 206 && cache.puts === 0, res && res.status);
+    }
+    {
+      const cache = {
+        puts: 0,
+        async match() { return fakeResponse(200); },
+        async put() { this.puts++; throw new Error("QuotaExceededError"); },
+      };
+      const env = createSwSandbox(projectDir, { cache, fetchImpl: async () => fakeResponse(200) });
+      let err = null;
+      let res = null;
+      try { res = await fireFetch(env, imageReq); } catch (e) { err = e; }
+      ok("SW fetch: キャッシュ済み画像の再検証で put が失敗しても cached を返す", !err && res && res.status === 200 && cache.puts === 1, err && err.message);
+    }
+
+    // ---- 4. archive.js: URL サニタイズ ----
+    {
+      const snapshot = {
+        videos: [
+          { video_id: "safe123", title: "Safe", url: "javascript:alert(1)", stream_date_jst: "2026-12-01 20:00" },
+          { video_id: "bad\"><script>", title: "Bad id", url: "https://example.com/watch?v=ok", stream_date_jst: "2026-12-02 20:00" },
+          { video_id: "yt1", title: "No url", stream_date_jst: "2026-12-03 20:00" },
+        ],
+      };
+      const env = loadArchiveInSandbox(projectDir, {
+        search: "",
+        fetchHandler: async (url) => {
+          if (String(url).startsWith("/archive-snapshot.json")) {
+            return { ok: true, json: async () => snapshot };
+          }
+          if (String(url).startsWith("/api/archive/stats")) {
+            return { ok: true, json: async () => ({ categories: {} }) };
+          }
+          return { ok: true, status: 200, json: async () => ({ flags: {} }) };
+        },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      const html = env.el("ar-results").innerHTML;
+      ok(
+        "archive: 一覧カードの javascript: URL を既定 URL に置き換える (BUG-10)",
+        !html.includes("javascript:")
+          && html.includes('href="https://www.youtube.com/watch?v=safe123"')
+          && html.includes('href="https://example.com/watch?v=ok"')
+          && html.includes('href="https://www.youtube.com/watch?v=yt1"'),
+        html.slice(0, 300)
+      );
+      ok(
+        "archive: video_id を URL・サムネイルでエスケープする (BUG-10)",
+        !html.includes("<script>")
+          && html.includes("https://i.ytimg.com/vi/bad%22%3E%3Cscript%3E/mqdefault.jpg")
+          && html.includes('data-fallback="/api/archive/thumbnail/bad%22%3E%3Cscript%3E"'),
+        html.slice(0, 300)
+      );
+    }
+    {
+      const searchResponse = {
+        videos: { v1: { video_id: "v1", title: "V1", url: "javascript:alert(1)" } },
+        title: [],
+        transcript: [
+          { video_id: "v1", url: "javascript:alert(1)", start_ms: 12000, snippet: "hello" },
+          { video_id: "v2", url: "https://example.com/v?x=1", start_ms: 5000, snippet: "world" },
+        ],
+        comment: [
+          { video_id: "v3", url: "https://example.com", comment_id: "abc&lc=evil" },
+        ],
+        chat: [],
+        semantic: [],
+        has_more: false,
+        total_hits: 3,
+      };
+      const env = loadArchiveInSandbox(projectDir, {
+        search: "?q=test",
+        fetchHandler: async (url) => {
+          if (String(url).startsWith("/archive-snapshot.json")) return { ok: true, json: async () => null };
+          if (String(url).startsWith("/api/archive/search")) return { ok: true, json: async () => searchResponse };
+          if (String(url).startsWith("/api/archive/stats")) return { ok: true, json: async () => ({ categories: {} }) };
+          return { ok: true, status: 200, json: async () => ({}) };
+        },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      const html = env.el("ar-results").innerHTML;
+      ok(
+        "archive: 検索ヒットの不正 URL をフォールバックし、t/lc を searchParams で付与する (BUG-10)",
+        !html.includes("javascript:")
+          && html.includes('href="https://www.youtube.com/watch?v=v1&amp;t=12s"')
+          && html.includes('href="https://example.com/v?x=1&amp;t=5s"')
+          && html.includes("lc=abc%26lc%3Devil"),
+        html.slice(0, 400)
+      );
+    }
+  },
+};

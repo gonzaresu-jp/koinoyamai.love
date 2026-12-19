@@ -13,6 +13,7 @@ const { deriveUploadsPlaylistId, parseRssEntries, parsePlaylistItems, decideDete
 const { sendDiscordAlert } = require('../core/discord-alert');
 const { upsertEvent, hasSentPreNotice } = require('../../weekly');
 const { startNotificationChannel } = require('../core/notify-channel');
+const { readJsonFresh, updateJson } = require('../../services/atomic-json');
 
 const CHANNEL_IDS = [
     'UCElHA6-5CBmgWODVWNxS8VA',
@@ -60,24 +61,48 @@ const DISABLE_INTERNAL_NOTIFY =
 
 const SENT_RECORDS_FILE = path.join(__dirname, '..', '..', 'sent_records.json');
 
-function loadSentRecords() {
-    try {
-        if (fs.existsSync(SENT_RECORDS_FILE)) {
-            const raw = fs.readFileSync(SENT_RECORDS_FILE, 'utf8');
-            return JSON.parse(raw || '{}');
-        }
-    } catch (e) {
-        console.error('Failed to load sent records:', e);
-    }
-    return {};
+// sent_records.json の読み書き。
+// 読込は先行する書込みの完了を待ってから行い、更新は videoId 単位の差分（patch）だけを
+// 直列化された read-modify-write で反映する。スナップショット全体を書き戻さないので、
+// 別経路が更新したフラグや日時を古い値で上書きしない。
+async function loadSentRecords(file = SENT_RECORDS_FILE) {
+    return readJsonFresh(file, {});
 }
 
-function saveSentRecords(records) {
+async function getSentRecord(videoId, file = SENT_RECORDS_FILE) {
+    const records = await loadSentRecords(file);
+    const rec = records[videoId];
+    return rec && typeof rec === 'object' ? rec : {};
+}
+
+/**
+ * 1 件分の送信記録を更新する。通知フラグ（true）は単調増加なので、patch で false を
+ * 明示しない限り既存の true は残す。失敗時は例外を投げずにログを出し、null を返す。
+ * @returns {Promise<object|null>} 更新後のレコード
+ */
+async function updateSentRecord(videoId, patch, file = SENT_RECORDS_FILE) {
     try {
-        fs.writeFileSync(SENT_RECORDS_FILE, JSON.stringify(records, null, 2), 'utf8');
+        const saved = await updateJson(file, latest => {
+            const current = latest[videoId] && typeof latest[videoId] === 'object' ? latest[videoId] : {};
+            const merged = { ...current, ...patch };
+            for (const [key, value] of Object.entries(current)) {
+                if (value === true && patch[key] !== false) merged[key] = true;
+            }
+            latest[videoId] = merged;
+            return latest;
+        });
+        return saved[videoId] || null;
     } catch (e) {
-        console.error('Failed to save sent records:', e);
+        console.error(`Failed to save sent record for ${videoId}:`, e.message || e);
+        return null;
     }
+}
+
+// 呼び出し側のローカルキャッシュ（records）も更新後の内容に揃える
+async function recordSent(records, videoId, patch) {
+    const saved = await updateSentRecord(videoId, patch);
+    records[videoId] = saved || { ...(records[videoId] || {}), ...patch };
+    return records[videoId];
 }
 
 /** YouTube Data API で動画情報を取得 */
@@ -299,8 +324,7 @@ async function pollForEndedCollabs() {
     }
     if (!rows || rows.length === 0) return;
 
-    const records = loadSentRecords();
-    let changed = false;
+    const records = await loadSentRecords();
     for (const ev of rows) {
         const videoId = extractYouTubeVideoId(ev.url);
         if (!videoId) continue;
@@ -321,20 +345,17 @@ async function pollForEndedCollabs() {
 
         const ok = await sendInternalUrl(url, { source: 'collab', title, event_id: ev.id });
         if (ok) {
-            records[videoId] = {
-                ...rec,
+            await recordSent(records, videoId, {
                 collabSent: true,
                 collabAt: new Date().toISOString(),
                 collabEventId: ev.id
-            };
-            changed = true;
+            });
             console.log(`[CollabPoll] POST sent for ${videoId}`);
             await new Promise(r => setTimeout(r, POLL_SEND_GAP_MS));
         } else {
             console.error(`[CollabPoll] Failed to POST for ${videoId}`);
         }
     }
-    if (changed) saveSentRecords(records);
 }
 
 function init(config) {
@@ -544,8 +565,6 @@ function createWebhookApp(opts = {}) {
             return res.sendStatus(200);
         }
 
-        const records = loadSentRecords();
-
         // 1リクエストで処理する entry は上限を設ける（不正な POST での大量処理を防ぐ）
         for (const entry of entries.slice(0, WEBHOOK_MAX_ENTRIES)) {
             const videoId = entry['yt:videoId'] && entry['yt:videoId'][0];
@@ -605,7 +624,8 @@ function createWebhookApp(opts = {}) {
             const isArchivedFromLive = live && live.actualEndTime; // ライブ終了してアーカイブ化済み or 処理中
             const isNonLiveVideo = !live && (status.uploadStatus === 'processed' || status.uploadStatus === 'uploaded' || status.uploadStatus === 'completed');
 
-            const rec = records[videoId] || {};
+            // 判定直前に最新の記録を読む（別経路・別リクエストの書込みを反映する）
+            const rec = await getSentRecord(videoId);
             const recIsEmpty = Object.keys(rec).length === 0;
 
             // Publishedから5分以内かどうかの判定 (新しいロジックで使用)
@@ -613,7 +633,7 @@ function createWebhookApp(opts = {}) {
 
             // 1) 予定 (Upcoming) -> タイトルに【予定】付与して notify。一度だけ送る（plannedSent）
             // 判定ロジックを緩和: ライブ情報があり、かつPublishedから5分以内で、ライブ中でなければ【予定】として扱う
-            if (live && isVeryRecent && !isLive) {
+            if (live && live.scheduledStartTime && isVeryRecent && !isLive && !isArchivedFromLive) {
                 if (!rec.plannedSent) {
                     const payload = {
                         type: 'youtube',
@@ -624,8 +644,9 @@ function createWebhookApp(opts = {}) {
                             body: `${title}`,
                             url,
                             icon: ICON_URL,
-                            image: thumbnail,
-                            published: publishedStr || null
+                             image: thumbnail,
+                             published: publishedStr || null,
+                             start_time: live.scheduledStartTime
                         }
                     };
                     const ok = await sendNotifyApi(payload);
@@ -634,12 +655,11 @@ function createWebhookApp(opts = {}) {
                         if (ev) {
                             try { await upsertEvent(ev); } catch (e) { console.error('upsertEvent(planned) failed:', e.message || e); }
                         }
-                        records[videoId] = { ...rec, plannedSent: true, plannedAt: new Date().toISOString(), plannedStart: (live && live.scheduledStartTime) || null };
+                        await updateSentRecord(videoId, { plannedSent: true, plannedAt: new Date().toISOString(), plannedStart: (live && live.scheduledStartTime) || null });
                         console.log(`Planned notify (using 5min-threshold) sent for ${videoId}`);
                     } else {
                         console.error(`Failed to send planned notify for ${videoId}`);
                     }
-                    saveSentRecords(records);
                 } else {
                     console.log(`Planned notify already sent for ${videoId}, ignored.`);
                 }
@@ -672,12 +692,11 @@ function createWebhookApp(opts = {}) {
                         if (ev) {
                             try { await upsertEvent(ev); } catch (e) { console.error('upsertEvent(live) failed:', e.message || e); }
                         }
-                        records[videoId] = { ...rec, liveSent: true, liveAt: new Date().toISOString() };
+                        await updateSentRecord(videoId, { liveSent: true, liveAt: new Date().toISOString() });
                         console.log(`Live notify sent for ${videoId}`);
                     } else {
                         console.error(`Failed to send live notify for ${videoId}`);
                     }
-                    saveSentRecords(records);
                 } else {
                     console.log(`Live notify already sent for ${videoId}, ignored.`);
                 }
@@ -691,12 +710,11 @@ function createWebhookApp(opts = {}) {
                 if (!rec.newVideoSent) {
                     const ok = await sendInternalUrl(url);
                     if (ok) {
-                        records[videoId] = { ...rec, newVideoSent: true, newVideoAt: new Date().toISOString(), archivedFromLive: true };
+                        await updateSentRecord(videoId, { newVideoSent: true, newVideoAt: new Date().toISOString(), archivedFromLive: true });
                         console.log(`Archived-from-live POST sent for ${videoId}`);
                     } else {
                         console.error(`Failed to POST archived-from-live for ${videoId}`);
                     }
-                    saveSentRecords(records);
                 } else {
                     console.log(`Archived-from-live already POSTed for ${videoId}, ignored.`);
                 }
@@ -729,7 +747,7 @@ function createWebhookApp(opts = {}) {
                             if (ev) {
                                 try { await upsertEvent(ev); } catch (e) { console.error('upsertEvent(video) failed:', e.message || e); }
                             }
-                            records[videoId] = { ...rec, notifiedAt: new Date().toISOString() };
+                            await updateSentRecord(videoId, { notifiedAt: new Date().toISOString() });
                             console.log(`Notify sent for new non-live video ${videoId}`);
                         } else {
                             console.error(`Failed to send notify for new non-live video ${videoId}`);
@@ -739,12 +757,11 @@ function createWebhookApp(opts = {}) {
                     // 2) always send internal URL POST once (for new video)
                     const ok = await sendInternalUrl(url);
                     if (ok) {
-                        records[videoId] = { ...records[videoId], newVideoSent: true, newVideoAt: new Date().toISOString(), nonLive: true };
+                        await updateSentRecord(videoId, { newVideoSent: true, newVideoAt: new Date().toISOString(), nonLive: true });
                         console.log(`New non-live video POST sent for ${videoId}`);
                     } else {
                         console.error(`Failed to POST new non-live video for ${videoId}`);
                     }
-                    saveSentRecords(records);
                 } else {
                     console.log(`New-video already processed for ${videoId}, ignored.`);
                 }
@@ -816,7 +833,7 @@ const POLL_SEND_GAP_MS = 4 * 1000;
 // 応答に現れないため、そこで候補から外すことで無限ポーリングを防ぐ。
 
 async function pollForEndedLives() {
-    const records = loadSentRecords();
+    const records = await loadSentRecords();
 
     // liveSent があり newVideoSent がない videoId を抽出（期間制限なし）
     const candidates = [];
@@ -847,8 +864,8 @@ async function pollForEndedLives() {
                 const live = item.liveStreamingDetails;
                 if (!live || !live.actualEndTime) continue;
 
-                // ライブ終了済み → ダウンロード通知を送信
-                const rec = records[videoId] || {};
+                // ライブ終了済み → ダウンロード通知を送信（Webhook 側の処理済みを反映するため読み直す）
+                const rec = await getSentRecord(videoId);
                 if (rec.newVideoSent) continue;
 
                 const url = `https://www.youtube.com/watch?v=${videoId}`;
@@ -857,13 +874,12 @@ async function pollForEndedLives() {
 
                 const ok = await sendInternalUrl(url);
                 if (ok) {
-                    records[videoId] = {
-                        ...rec,
+                    await recordSent(records, videoId, {
                         newVideoSent: true,
                         newVideoAt: new Date().toISOString(),
                         archivedFromLive: true,
                         polledAt: new Date().toISOString()
-                    };
+                    });
                     console.log(`[POLL] POST sent for ${videoId}`);
                     await new Promise(r => setTimeout(r, POLL_SEND_GAP_MS));
                 } else {
@@ -879,15 +895,13 @@ async function pollForEndedLives() {
                 const rec = records[videoId];
                 if (!rec || rec.newVideoSent) continue;
                 console.log(`[POLL] ${videoId} unavailable on API (deleted/private), dropping from poll`);
-                records[videoId] = {
-                    ...rec,
+                await recordSent(records, videoId, {
                     newVideoSent: true,
                     newVideoAt: new Date().toISOString(),
                     unavailable: true,
                     polledAt: new Date().toISOString()
-                };
+                });
             }
-            saveSentRecords(records);
         } catch (e) {
             console.error(`[POLL] API error:`, e.message || e);
         }
@@ -1158,7 +1172,7 @@ async function runRssFallbackScan() {
     }
     _rssScanInFlight = true;
     try {
-        const records = loadSentRecords();
+        const records = await loadSentRecords();
         const now = Date.now();
 
         // 1) 直近のvideoIdを収集（RSS が失敗したら Data API のプレイリストで代替）
@@ -1209,7 +1223,6 @@ async function runRssFallbackScan() {
         const items = await fetchVideoStatusesBatch(needCheck);
 
         // 4) 分類して通知
-        let changed = false;
         for (const [videoId, e] of seen) {
             const item = items.get(videoId);
             if (!item) continue;
@@ -1217,7 +1230,9 @@ async function runRssFallbackScan() {
             const isLive = live && live.actualStartTime && !live.actualEndTime;
             const isScheduled = live && live.scheduledStartTime && !live.actualStartTime;
             const title = item.snippet?.title || e.title || 'YouTube動画';
-            const rec = records[videoId] || {};
+            // 詳細取得の待ち時間中に Webhook が通知済みにしている可能性があるので読み直す
+            const rec = await getSentRecord(videoId);
+            records[videoId] = rec;
 
             if (rec.liveSent) continue;
 
@@ -1225,9 +1240,8 @@ async function runRssFallbackScan() {
             if (isLive && !rec.liveSent) {
                 const ok = await notifyLiveFromRss(item, title);
                 if (ok) {
-                    records[videoId] = { ...rec, liveSent: true, liveAt: new Date().toISOString() };
+                    await recordSent(records, videoId, { liveSent: true, liveAt: new Date().toISOString() });
                     console.log(`[RSS] Live notify sent for ${videoId} (${title})`);
-                    changed = true;
                 }
                 continue;
             }
@@ -1239,21 +1253,18 @@ async function runRssFallbackScan() {
                 if (!isNaN(publishedMs) && now - publishedMs <= RSS_PLANNED_FRESH_MS) {
                     const ok = await notifyPlannedFromRss(item, e.published, title);
                     if (ok) {
-                        records[videoId] = {
-                            ...rec,
+                        await recordSent(records, videoId, {
                             plannedSent: true,
                             plannedAt: new Date().toISOString(),
                             plannedStart: live.scheduledStartTime || null
-                        };
+                        });
                         console.log(`[RSS] Planned notify sent for ${videoId} (${title})`);
-                        changed = true;
                     }
                 }
                 continue;
             }
         }
 
-        if (changed) saveSentRecords(records);
     } catch (e) {
         console.error('[YouTube RSS] fallback scan error:', e.message || e);
     } finally {
@@ -1292,6 +1303,9 @@ module.exports = {
     createWebhookApp,
     isMonitoredTopic,
     isMonitoredVideoItem,
+    // 回帰テスト用（sent_records の videoId 単位更新）
+    getSentRecord,
+    updateSentRecord,
     init,
     startWebhook,
     subscribeAllChannels,

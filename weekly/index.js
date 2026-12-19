@@ -50,7 +50,15 @@ async function updateSchedule() {
     console.log('[Schedule Update] Done');
 }
 
-async function upsertEvent(ev) {
+let upsertQueue = Promise.resolve();
+
+function upsertEvent(ev) {
+    const run = upsertQueue.then(() => upsertEventUnsafe(ev));
+    upsertQueue = run.catch(() => {});
+    return run;
+}
+
+async function upsertEventUnsafe(ev) {
     if (!ev.start_time) return;
 
     // YouTube/外部プラットフォームのUTC文字列をJST naiveに変換
@@ -107,8 +115,8 @@ async function upsertEvent(ev) {
     `;
 
     // confirmed の判定：具体的な時刻がある予定は確認定は確認済み扱い。
-    // 時間帯のみ（time_period）で時刻未定のもののみ null（未定）。
-    let confirmed = null;
+    // 時間帯のみ（time_period）で時刻未定のものは 0（未定）。
+    let confirmed = 0;
     if (ev.status === 'ended') {
         confirmed = 1;
     } else if (ev.start_time && /T\d{2}:\d{2}/.test(ev.start_time)) {
@@ -120,50 +128,36 @@ async function upsertEvent(ev) {
     // Gemma の推定「未定」イベントが YouTube の確定時刻で上書きされたことを反映する。
     const sqlUpdateFull = `
         UPDATE events SET title=?, start_time=?, end_time=?, url=?, thumbnail_url=?,
-                          event_type=?, description=?, status=?, external_id=?,
+                          event_type=?, description=?, status=?, external_id=?, platform=?,
                           time_period=null, confirmed=?
         WHERE id=?
     `;
 
     return new Promise((resolve, reject) => {
-        db.get(sqlSelect, [ev.external_id, ev.platform], (err, row) => {
-            if (err) return reject(err);
+        // 他プロセス（API とワーカー）との競合で SELECT 後に重複 INSERT されるのを防ぐ。
+        // BEGIN IMMEDIATE で書き込みロックを先に取ってから確認・更新を一連で行う。
+        db.run("BEGIN IMMEDIATE TRANSACTION", (beginErr) => {
+            if (beginErr) return reject(beginErr);
+            let settled = false;
+            const fail = (err) => {
+                if (settled) return;
+                settled = true;
+                db.run("ROLLBACK", () => reject(err));
+            };
+            const done = () => {
+                if (settled) return;
+                db.run("COMMIT", (commitErr) => {
+                    if (commitErr) return fail(commitErr);
+                    settled = true;
+                    resolve();
+                });
+            };
+            const run = () => {
+                db.get(sqlSelect, [ev.external_id, ev.platform], (err, row) => {
+                    if (err) return fail(err);
 
-            if (row) {
-                // external_id が一致 → 通常の UPDATE
-                const params = [
-                    ev.title,
-                    ev.start_time,
-                    ev.end_time || null,
-                    ev.url || null,
-                    ev.thumbnail_url || null,
-                    ev.event_type || 'live',
-                    ev.description || null,
-                    ev.status || 'scheduled',
-                    row.id
-                ];
-                db.run(sqlUpdate, params, err => err ? reject(err) : resolve());
-
-            } else {
-                // external_id 不一致 → URL一致チェック（同じ配信の別プラットフォームからの登録を検出）。
-                // Gemma がツイートURLで、YouTube が動画URLで作成している場合でも重複を防止する。
-                const startMs = new Date(ev.start_time).getTime();
-
-                const checkUrlMatch = (callback) => {
-                    if (!ev.url) return callback(null);
-                    db.get(
-                        "SELECT id FROM events WHERE url = ? AND url IS NOT NULL AND url != '' AND event_type = 'live' AND status IN ('scheduled', 'live')",
-                        [ev.url],
-                        callback
-                    );
-                };
-
-                checkUrlMatch((err, urlRow) => {
-                    if (err) return reject(err);
-
-                    if (urlRow) {
-                        // URL 一致 → 重複として上書き UPDATE
-                        console.log(`[upsertEvent] URL-duplicate found (id=${urlRow.id}), overwriting: ${ev.title}`);
+                    if (row) {
+                        // external_id が一致 → 通常の UPDATE
                         const params = [
                             ev.title,
                             ev.start_time,
@@ -173,25 +167,30 @@ async function upsertEvent(ev) {
                             ev.event_type || 'live',
                             ev.description || null,
                             ev.status || 'scheduled',
-                            ev.external_id || null,
-                            confirmed,
-                            urlRow.id
+                            row.id
                         ];
-                        db.run(sqlUpdateFull, params, err => err ? reject(err) : resolve());
+                        db.run(sqlUpdate, params, err => err ? fail(err) : done());
 
                     } else {
-                        // ±10分以内の近似重複を検索（全プラットフォーム共通）。
-                        db.all(sqlNearDuplicateCandidates, [ev.external_id || ''], (err, candidates) => {
-                            if (err) return reject(err);
+                        // external_id 不一致 → URL一致チェック（同じ配信の別プラットフォームからの登録を検出）。
+                        // Gemma がツイートURLで、YouTube が動画URLで作成している場合でも重複を防止する。
+                        const startMs = new Date(ev.start_time).getTime();
 
-                            const nearRow = (candidates || []).find(c => {
-                                const cMs = new Date(c.start_time).getTime();
-                                return Number.isFinite(cMs) && Math.abs(cMs - startMs) <= NEAR_DUPLICATE_WINDOW_MS;
-                            });
+                        const checkUrlMatch = (callback) => {
+                            if (!ev.url) return callback(null);
+                            db.get(
+                                "SELECT id FROM events WHERE url = ? AND url IS NOT NULL AND url != '' AND event_type = 'live' AND status IN ('scheduled', 'live')",
+                                [ev.url],
+                                callback
+                            );
+                        };
 
-                            if (nearRow) {
-                                // 近似重複が見つかった → external_id ごと上書き UPDATE
-                                console.log(`[upsertEvent] Near-duplicate found (id=${nearRow.id}), overwriting: ${ev.title}`);
+                        checkUrlMatch((err, urlRow) => {
+                            if (err) return fail(err);
+
+                            if (urlRow) {
+                                // URL 一致 → 重複として上書き UPDATE
+                                console.log(`[upsertEvent] URL-duplicate found (id=${urlRow.id}), overwriting: ${ev.title}`);
                                 const params = [
                                     ev.title,
                                     ev.start_time,
@@ -202,28 +201,25 @@ async function upsertEvent(ev) {
                                     ev.description || null,
                                     ev.status || 'scheduled',
                                     ev.external_id || null,
+                                    ev.platform || 'other',
                                     confirmed,
-                                    nearRow.id
+                                    urlRow.id
                                 ];
-                                db.run(sqlUpdateFull, params, err => err ? reject(err) : resolve());
+                                db.run(sqlUpdateFull, params, err => err ? fail(err) : done());
 
                             } else {
-                                // ±10分以内に近似重複なし → time_period 付きの推定イベントを検索。
-                                db.all(sqlEstimatedCandidates, [ev.external_id || ''], (err, estimatedCandidates) => {
-                                    if (err) return reject(err);
+                                // ±10分以内の近似重複を検索（全プラットフォーム共通）。
+                                db.all(sqlNearDuplicateCandidates, [ev.external_id || ''], (err, candidates) => {
+                                    if (err) return fail(err);
 
-                                    const sameDayPeriodRow = (estimatedCandidates || []).find(c => {
-                                        const cDate = c.start_time ? c.start_time.substring(0, 10) : '';
-                                        const evDate = ev.start_time ? ev.start_time.substring(0, 10) : '';
-                                        return cDate === evDate;
-                                    });
-                                    const nearbyRow = sameDayPeriodRow || (estimatedCandidates || []).find(c => {
+                                    const nearRow = (candidates || []).find(c => {
                                         const cMs = new Date(c.start_time).getTime();
-                                        return Number.isFinite(cMs) && Math.abs(cMs - startMs) <= 6 * 60 * 60 * 1000;
+                                        return Number.isFinite(cMs) && Math.abs(cMs - startMs) <= NEAR_DUPLICATE_WINDOW_MS;
                                     });
 
-                                    if (nearbyRow) {
-                                        console.log(`[upsertEvent] Estimated-event duplicate found (id=${nearbyRow.id}, time_period=${nearbyRow.time_period}), overwriting with confirmed time: ${ev.title}`);
+                                    if (nearRow) {
+                                        // 近似重複が見つかった → external_id ごと上書き UPDATE
+                                        console.log(`[upsertEvent] Near-duplicate found (id=${nearRow.id}), overwriting: ${ev.title}`);
                                         const params = [
                                             ev.title,
                                             ev.start_time,
@@ -234,33 +230,74 @@ async function upsertEvent(ev) {
                                             ev.description || null,
                                             ev.status || 'scheduled',
                                             ev.external_id || null,
+                                            ev.platform || 'other',
                                             confirmed,
-                                            nearbyRow.id
+                                            nearRow.id
                                         ];
-                                        db.run(sqlUpdateFull, params, err => err ? reject(err) : resolve());
+                                        db.run(sqlUpdateFull, params, err => err ? fail(err) : done());
 
                                     } else {
-                                        // 近似重複なし → 新規 INSERT
-                                        const params = [
-                                            ev.title,
-                                            ev.start_time,
-                                            ev.end_time || null,
-                                            ev.url || null,
-                                            ev.thumbnail_url || null,
-                                            ev.platform || 'other',
-                                            ev.event_type || 'live',
-                                            ev.description || null,
-                                            ev.status || 'scheduled',
-                                            ev.external_id || null,
-                                            confirmed
-                                        ];
-                                        db.run(sqlInsert, params, err => err ? reject(err) : resolve());
+                                        // ±10分以内に近似重複なし → time_period 付きの推定イベントを検索。
+                                        db.all(sqlEstimatedCandidates, [ev.external_id || ''], (err, estimatedCandidates) => {
+                                            if (err) return fail(err);
+
+                                            const sameDayPeriodRow = (estimatedCandidates || []).find(c => {
+                                                const cDate = c.start_time ? c.start_time.substring(0, 10) : '';
+                                                const evDate = ev.start_time ? ev.start_time.substring(0, 10) : '';
+                                                return cDate === evDate;
+                                            });
+                                            const nearbyRow = sameDayPeriodRow || (estimatedCandidates || []).find(c => {
+                                                const cMs = new Date(c.start_time).getTime();
+                                                return Number.isFinite(cMs) && Math.abs(cMs - startMs) <= 6 * 60 * 60 * 1000;
+                                            });
+
+                                            if (nearbyRow) {
+                                                console.log(`[upsertEvent] Estimated-event duplicate found (id=${nearbyRow.id}, time_period=${nearbyRow.time_period}), overwriting with confirmed time: ${ev.title}`);
+                                                const params = [
+                                                    ev.title,
+                                                    ev.start_time,
+                                                    ev.end_time || null,
+                                                    ev.url || null,
+                                                    ev.thumbnail_url || null,
+                                                    ev.event_type || 'live',
+                                                    ev.description || null,
+                                                    ev.status || 'scheduled',
+                                                    ev.external_id || null,
+                                                    ev.platform || 'other',
+                                                    confirmed,
+                                                    nearbyRow.id
+                                                ];
+                                                db.run(sqlUpdateFull, params, err => err ? fail(err) : done());
+
+                                            } else {
+                                                // 近似重複なし → 新規 INSERT
+                                                const params = [
+                                                    ev.title,
+                                                    ev.start_time,
+                                                    ev.end_time || null,
+                                                    ev.url || null,
+                                                    ev.thumbnail_url || null,
+                                                    ev.platform || 'other',
+                                                    ev.event_type || 'live',
+                                                    ev.description || null,
+                                                    ev.status || 'scheduled',
+                                                    ev.external_id || null,
+                                                    confirmed
+                                                ];
+                                                db.run(sqlInsert, params, err => err ? fail(err) : done());
+                                            }
+                                        });
                                     }
                                 });
                             }
                         });
                     }
                 });
+            };
+            try {
+                run();
+            } catch (err) {
+                fail(err);
             }
         });
     });

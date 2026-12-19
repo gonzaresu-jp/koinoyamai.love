@@ -55,6 +55,8 @@ if (REQUESTED_PORT && PROD_PORTS.includes(REQUESTED_PORT)) {
 
 const TOKEN = "regression-test-token-" + crypto.randomBytes(8).toString("hex");
 const HMAC_SECRET = "regression-test-hmac-" + crypto.randomBytes(8).toString("hex");
+// 管理APIの結合テスト用（TAILNET_ADMIN_SECRET は tailnet 経由の管理アクセスを再現する）
+const ADMIN_SECRET = "regression-test-admin-" + crypto.randomBytes(8).toString("hex");
 // 同じミリ秒に2つ起動されると名前が被り、一時DBを共有して flaky になる
 // （2026-10-21 実測: 同時実行で通知テーブルの SELECT が4行返って失敗）。
 // PID と乱数片を混ぜて一意にする。
@@ -206,6 +208,7 @@ async function main() {
       ADMIN_DB_PATH: dbPath,
       NOTIFY_API_TOKEN: TOKEN,
       NOTIFY_HMAC_SECRET: HMAC_SECRET,
+      TAILNET_ADMIN_SECRET: ADMIN_SECRET,
       SSE_MAX_PER_CLIENT: "5",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -216,7 +219,7 @@ async function main() {
 
   const ctx = {
     ok, request, hmacOf, openSse, sleep, dbAll, dbRun, waitForHealth,
-    projectDir, child, TOKEN, HMAC_SECRET, DB_NAME, runtimePagesDir, webuiMtimeBefore,
+    projectDir, child, TOKEN, HMAC_SECRET, ADMIN_SECRET, DB_NAME, runtimePagesDir, webuiMtimeBefore,
     sseHandles: [],
   };
   try {

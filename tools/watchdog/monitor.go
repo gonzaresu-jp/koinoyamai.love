@@ -83,9 +83,12 @@ func (m *Monitor) Tick(ctx context.Context) {
 		if err == nil {
 			if st.alerted {
 				dur := m.Now().Sub(st.since).Round(time.Second)
-				m.send(ctx, fmt.Sprintf("復旧: %s", c.Name), fmt.Sprintf("正常に戻りました（異常の継続: 約 %s）", dur), true)
+				if m.send(ctx, fmt.Sprintf("復旧: %s", c.Name), fmt.Sprintf("正常に戻りました（異常の継続: 約 %s）", dur), true) {
+					*st = checkState{}
+				}
+			} else {
+				*st = checkState{}
 			}
-			*st = checkState{}
 			continue
 		}
 
@@ -96,23 +99,26 @@ func (m *Monitor) Tick(ctx context.Context) {
 		st.lastErr = err.Error()
 		m.Logf("%s: 失敗 %d 回目: %v", c.Name, st.fails, err)
 		if st.fails >= m.Threshold && !st.alerted {
-			st.alerted = true
-			m.send(ctx, fmt.Sprintf("異常: %s", c.Name),
-				fmt.Sprintf("%d 回連続で失敗しました。\n最後のエラー: %s\n開始: %s", st.fails, st.lastErr, st.since.Format("2006-01-02 15:04:05 MST")), false)
+			if m.send(ctx, fmt.Sprintf("異常: %s", c.Name),
+				fmt.Sprintf("%d 回連続で失敗しました。\n最後のエラー: %s\n開始: %s", st.fails, st.lastErr, st.since.Format("2006-01-02 15:04:05 MST")), false) {
+				st.alerted = true
+			}
 		}
 	}
 }
 
-func (m *Monitor) send(ctx context.Context, title, body string, ok bool) {
+func (m *Monitor) send(ctx context.Context, title, body string, ok bool) bool {
 	if m.Notifier == nil {
-		return
+		return true
 	}
 	nctx, cancel := context.WithTimeout(ctx, m.Timeout)
 	defer cancel()
 	if err := m.Notifier.Notify(nctx, title, body, ok); err != nil {
-		// 通知の送信に失敗してもプログラムは止めない（次の状態変化で再び送る）
+		// 状態を確定せず、次の Tick で同じ通知を再試行する。
 		m.Logf("通知の送信に失敗: %s", strings.ReplaceAll(err.Error(), "\n", " "))
+		return false
 	}
+	return true
 }
 
 // Run は interval ごとに Tick を繰り返す（ctx が終わるまで）。
