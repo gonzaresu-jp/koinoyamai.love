@@ -681,5 +681,3 @@ private class DirectionAwareSwipeRefreshLayout(context: Context) : SwipeRefreshL
 
 
 
-
-
