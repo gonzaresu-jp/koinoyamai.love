@@ -77,8 +77,7 @@ function fmtDuration(ms) {
 async function waitUntilNextUtcDay() {
   const now = new Date();
   const next = new Date(now);
-  next.setUTCHours(24, 0, 0, 0);
-  next.setUTCMinutes(0, 15, 0);
+  next.setUTCHours(24, 15, 0, 0);
   let waitMs = next.getTime() - now.getTime();
   if (waitMs <= 0) waitMs = 60 * 60 * 1000;
   console.log(`\n[neurons] 日次無料枠を使い切りました (used=${neuronState.used.toFixed(0)}/${NEURON_BUDGET})。`);
@@ -313,6 +312,34 @@ async function insertItems(db, { videoId, chunk, section, items, title, streamDa
   return inserted;
 }
 
+// 全チャンクの生成が成功した後だけ、既存の要約を一括置換する。
+// 生成途中の API 障害で既存の要約を失わないよう、DELETE と INSERT を同一トランザクションにする。
+async function replaceVideoMinutes(db, { videoId, chunks, results, title, streamDateJst, url }) {
+  await dbRun(db, "BEGIN");
+  try {
+    await dbRun(db, "DELETE FROM video_minutes WHERE video_id=?", [videoId]);
+    let inserted = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      const result = results[i];
+      inserted += await insertItems(db, {
+        videoId,
+        chunk: chunks[i],
+        section: result.section,
+        items: result.items,
+        title,
+        streamDateJst,
+        url,
+      });
+    }
+    await dbRun(db, "INSERT OR REPLACE INTO video_minutes_done (video_id) VALUES (?)", [videoId]);
+    await dbRun(db, "COMMIT");
+    return inserted;
+  } catch (e) {
+    await dbRun(db, "ROLLBACK").catch(() => {});
+    throw e;
+  }
+}
+
 // video_minutes のスキーマ保証（冪等）。旧形式行は chunk_start_ms=start_ms で後付けする
 //（旧実装は start_ms がそのまま5分チャンク先頭だったため）。
 async function ensureSchema(db) {
@@ -460,7 +487,7 @@ async function main() {
     const meta = tr.meta || {};
     const title = t.title || meta.title || "";
     const streamAt = meta.stream_at || "";
-    const streamDateJst = streamAt ? streamAt.slice(0, 10) : (meta.stream_date_jst || "");
+    const streamDateJst = meta.stream_date_jst || t.stream_date_jst || (streamAt ? streamAt.slice(0, 10) : "");
     const url = `https://www.youtube.com/watch?v=${videoId}`;
 
     const chunks = chunkSegments(tr.segments || [], CHUNK_MS);
@@ -474,12 +501,11 @@ async function main() {
     totalChunks += chunks.length;
     console.log(`\n=== ${videoId} | ${title.slice(0, 40)} | chunks: ${chunks.length} | existing: ${existing ? existing.n : 0}`);
 
-    // 部分完了・重複があれば消してから生成し直す（同一チャンク再投入で重複させない）
-    await dbRun(db, "DELETE FROM video_minutes WHERE video_id=?", [videoId]);
-
+    // 生成結果はメモリ上に保持し、全チャンク成功後にだけ DB へ反映する。
     // 直列→並列実行(小並列)
     let index = 0;
     let droppedChunks = 0;
+    const generated = new Array(chunks.length);
     const worker = async () => {
       while (index < chunks.length && !abortError) {
         const ci = index++;
@@ -490,10 +516,9 @@ async function main() {
             await ensureNeurons();
             const parsed = await summarize(chunk);
             const { section, items } = normalizeResult(parsed, chunk);
-            const inserted = await insertItems(db, { videoId, chunk, section, items, title, streamDateJst, url });
-            totalItems += inserted;
+            generated[ci] = { section, items };
             successChunks++;
-            console.log(`  [${ci + 1}/${chunks.length}] ${fmtJst(chunk.start)}${section ? ` | ${section}` : ""} items=${items.length} inserted=${inserted}`);
+            console.log(`  [${ci + 1}/${chunks.length}] ${fmtJst(chunk.start)}${section ? ` | ${section}` : ""} items=${items.length}`);
             await sleepMs(PACE_MS);
             break;
           } catch (e) {
@@ -526,10 +551,9 @@ async function main() {
             const retryParsed = await summarize(chunk).catch(err => { retryErr = err; return null; });
             if (retryParsed) {
               const r = normalizeResult(retryParsed, chunk);
-              const inserted = await insertItems(db, { videoId, chunk, section: r.section, items: r.items, title, streamDateJst, url });
-              totalItems += inserted;
+              generated[ci] = { section: r.section, items: r.items };
               successChunks++;
-              console.log(`  [${ci + 1}/${chunks.length}] (retry ok) items=${r.items.length} inserted=${inserted}`);
+              console.log(`  [${ci + 1}/${chunks.length}] (retry ok) items=${r.items.length}`);
             } else {
               droppedChunks++;
               droppedTotal++;
@@ -549,10 +573,11 @@ async function main() {
     const workers = Array.from({ length: CONCURRENCY }, worker);
     await Promise.all(workers);
     if (abortError) throw abortError; // マーカー記録も embed フェーズも行わず異常終了する
-    // 全チャンク成功時のみマーカーへ（ドロップ1つでも欠損のまま残し、次回実行で自動補完）
-    if (droppedChunks === 0) {
-      console.log(`done: ${videoId} (${chunks.length} chunks)`);
-      await dbRun(db, `INSERT OR REPLACE INTO video_minutes_done (video_id) VALUES (?)`, [videoId]);
+    // 全チャンク成功時のみ要約を一括置換（ドロップ1つでも旧要約を保持する）。
+    if (droppedChunks === 0 && generated.every(Boolean)) {
+      const inserted = await replaceVideoMinutes(db, { videoId, chunks, results: generated, title, streamDateJst, url });
+      totalItems += inserted;
+      console.log(`done: ${videoId} (${chunks.length} chunks, ${inserted} items)`);
     } else {
       console.log(`done (partial): ${videoId} (${chunks.length} chunks, ${droppedChunks} dropped → マーカー未記録・次回再処理)`);
     }

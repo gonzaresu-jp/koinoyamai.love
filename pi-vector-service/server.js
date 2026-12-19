@@ -13,6 +13,7 @@ const path = require("path");
 
 const PORT = parseInt(process.env.PORT || "6333", 10);
 const API_KEY = process.env.API_KEY || null;
+const REQUESTED_HOST = process.env.HOST || "";
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data", "vectors.jsonl");
 // 1 リクエストの上限は「点数」と「本文サイズ」の 2 つ。両者が矛盾しないよう、
 // MAX_POINTS_PER_REQUEST 点 × 768 次元（本番の埋め込み次元）＋ payload が MAX_BODY_BYTES に余裕をもって収まる値にする。
@@ -164,6 +165,27 @@ function sendJson(res, code, obj, extraHeaders) {
   res.end(body);
 }
 
+// --- 認証・待ち受け先の決定（issue #283）---
+// API_KEY が無い構成で外部インターフェースへlistenすると、誰でもベクトルDBを
+// 読み書きできる（fail-open）。キー未設定時は loopback のみ、外部指定時は起動拒否。
+function isLoopbackHost(host) {
+  const h = String(host || "").toLowerCase();
+  return h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]";
+}
+
+function resolveBindHost({ apiKey, host = "" } = {}) {
+  if (apiKey) return String(host || "") || "0.0.0.0";
+  if (host && !isLoopbackHost(host)) return null; // キー無しで外部公開はしない
+  return "127.0.0.1";
+}
+
+// 定数時間比較（文字列の == はタイミング差でキーが推測される）
+function isAuthorized(provided, apiKey) {
+  const a = Buffer.from(String(provided || ""));
+  const b = Buffer.from(String(apiKey || ""));
+  return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function payloadTooLarge() {
   const err = new Error("payload too large");
   err.statusCode = 413;
@@ -231,12 +253,10 @@ function readBody(req) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    // 認証（/health 以外）
-    if (req.url !== "/health" && API_KEY) {
-      const provided = Buffer.from(String(req.headers["x-api-key"] || ""), "utf8");
-      const expected = Buffer.from(String(API_KEY), "utf8");
-      const authed = provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
-      if (!authed) return sendJson(res, 401, { error: "unauthorized" });
+    // 認証（/health 以外）。キー設定時は必須。未設定時は loopback 限定で起動するため
+    // ローカル利用は従来どおり許可する（issue #283）。
+    if (req.url !== "/health" && API_KEY && !isAuthorized(req.headers["x-api-key"], API_KEY)) {
+      return sendJson(res, 401, { error: "unauthorized" });
     }
 
     const u = new URL(req.url, "http://localhost");
@@ -333,5 +353,18 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-loadAndCompact();
-server.listen(PORT, "0.0.0.0", () => console.log(`[pi-vector] listening on :${PORT} (data: ${DATA_FILE})`));
+function start() {
+  const bindHost = resolveBindHost({ apiKey: API_KEY, host: REQUESTED_HOST });
+  if (!bindHost) {
+    console.error("[pi-vector] API_KEY 未設定のまま外部インターフェースへの待ち受けが指定されたため起動を拒否しました");
+    process.exit(1);
+  }
+  if (!API_KEY) {
+    console.warn("[pi-vector] API_KEY 未設定: loopback (127.0.0.1) のみで待ち受けます");
+  }
+  loadAndCompact();
+  server.listen(PORT, bindHost, () => console.log(`[pi-vector] listening on ${bindHost}:${PORT} (data: ${DATA_FILE})`));
+}
+
+module.exports = { resolveBindHost, isAuthorized, isLoopbackHost };
+if (require.main === module) start();

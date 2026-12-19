@@ -17,6 +17,29 @@ type recNotifier struct {
 	msgs []string
 }
 
+type failThenRecordNotifier struct {
+	mu       sync.Mutex
+	failures int
+	msgs     []string
+}
+
+func (r *failThenRecordNotifier) Notify(_ context.Context, title, body string, ok bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failures > 0 {
+		r.failures--
+		return errors.New("temporary notify failure")
+	}
+	r.msgs = append(r.msgs, title)
+	return nil
+}
+
+func (r *failThenRecordNotifier) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.msgs)
+}
+
 func (r *recNotifier) Notify(_ context.Context, title, body string, ok bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -97,6 +120,26 @@ func TestMonitorSuppressesWhenReachFails(t *testing.T) {
 	}
 	if got := rec.list(); len(got) != 0 {
 		t.Fatalf("監視側の不調で通知した: %v", got)
+	}
+}
+
+// 通知失敗時は状態を確定せず、次の Tick で同じ異常を再送する。
+func TestMonitorRetriesWhenNotificationFails(t *testing.T) {
+	n := &failThenRecordNotifier{failures: 1}
+	m := &Monitor{
+		Checks:    []Check{{Name: "x", Run: func(context.Context) error { return errors.New("down") }}},
+		Notifier:  n,
+		Threshold: 1,
+		Logf:      quiet,
+	}
+	m.Tick(context.Background())
+	m.Tick(context.Background())
+	if got := n.count(); got != 1 {
+		t.Fatalf("通知成功後の記録が 1 件ではない: %d", got)
+	}
+	m.Tick(context.Background())
+	if got := n.count(); got != 1 {
+		t.Fatalf("通知成功後も異常を再送した: %d", got)
 	}
 }
 
@@ -198,6 +241,27 @@ func TestDiscordNotifierPayload(t *testing.T) {
 	}
 	if !strings.Contains(got, `"embeds"`) || !strings.Contains(got, "異常: x") || !strings.Contains(got, "外部監視（pi）") {
 		t.Fatalf("送信内容が想定と違う: %s", got)
+	}
+}
+
+func TestDiscordNotifierRetriesRateLimit(t *testing.T) {
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	d := &DiscordNotifier{WebhookURL: srv.URL, Client: newClient(time.Second), Host: "pi"}
+	if err := d.Notify(context.Background(), "t", "b", false); err != nil {
+		t.Fatalf("429 後の再試行に失敗: %v", err)
+	}
+	if attempts != 2 {
+		t.Fatalf("429 後に 1 回だけ再試行するはず: %d", attempts)
 	}
 }
 

@@ -288,7 +288,7 @@ function formatFindings(findings, { hostname, isRepeat } = {}) {
  * message には詳細（CVE ID 等）を含めないこと（この API は公開されている）。
  * @returns {Promise<{ok: boolean, error?: string}>}
  */
-async function reportScraperStatus(cfg, { status, message, name }) {
+async function reportScraperStatus(cfg, { status, message, name, id }) {
   if (!cfg.token) return { ok: false, error: "NOTIFY_API_TOKEN が未設定" };
   const base = (cfg.apiBase || "http://127.0.0.1:8080").replace(/\/+$/, "");
   try {
@@ -304,7 +304,7 @@ async function reportScraperStatus(cfg, { status, message, name }) {
           "x-notify-token": cfg.token,
         },
         body: JSON.stringify({
-          id: "security-watch",
+          id: id || "security-watch",
           name: name || "セキュリティ監視",
           status, // success | degraded | error
           message,

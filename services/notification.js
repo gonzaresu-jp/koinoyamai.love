@@ -221,6 +221,14 @@ function getNotificationHash(data, settingKey) {
   return `${settingKey || ""}:${title}:${body}:${url}`;
 }
 
+// 公開の通知履歴（notifications テーブル / history.json / 全体 SSE）へ載せてよい通知か。
+// 個人宛（user-scheduler）と宛先指定（clientId 指定）は載せない。
+function isPublicNotification({ adminUser, isTargetedSend }) {
+  if (adminUser === "user-scheduler") return false;
+  if (isTargetedSend) return false;
+  return true;
+}
+
 // --- Admin Notify ---
 async function handleAdminNotify(body, adminUser = "scheduler") {
   const { data, type, settingKey, clientId: clientIdsString } = body;
@@ -239,26 +247,32 @@ async function handleAdminNotify(body, adminUser = "scheduler") {
 
   console.log(`[Admin Notification] ${adminUser} => ${isTargetedSend ? `target ${clientIds.length}` : "broadcast"}:`, data.title);
 
-  const notificationHash = getNotificationHash(data, settingKey);
+  // 宛先を絞った通知の重複判定は宛先ごとに分ける（別ユーザーの同名予定どうしで
+  // 片方が「重複」として捨てられないように）。
+  const dedupScope = isTargetedSend ? `target:${[...clientIds].sort().join(",")}|` : "";
+  const notificationHash = dedupScope + getNotificationHash(data, settingKey);
   const now = Date.now();
   const lastSent = ctx.recentNotifications.get(notificationHash);
   if (lastSent && now - lastSent < ctx.DUPLICATE_WINDOW_MS) return { duplicate: true, sentCount: 0, totalCount: 0 };
   ctx.recentNotifications.set(notificationHash, now);
 
   const db = ctx.db;
-  // 全通知を notifications テーブルに記録し、SSE でブロードキャストする。
-  // （対象を絞った通知でも、SSE クライアント（Windows アプリ）がリアルタイムで
-  //  受信できるようにするため。対象絞り込みは push 配信（web/FCM）側でのみ行う）
-  db.run("INSERT INTO notifications (title, body, url, icon, image, platform, status) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    [data.title, data.body, data.url, data.icon, data.image || null, settingKey || type || "admin", "success"],
-    function (insertErr) {
-      if (!insertErr) {
-        const { scheduleHistoryJsonUpdate } = require("./history");
-        scheduleHistoryJsonUpdate();
-        const { sendSseEvent } = require("./sse");
-        try { sendSseEvent({ type: "history-updated", lastUpdated: Math.floor(Date.now() / 1000), added: [this.lastID] }); } catch {}
-      }
-    });
+  // 公開通知だけを notifications テーブル（＝公開の通知履歴・history.json）に記録し、
+  // SSE で全クライアントへブロードキャストする。
+  // 個人宛（ユーザー予定のリマインダー）や宛先指定の通知は、公開履歴にも全体 SSE にも
+  // 載せない（他人の予定や個人宛の内容が公開履歴・全接続クライアントに漏れるため。issue #283）。
+  if (isPublicNotification({ adminUser, isTargetedSend })) {
+    db.run("INSERT INTO notifications (title, body, url, icon, image, platform, status) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [data.title, data.body, data.url, data.icon, data.image || null, settingKey || type || "admin", "success"],
+      function (insertErr) {
+        if (!insertErr) {
+          const { scheduleHistoryJsonUpdate } = require("./history");
+          scheduleHistoryJsonUpdate();
+          const { sendSseEvent } = require("./sse");
+          try { sendSseEvent({ type: "history-updated", lastUpdated: Math.floor(Date.now() / 1000), added: [this.lastID] }); } catch {}
+        }
+      });
+  }
 
   let selectSql = "SELECT client_id, subscription_json, settings_json FROM subscriptions";
   let selectParams = [];
@@ -383,4 +397,4 @@ async function mapWithLimit(items, limit, iterator) {
   return results;
 }
 
-module.exports = { loadVapid, initFcm, sendPushNotification, sendFcmNotification, buildFcmData, isInvalidFcmError, getNotificationHash, handleAdminNotify, parseAndMergePlatformSettings, transformUrl, mapWithLimit };
+module.exports = { loadVapid, initFcm, sendPushNotification, sendFcmNotification, buildFcmData, isInvalidFcmError, getNotificationHash, isPublicNotification, handleAdminNotify, parseAndMergePlatformSettings, transformUrl, mapWithLimit };

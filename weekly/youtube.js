@@ -209,7 +209,7 @@ function convertToEvent(videoData) {
         description: snippet.description || null,
         status,
 
-        confirmed: status === 'ended' ? true : null,
+        confirmed: status === 'ended' ? 1 : 0,
 
         external_id: videoData.id
     };

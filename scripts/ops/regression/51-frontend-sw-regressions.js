@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * 回帰テスト [48]: フロントエンド / Service Worker の回帰確認
+ * 回帰テスト [51]: フロントエンド / Service Worker の回帰確認
  *
  * - render-pages: 外部本文に含まれる {{...}} をテンプレートと誤認しない（EDGE-06）
  * - render-pages: 不正な {{dl:…}}・閉じられていない <!--dl-if:…-->・プレースホルダ重複を拒否する（N1）
@@ -167,10 +167,10 @@ function loadArchiveInSandbox(projectDir, { search, fetchHandler }) {
 }
 
 module.exports = {
-  id: 48,
+  id: 51,
   async run(ctx) {
     const { ok, projectDir } = ctx;
-    console.log("\n[48] フロントエンド / Service Worker 回帰確認");
+    console.log("\n[51] フロントエンド / Service Worker 回帰確認");
 
     // ---- 1. render-pages ----
     const pagesMod = await import(pathToFileURL(path.join(projectDir, "scripts", "build", "render-pages.mjs")).href);
