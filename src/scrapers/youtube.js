@@ -449,6 +449,26 @@ function startAutomaticResubscribe() {
     console.log(`[YouTube Sub] 定期再購読を開始（通常 ${RESUBSCRIBE_INTERVAL_MS / 60000}分ごと / 失敗時は ${RESUBSCRIBE_RETRY_MS / 60000}分後に再試行）`);
 }
 
+/** Data API の動画 item が監視対象チャンネルのものか */
+function isMonitoredVideoItem(item) {
+    const channelId = item && item.snippet && item.snippet.channelId;
+    return typeof channelId === 'string' && CHANNEL_IDS.includes(channelId);
+}
+
+/**
+ * hub.topic が subscribeToChannel() で購読した監視対象チャンネルの topic か。
+ * 形式: https://www.youtube.com/xml/feeds/videos.xml?channel_id=<監視対象ID>
+ */
+function isMonitoredTopic(topic) {
+    if (typeof topic !== 'string' || topic.length > 512) return false;
+    let u;
+    try { u = new URL(topic); } catch (_) { return false; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    if (u.hostname !== 'www.youtube.com' || u.pathname !== '/xml/feeds/videos.xml') return false;
+    const ids = u.searchParams.getAll('channel_id');
+    return ids.length === 1 && CHANNEL_IDS.includes(ids[0]);
+}
+
 /** Webhook server start */
 /**
  * Webhook の Express アプリを作る（テストからも使えるよう分離している）。
@@ -558,6 +578,13 @@ function createWebhookApp(opts = {}) {
             const item = await fetchVideoStatus(videoId);
             if (!item) {
                 console.warn(`No data from YouTube Data API for ${videoId}, skip.`);
+                continue;
+            }
+            // 監視対象チャンネルの動画だけ扱う（#284 SEC-10）。
+            // 受信 XML の videoId は送信元の申告にすぎないため、Data API が返した
+            // 実際のチャンネルで照合し、他チャンネルの動画で通知が飛ばないようにする。
+            if (!isMonitoredVideoItem(item)) {
+                console.warn(`Skip ${videoId}: channel is not monitored.`);
                 continue;
             }
 
@@ -739,6 +766,13 @@ function createWebhookApp(opts = {}) {
         if (req.query['hub.mode'] === 'denied') {
             console.log('[YouTube Webhook] hub.mode=denied（購読解除通知）');
             return res.sendStatus(200);
+        }
+        // 購読確認は自分が購読した監視対象チャンネルの topic に限る（#284 SEC-10）。
+        // このコードは購読解除を行わないため、unsubscribe の確認には同意しない
+        // （PubSubHubbub 仕様: 同意しない確認要求には 404 を返す）。
+        if (req.query['hub.mode'] !== 'subscribe' || !isMonitoredTopic(req.query['hub.topic'])) {
+            logWebhookReject('topic-mismatch');
+            return res.sendStatus(404);
         }
         const hubChallenge = req.query['hub.challenge'];
         if (typeof hubChallenge !== 'string' || !/^[A-Za-z0-9._~+/=-]{1,512}$/.test(hubChallenge)) {
@@ -1257,6 +1291,8 @@ module.exports = {
     fetchPlaylistVideoIds,
     // 監視・検証用（webhook のトークン検証。回帰テストから使う）
     createWebhookApp,
+    isMonitoredTopic,
+    isMonitoredVideoItem,
     init,
     startWebhook,
     subscribeAllChannels,
