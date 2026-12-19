@@ -47,8 +47,8 @@ function register(app, db) {
       const normalizedThumbUrl = normalizeOptionalHttpUrl(thumbnail_url);
       const normalizedPeriod = normalizeTimePeriod(time_period);
       // 具体時刻ありの自動追加は「確定」、時間帯のみの推定は「未定」にする。
-      // （従来は常に NULL = 未定 になっていた）
-      const confirmedValue = normalizedPeriod ? null : 1;
+      // （従来は常に NULL = 未定 になっていた）を 0 に統一する。
+      const confirmedValue = normalizedPeriod ? 0 : 1;
 
       // --- 重複チェック ---
       // 1) external_id 完全一致  2) URL一致  3) 同日時±4時間以内
@@ -191,13 +191,13 @@ function register(app, db) {
 
       // time_period は明示更新（null を渡すとラベルをクリア＝実時刻表示へ切替）。
       // body に time_period が含まれるときだけ更新対象にする。
-      // あわせて confirmed も連動：具体時刻に確定（period=null）→ 確定(1)、時間帯のみ→ 未定(null)。
+      // あわせて confirmed も連動：具体時刻に確定（period=null）→ 確定(1)、時間帯のみ→ 未定(0)。
       let periodSet = '';
       const extraParams = [];
       if (Object.prototype.hasOwnProperty.call(req.body, 'time_period')) {
         const np = normalizeTimePeriod(req.body.time_period);
         periodSet = ', time_period = ?, confirmed = ?';
-        extraParams.push(np, np ? null : 1);
+        extraParams.push(np, np ? 0 : 1);
       }
 
       const result = await dbRun(db,
