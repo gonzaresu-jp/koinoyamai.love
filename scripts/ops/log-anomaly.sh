@@ -47,7 +47,8 @@ ERROR_PATTERNS="ERROR|Error:|error:|FATAL|fatal|Uncaught|uncaught|Exception|SQLI
 #   - 同じ inode でサイズが記録以上 → 記録位置から末尾まで
 #   - inode が変わった（pm2-logrotate の rename） → 旧 inode のローテート済みファイルを記録位置から、
 #     それ以外で前回実行より後に更新されたローテート済みファイルは全体、現行ファイルは先頭から
-#   - 同じ inode でサイズが縮んだ（copytruncate） → 前回実行後に作られた最新のローテート済みファイルを
+#   - 同じ inode でサイズが縮んだ、または前回実行後に新規ローテート済みが出来た（copytruncate。縮んだ後に
+#     前回位置以上まで伸びた場合も含む） → 前回実行後に作られた最新のローテート済みファイルを
 #     記録位置から、それ以外の新しいローテート済みファイルは全体、現行ファイルは先頭から
 #   - 位置の記録が無い（初回・旧形式の状態ファイル） → 位置だけ記録し、その回は通知しない
 # 出力（タブ区切り・1 プロセス 1 行）: proc count prev_count baseline(0/1) 重大エラーの要約
@@ -92,20 +93,21 @@ for proc in os.environ["LA_PROCS"].split():
     baseline = not (isinstance(p_off, int) and isinstance(p_at, (int, float)))
     lines = []
     if not baseline:
-        if cur_ino is not None and cur_ino == p_ino and cur_size >= p_off:
+        rotated = []
+        for r in glob.glob(os.path.join(d, glob.escape(proc) + "-error__*.log")):
+            try:
+                rs = os.stat(r)
+            except OSError:
+                continue
+            rotated.append((rs.st_mtime, rs.st_ino, r))
+        rotated.sort()
+        # 前回実行後に作られた（mtime > 前回時刻）ローテート済み。copytruncate の退避先はここに現れる
+        newer = [x for x in rotated if x[0] > p_at]
+        if cur_ino is not None and cur_ino == p_ino and cur_size >= p_off and not newer:
             lines = read_from(cur, p_off)
         else:
-            rotated = []
-            for r in glob.glob(os.path.join(d, glob.escape(proc) + "-error__*.log")):
-                try:
-                    rs = os.stat(r)
-                except OSError:
-                    continue
-                rotated.append((rs.st_mtime, rs.st_ino, r))
-            rotated.sort()
-            newer = [x for x in rotated if x[0] > p_at]
             renamed = [x for x in rotated if x[1] == p_ino]
-            # copytruncate: 同じ inode が縮んだ → 直後に作られた（最も古い新規）ローテート済みが前回の続き
+            # copytruncate: 同じ inode が縮んだ、または縮んだ後に再び伸びた（新規ローテート済みがある）→ 直後に作られた（最も古い新規）ローテート済みが前回の続き
             truncated = cur_ino is not None and cur_ino == p_ino
             cont = renamed[-1] if renamed else (newer[0] if truncated and newer else None)
             if cont is not None:

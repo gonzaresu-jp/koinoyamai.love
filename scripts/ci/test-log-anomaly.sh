@@ -78,5 +78,24 @@ printf 'Error: z\n' >> "$L"
 run
 ok "移行後は差分を数える" "$(t test "$(cnt)" = 1)"
 
+# 8. 前回の現行ファイルが空（位置 0）→ copytruncate で退避された 6 件を数える（位置 0 でも新規ローテート済みを見る）
+rm -f "$W/logs"/*; : > "$L"; printf '{}\n' > "$W/state.json"
+run
+sleep 1
+printf 'Error: r1\nError: r2\nError: r3\nError: r4\nError: r5\nError: r6\n' >> "$L"
+cp "$L" "$W/logs/mai-push-api-error__2026-12-21_00-00-00.log"; : > "$L"
+run
+ok "位置 0 からの copytruncate で退避先の 6 件を数える" "$(t test "$(cnt)" = 6)"
+
+# 9. 前回位置 10 バイト → copytruncate 後に現行が前回位置以上まで再び伸びた場合も、退避先の続き（4 件）＋現行全体（6 件）＝ 10 件
+rm -f "$W/logs"/*; printf 'Error: h1\n' > "$L"; printf '{}\n' > "$W/state.json"
+run
+sleep 1
+printf 'Error: e1\nError: e2\nError: e3\nError: e4\n' >> "$L"
+cp "$L" "$W/logs/mai-push-api-error__2026-12-22_00-00-00.log"; : > "$L"
+printf 'Error: c1\nError: c2\nError: c3\nError: c4\nError: c5\nError: c6\n' >> "$L"
+run
+ok "copytruncate 後に伸びても退避先の続き＋現行先頭を欠かさず 10 件" "$(t test "$(cnt)" = 10)"
+
 echo "[test-log-anomaly] $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
