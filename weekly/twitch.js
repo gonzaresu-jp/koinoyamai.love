@@ -2,7 +2,7 @@
 
 async function fetchLatest() {
     const clientId = process.env.TWITCH_CLIENT_ID;
-    const token = process.env.TWITCH_TOKEN;
+    const token = process.env.TWITCH_APP_ACCESS_TOKEN || process.env.TWITCH_TOKEN;
     const login = 'koinoya_mai';
 
     const res = await fetch(`https://api.twitch.tv/helix/streams?user_login=${login}`, {
@@ -11,6 +11,7 @@ async function fetchLatest() {
             'Authorization': `Bearer ${token}`
         }
     });
+    if (!res.ok) throw new Error(`Twitch API returned ${res.status}`);
     const data = await res.json();
 
     if (!data.data || !data.data.length) return [];

@@ -23,7 +23,10 @@ async function checkScheduleDrift(tweet) {
 
   // 2. YouTube URL を抽出
   const urls = extractUrlsFromTweet(tweet.text);
-  const ytUrl = urls.find(u => u.includes('youtube.com/watch?v=') || u.includes('youtu.be/'));
+  const ytUrl = urls.find(u => {
+    try { const parsed = new URL(u); return ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'].includes(parsed.hostname); }
+    catch { return false; }
+  });
   
   if (!ytUrl) {
     return;
@@ -32,12 +35,10 @@ async function checkScheduleDrift(tweet) {
   // videoId 抽出
   let videoId = null;
   try {
-    if (ytUrl.includes('watch?v=')) {
-      const urlObj = new URL(ytUrl);
-      videoId = urlObj.searchParams.get('v');
-    } else {
-      videoId = ytUrl.split('/').filter(Boolean).pop();
-    }
+    const urlObj = new URL(ytUrl);
+    if (urlObj.hostname === 'youtu.be') videoId = urlObj.pathname.split('/').filter(Boolean)[0];
+    else if (urlObj.pathname === '/watch') videoId = urlObj.searchParams.get('v');
+    else { const parts = urlObj.pathname.split('/').filter(Boolean); const marker = parts.findIndex(p => p === 'live' || p === 'shorts' || p === 'embed'); videoId = marker >= 0 ? parts[marker + 1] : null; }
   } catch (e) {
     console.warn('[DriftMonitor] Invalid YouTube URL:', ytUrl);
     return;
@@ -69,12 +70,13 @@ async function checkScheduleDrift(tweet) {
     // 4. ツイート側の時刻を Date オブジェクトに変換
     const [hh, mm] = analysis.start_time.split(':').map(Number);
     const twBaseDate = tweet.datetime ? new Date(tweet.datetime) : new Date();
-    const twDate = new Date(twBaseDate);
-    twDate.setHours(hh, mm, 0, 0);
+    const jstDate = twBaseDate.toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+    const twDate = new Date(`${jstDate}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00+09:00`);
 
     // ツイート投稿時刻より前（例えば深夜0時に投稿して「2時に配信」など）の場合、翌日とみなす
     if (twDate.getTime() < twBaseDate.getTime() - (1000 * 60 * 60)) { // 1時間以上の余裕
-      twDate.setDate(twDate.getDate() + 1);
+      // ローカル TZ に依存しないよう 24 時間をミリ秒で加算する
+      twDate.setTime(twDate.getTime() + 24 * 60 * 60 * 1000);
     }
 
     // 5. 比較 (ミリ秒差)

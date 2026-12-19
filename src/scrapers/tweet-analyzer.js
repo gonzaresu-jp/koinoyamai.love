@@ -182,14 +182,22 @@ ${tweetText}`;
       .replace(/^```(?:json)?\s*/i, '')
       .replace(/\s*```\s*$/i, '');
 
-    // 最初の { から対応する } までを正確に取り出す（ネスト対応）
+    // 完全なJSONならまず直接パースする。抽出時は文字列内の括弧を無視する。
     let jsonStr = null;
+    try { JSON.parse(cleaned); jsonStr = cleaned; } catch (_) {}
     const start = cleaned.indexOf('{');
-    if (start !== -1) {
+    if (!jsonStr && start !== -1) {
       let depth = 0;
+      let inString = false;
+      let escaped = false;
       for (let i = start; i < cleaned.length; i++) {
-        if (cleaned[i] === '{') depth++;
-        else if (cleaned[i] === '}') {
+        const ch = cleaned[i];
+        if (escaped) { escaped = false; continue; }
+        if (ch === '\\' && inString) { escaped = true; continue; }
+        if (ch === '"') { inString = !inString; continue; }
+        if (inString) continue;
+        if (ch === '{') depth++;
+        else if (ch === '}') {
           depth--;
           if (depth === 0) {
             jsonStr = cleaned.slice(start, i + 1);

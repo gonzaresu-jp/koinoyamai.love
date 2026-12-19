@@ -318,7 +318,7 @@ async function main() {
     const stamp = new Date().toISOString().replace("T", " ").slice(0, 19);
     const reportRes = await notify.reportScraperStatus(
       { token: process.env.NOTIFY_API_TOKEN, apiBase },
-      { status: overall, message: `${checks.publicSummary(results)}（監視実行: ${stamp} UTC）` }
+      { id: "security-watch", status: overall, message: `${checks.publicSummary(results)}（監視実行: ${stamp} UTC）` }
     );
     if (reportRes.ok) log("scraper-status に報告しました");
     else log(`scraper-status 報告に失敗: ${reportRes.error}`);

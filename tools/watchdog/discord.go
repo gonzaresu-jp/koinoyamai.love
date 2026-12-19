@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // DiscordNotifier は Discord の webhook に送る。URL は秘密値なので、ログやエラーに含めない。
@@ -46,17 +49,48 @@ func (d *DiscordNotifier) Notify(ctx context.Context, title, body string, ok boo
 		return fmt.Errorf("webhook のリクエストを作れない")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := d.Client.Do(req)
-	if err != nil {
-		// net/http のエラーには URL が含まれるので、そのまま返さない
-		return fmt.Errorf("webhook に送れない（ネットワーク）")
+	for attempt := 0; attempt < 3; attempt++ {
+		res, err := d.Client.Do(req)
+		if err != nil {
+			// net/http のエラーには URL が含まれるので、そのまま返さない
+			return fmt.Errorf("webhook に送れない（ネットワーク）")
+		}
+		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
+		res.Body.Close()
+		if res.StatusCode/100 == 2 {
+			return nil
+		}
+		if res.StatusCode != http.StatusTooManyRequests || attempt == 2 {
+			return fmt.Errorf("webhook が HTTP %d を返した", res.StatusCode)
+		}
+
+		wait := retryAfter(res.Header.Get("Retry-After"))
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("webhook の再試行前にキャンセルされた")
+		case <-timer.C:
+		}
+		// NewRequestWithContext は body を消費するため、各試行で作り直す。
+		req, err = http.NewRequestWithContext(ctx, http.MethodPost, d.WebhookURL, bytes.NewReader(b))
+		if err != nil {
+			return fmt.Errorf("webhook のリクエストを作れない")
+		}
+		req.Header.Set("Content-Type", "application/json")
 	}
-	defer res.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
-	if res.StatusCode/100 != 2 {
-		return fmt.Errorf("webhook が HTTP %d を返した", res.StatusCode)
+	return fmt.Errorf("webhook の送信に失敗した")
+}
+
+func retryAfter(value string) time.Duration {
+	seconds, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if err != nil || seconds < 0 {
+		seconds = 1
 	}
-	return nil
+	if seconds > 30 {
+		seconds = 30
+	}
+	return time.Duration(seconds * float64(time.Second))
 }
 
 // LogNotifier は送らずにログへ出すだけ（webhook 未設定時・-once の試運転用）。

@@ -17,13 +17,14 @@ const { getArchiveSnapshot, querySnapshotVideos } = require("../services/archive
 const { getArchiveClient } = require("../services/archive-client");
 const { createHybridSearch, getHybridSearch, truncateExcerpt } = require("../services/hybrid-search");
 const { str, ValidationError } = require("../lib/validate");
+const { sharedSearchLimiter, limitSearchWhen, MAX_SEARCH_QUERY_CHARS } = require("../lib/search-limit");
 
 const CACHE_CONTROL = "public, max-age=300";
 const CONTENT_TYPE = "text/plain; charset=utf-8";
 const TITLE_MAX_CHARS = 60;
 const CONTEXT_MAX_CHARS = 60;
 const QUERY_ECHO_MAX_CHARS = 30;
-const SEARCH_Q_MAX_CHARS = 100;
+const SEARCH_Q_MAX_CHARS = MAX_SEARCH_QUERY_CHARS;
 const SEARCH_LIMIT = 5;
 
 const UNAVAILABLE_TEXT = "今は配信情報を取得できませんでした。";
@@ -200,7 +201,10 @@ function register(app, db, opts = {}) {
   const getEventsSnapshot = (opts && opts.getEventsSnapshot) || getCachedEventsSnapshot;
   const getArchiveSnapshotFn = (opts && opts.getArchiveSnapshot) || getArchiveSnapshot;
 
-  app.get("/api/shortcut", async (req, res) => {
+  // ?q= 付き（ハイブリッド検索）だけ公開検索共通のレート制限を掛ける。予定の読み上げは対象外（issue #283）
+  const searchLimiter = (opts && opts.searchLimiter) || sharedSearchLimiter();
+  const hasSearchQuery = (req) => typeof req.query.q === "string" ? req.query.q.trim() !== "" : req.query.q != null;
+  app.get("/api/shortcut", limitSearchWhen(hasSearchQuery, searchLimiter), async (req, res) => {
     // ?q=（任意）: 音声入力で聞き取った語でのアーカイブ検索。空・未指定なら予定の読み上げに戻る。
     let q = "";
     if (req.query.q != null) {

@@ -47,7 +47,11 @@ initDatabase();
 loadVapid();
 
 // --- Rate Limiters ---
-const authLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, keyGenerator: (req) => ipKeyGenerator(req), standardHeaders: true, legacyHeaders: false });
+// keyGenerator は送信元 IP 文字列を渡す（#282 SEC-11）。以前は ipKeyGenerator(req) と req オブジェクトを
+// 渡しており、キーがリクエストごとに別物になって /auth/* のレート制限が実質無効だった。
+// 送信元 IP は visitor-stats.js の clientIp（loopback 前段のみ CF-Connecting-IP / XFF を信用）に統一する。
+const { clientIp } = require("./services/visitor-stats");
+const authLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, keyGenerator: (req) => ipKeyGenerator(clientIp(req)), standardHeaders: true, legacyHeaders: false, validate: { trustProxy: false } });
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 300,
@@ -136,18 +140,21 @@ app.get("/admin/login.html", (req, res) => {
 });
 app.use("/webui", express.static(path.join(__dirname, "webui")));
 
-// --- CSRF Protection ---
-app.use("/api/", (req, res, next) => {
-  if (/^\/api\/mcp\/?$/.test(req.baseUrl + req.path)) return next();
-  if (["POST", "PUT", "DELETE", "PATCH"].includes(req.method)) {
-    const origin = req.headers.origin;
-    const referer = req.headers.referer;
-    const requestOrigin = normalizeOrigin(process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`);
-    const sourceOrigin = normalizeOrigin(origin || referer);
-    if (sourceOrigin && sourceOrigin !== requestOrigin) return res.status(403).json({ error: "CSRF token mismatch or unauthorized origin" });
+// --- 管理 API のパス大文字小文字ゆれを拒否（#282 SEC-01）---
+// Express のルーティングは既定で大文字小文字を区別しないため、/api/Admin/... でも /api/admin のルートに届く。
+// nginx の管理 API 制限（location ^~ /api/admin）は大文字小文字を区別するので、ゆれたパスは制限を素通りしていた。
+// nginx 側も塞いだが、Express 側でも正規の綴り以外は 404 にして二重に防ぐ。
+app.use((req, res, next) => {
+  const p = req.path;
+  if (/^\/api\/admin/i.test(p) && !p.startsWith("/api/admin")) {
+    return res.status(404).json({ error: "Not found" });
   }
   next();
 });
+
+// --- CSRF Protection ---（判定本体は lib/csrf.js。Origin: null・ヘッダ欠落のすり抜けを Sec-Fetch-Site で塞ぐ #282 SEC-12）
+const { csrfMiddleware } = require("./lib/csrf");
+app.use("/api/", csrfMiddleware({ skip: (req) => /^\/api\/mcp\/?$/.test(req.baseUrl + req.path) }));
 
 // --- SSE endpoint ---
 // ※ apiLimiter より前に登録する。ストリーム接続が通常 API のレート制限
