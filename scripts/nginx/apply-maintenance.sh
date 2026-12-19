@@ -51,6 +51,16 @@ NODE_BIN="${NODE_BIN:-/home/yuzuki/.nvm/versions/node/v24.22.3/bin/node}"
 [ -f "$PATCH_JS" ] || { echo "[ERR] $PATCH_JS が見つかりません"; exit 1; }
 [ -x "$NODE_BIN" ] || { echo "[ERR] node が見つかりません: $NODE_BIN（NODE_BIN 環境変数で指定可）"; exit 1; }
 
+# nginx 設定を変更する root の経路（auto-apply.sh・nginx/deploy.sh --apply・このスクリプト）で共有する排他ロック。
+# バックアップ取得から reload・確認までを一つのクリティカルセクションにする。
+#   - 一般ユーザーの本番ツリー更新用の /var/lib/mai-push/deploy.lock は使わない
+#     （root が作ると root 所有になり、auto-deploy / update-subscribers が開けずに止まり続ける）
+#   - 引数検証と root 確認の後に取る（usage 誤りや非 root 実行でロックファイルを作らない）
+NGINX_LOCK_FILE="/var/lib/koinoyamai-nginx/lock"
+mkdir -p "$(dirname "$NGINX_LOCK_FILE")"
+exec 9>"$NGINX_LOCK_FILE"
+flock -w 600 9 || { echo "[ERR] nginx 設定の自動反映・配置が実行中のため待ちきれませんでした。少ししてから再実行してください: $NGINX_LOCK_FILE" >&2; exit 1; }
+
 echo "=== メンテナンスモード: ${MODE} ==="
 
 if [ "$MODE" = "on" ]; then
@@ -83,14 +93,6 @@ if ! "$NODE_BIN" "$PATCH_JS" "$MODE" "${TARGETS[@]}"; then
   exit 1
 fi
 
-
-# 復元前に「バックアップ取得後に他プロセスが config を変更していないか」を確認する。
-# 変更されている場合（並行した適用など）は **復元しない**（他方の変更を潰さない）。
-if ! cmp -s "$CONF" "${CONF}.bak-maintenance-${BAK_TS}"; then
-  echo "[ERR] $CONF はバックアップ取得後に変更されています（並行した変更が疑われます）。" >&2
-  echo "     復元せず中断します（他方の変更を潰さないため）。" >&2
-  exit 1
-fi
 
 if ! nginx -t; then
   echo "[ERR] nginx -t が失敗したためバックアップへ戻します" >&2
