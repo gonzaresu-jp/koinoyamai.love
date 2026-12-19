@@ -26,13 +26,6 @@
 #     （読めない.try_files は 404 にフォールバックし、503 にならない実例あり）
 set -euo pipefail
 
-# nginx 設定を変更する全経路で共有するロック。バックアップ取得から reload まで
-# を一つのクリティカルセクションにし、事後比較で競合を誤検知しない。
-DEPLOY_LOCK_FILE="${DEPLOY_LOCK_FILE:-/var/lib/mai-push/deploy.lock}"
-mkdir -p "$(dirname "$DEPLOY_LOCK_FILE")"
-exec 9>"$DEPLOY_LOCK_FILE"
-flock -n 9 || { echo "[ERR] 他のデプロイ処理が実行中です: $DEPLOY_LOCK_FILE" >&2; exit 1; }
-
 MODE="${1:-}"
 case "$MODE" in
   --on) MODE="on" ;;
@@ -57,6 +50,16 @@ NODE_BIN="${NODE_BIN:-/home/yuzuki/.nvm/versions/node/v24.22.3/bin/node}"
 [ -f "$BLOCK_FILE" ] || { echo "[ERR] $BLOCK_FILE が見つかりません"; exit 1; }
 [ -f "$PATCH_JS" ] || { echo "[ERR] $PATCH_JS が見つかりません"; exit 1; }
 [ -x "$NODE_BIN" ] || { echo "[ERR] node が見つかりません: $NODE_BIN（NODE_BIN 環境変数で指定可）"; exit 1; }
+
+# nginx 設定を変更する root の経路（auto-apply.sh・nginx/deploy.sh --apply・このスクリプト）で共有する排他ロック。
+# バックアップ取得から reload・確認までを一つのクリティカルセクションにする。
+#   - 一般ユーザーの本番ツリー更新用の /var/lib/mai-push/deploy.lock は使わない
+#     （root が作ると root 所有になり、auto-deploy / update-subscribers が開けずに止まり続ける）
+#   - 引数検証と root 確認の後に取る（usage 誤りや非 root 実行でロックファイルを作らない）
+NGINX_LOCK_FILE="/var/lib/koinoyamai-nginx/lock"
+mkdir -p "$(dirname "$NGINX_LOCK_FILE")"
+exec 9>"$NGINX_LOCK_FILE"
+flock -w 600 9 || { echo "[ERR] nginx 設定の自動反映・配置が実行中のため待ちきれませんでした。少ししてから再実行してください: $NGINX_LOCK_FILE" >&2; exit 1; }
 
 echo "=== メンテナンスモード: ${MODE} ==="
 

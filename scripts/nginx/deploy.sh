@@ -116,6 +116,19 @@ TARGETS=(
 # 配置先（既定 /etc/nginx。サンドボックス検証時のみ環境変数で差し替える）
 NGINX_DIR="${NGINX_DIR:-/etc/nginx}"
 
+# --apply は nginx 設定を変更する root の経路（auto-apply.sh・apply-maintenance.sh）と同じ排他ロックを取る。
+#   メンテナンス ON 検出から配置・reload までの間に apply-maintenance.sh が割り込むと、
+#   ON にした直後の設定を（メンテナンス OFF の生成結果で）上書きしてしまうため。
+#   auto-apply.sh から呼ばれるとき（NGINX_DEPLOY_PINNED=1）は、呼び出し元が同じロックを保持したまま
+#   呼んでいるので取り直さない（別に開き直すと自分自身と競合して止まる）。
+#   root 以外（サンドボックス検証など）は /etc/nginx に書けないため取らない。
+if [ "$MODE" = "apply" ] && [ "$(id -u)" -eq 0 ] && [ "${NGINX_DEPLOY_PINNED:-}" != "1" ]; then
+  NGINX_LOCK_FILE="/var/lib/koinoyamai-nginx/lock"
+  mkdir -p "$(dirname "$NGINX_LOCK_FILE")"
+  exec 9>"$NGINX_LOCK_FILE"
+  flock -w 600 9 || { echo "[ERR] nginx 設定の自動反映・メンテナンス切り替えが実行中のため待ちきれませんでした: $NGINX_LOCK_FILE" >&2; exit 1; }
+fi
+
 WORK="$(mktemp -d /tmp/nginx-deploy.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 RENDERED="$WORK/rendered"

@@ -80,6 +80,12 @@ on_exit() {
     echo "=== 適用に失敗しました。ロールバック手順 ===" >&2
     sed -n '/# ロールバック手順/,$p' "$ROLLBACK_FILE" >&2
   fi
+  # 一時ファイルの片付けもここで行う（EXIT の trap は 1 つだけ。途中で trap を掛け直すと
+  # この関数が上書きされ、失敗時のロールバック手順が表示されなくなる）
+  if [ -n "$SURY_KEYRING_TMP" ] && [ -d "$SURY_KEYRING_TMP" ]; then
+    rm -rf "$SURY_KEYRING_TMP"
+  fi
+  return "$rc"
 }
 trap on_exit EXIT
 
@@ -261,8 +267,7 @@ if [ "$ROUTE" = "ppa" ]; then
   export DEBIAN_FRONTEND=noninteractive
   if [ ! -f "$SURY_LIST" ]; then
     SURY_KEYRING_TMP="$(mktemp -d /tmp/mai-push-sury.XXXXXX)"
-    chmod 700 "$SURY_KEYRING_TMP"
-    trap 'rm -rf "$SURY_KEYRING_TMP"' EXIT
+    chmod 700 "$SURY_KEYRING_TMP"   # 削除は on_exit が行う（ここで trap を掛け直さない）
     SURY_KEYRING_DEB="$SURY_KEYRING_TMP/debsuryorg-archive-keyring.deb"
     curl -fsSL --max-time 60 -o "$SURY_KEYRING_DEB" https://packages.sury.org/debsuryorg-archive-keyring.deb \
       || die "sury の keyring を取得できません"

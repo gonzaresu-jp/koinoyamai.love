@@ -48,6 +48,7 @@ NODE_BASE="$HOME/.nvm/versions/node"
 OLD_NODE="${NODE_BASE}/${FROM}/bin/node"
 NEW_NODE="${NODE_BASE}/${TO}/bin/node"
 NEW_NPM="${NODE_BASE}/${TO}/bin/npm"
+OLD_NPM="${NODE_BASE}/${FROM}/bin/npm"
 BACKUP_DIR="/var/lib/mai-push/backups"
 
 PROD_DIR="/var/www/html/koinoyamai.love"
@@ -120,22 +121,64 @@ start_app() {
   esac
 }
 
+# eco 種別を旧 interpreter で起動するための一時設定ファイルを作る。
+#   `pm2 start ecosystem.config.js --interpreter <旧>` は、ecosystem 側に interpreter が
+#   固定されている（新版に更新済み）と CLI 指定が効かず、新版のまま起動してしまう（PR #299 レビュー B7）。
+#   元の ecosystem.config.js を読み込み、対象アプリの interpreter だけ旧版に差し替えた設定を一時ディレクトリに書く。
+#   出力: 一時設定ファイルのパス（呼び出し側が親ディレクトリごと消す）
+make_old_eco_config() { # name cwd
+  local name="$1" cwd="$2" dir
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/migrate-node-rollback.XXXXXX")" || return 1
+  if ! "$NEW_NODE" -e '
+const fs = require("fs"), path = require("path");
+const [orig, name, oldNode, out] = process.argv.slice(1);
+const eco = require(orig);
+const apps = (eco.apps || []).filter((a) => a.name === name);
+if (apps.length === 0) { console.error("ecosystem に " + name + " がありません"); process.exit(1); }
+const body = "const path = require(\"path\");\n"
+  + "const eco = require(" + JSON.stringify(orig) + ");\n"
+  + "module.exports = { apps: (eco.apps || []).filter((a) => a.name === " + JSON.stringify(name) + ")"
+  + ".map((a) => Object.assign({}, a, { interpreter: " + JSON.stringify(oldNode) + ", cwd: a.cwd || " + JSON.stringify(path.dirname(orig)) + " })) };\n";
+fs.writeFileSync(out, body, { mode: 0o600 });
+' "$cwd/ecosystem.config.js" "$name" "$OLD_NODE" "$dir/ecosystem.rollback.config.js"; then
+    rm -rf "$dir"
+    return 1
+  fi
+  echo "$dir/ecosystem.rollback.config.js"
+}
+
 start_app_old() {
-  # 失敗時に旧 interpreter に戻す
+  # 失敗時に旧 interpreter に戻す（戻した後の実バイナリも確かめる）
   local name="$1" kind="$2" script="$3" cwd="$4"; shift 4
-    case "$kind" in
+  local cfg exe old_npm="$OLD_NPM"
+  case "$kind" in
     eco)
-      ( cd "$cwd" && pm2 start ecosystem.config.js --only "$name" --interpreter "$OLD_NODE" >/dev/null 2>&1 )
+      if cfg="$(make_old_eco_config "$name" "$cwd")"; then
+        ( cd "$cwd" && pm2 start "$cfg" --only "$name" >/dev/null 2>&1 ) || true
+        rm -rf "$(dirname "$cfg")"
+      else
+        echo "    [ERR] 旧 interpreter 用の一時設定を作れません（$name）。手動で戻してください: 定義のバックアップ ${BK:-なし}" >&2
+        return 1
+      fi
       ;;
     npm)
-      ( cd "$cwd" && DEV_PORT=5000 pm2 start "$script" --name "$name" --cwd "$cwd" \
-          --interpreter "$OLD_NODE" --max-memory-restart 512M -- "$@" >/dev/null 2>&1 )
+      # npm 本体も旧版のものを使う（新版の npm を旧 Node で動かさない）
+      [ -x "$old_npm" ] || { echo "    [WARN] 旧版の npm が見つからないため新版の npm を使います: $OLD_NPM" >&2; old_npm="$script"; }
+      ( cd "$cwd" && DEV_PORT=5000 pm2 start "$old_npm" --name "$name" --cwd "$cwd" \
+          --interpreter "$OLD_NODE" --max-memory-restart 512M -- "$@" >/dev/null 2>&1 ) || true
       ;;
     plain)
       ( cd "$cwd" && pm2 start "$script" --name "$name" --cwd "$cwd" \
-          --interpreter "$OLD_NODE" --max-memory-restart 512M "$@" >/dev/null 2>&1 )
+          --interpreter "$OLD_NODE" --max-memory-restart 512M "$@" >/dev/null 2>&1 ) || true
       ;;
   esac
+  sleep 2
+  exe="$(app_exe "$name")"
+  if [ "$exe" != "$OLD_NODE" ]; then
+    echo "    [ERR] 旧版に戻せていません: $name exe=${exe:-無}（期待: $OLD_NODE）。手動で確認してください: 定義のバックアップ ${BK:-なし}" >&2
+    return 1
+  fi
+  echo "    [OK] 旧版に戻しました: $name exe=$exe"
 }
 
 if [ "$APPLY" = "0" ]; then
@@ -198,6 +241,7 @@ BK="$BACKUP_DIR/pm2-jlist-before-${TO}-$(date +%Y%m%d-%H%M%S).json"
 pm2 jlist > "$BK" 2>/dev/null && echo "[OK] 定義バックアップ: $BK"
 
 FAIL=0
+ROLLBACK_FAIL=0
 for spec in "${APPS[@]}"; do
   IFS='|' read -r name kind script cwd port <<< "$spec"
   cur="$(app_exe "$name")"
@@ -226,9 +270,9 @@ for spec in "${APPS[@]}"; do
     echo "    [NG] 実バイナリが想定外: ${new_exe:-無} → 旧版に戻す" >&2
     pm2 delete "$name" >/dev/null 2>&1 || true
     if [ "$kind" = "npm" ]; then
-      start_app_old "$name" "$kind" "$script" "$cwd" run serve
+      start_app_old "$name" "$kind" "$script" "$cwd" run serve || ROLLBACK_FAIL=1
     else
-      start_app_old "$name" "$kind" "$script" "$cwd"
+      start_app_old "$name" "$kind" "$script" "$cwd" || ROLLBACK_FAIL=1
     fi
     FAIL=1
     continue
@@ -239,9 +283,9 @@ for spec in "${APPS[@]}"; do
       echo "    [NG] :${port} が応答しません → 旧版に戻す" >&2
       pm2 delete "$name" >/dev/null 2>&1 || true
       if [ "$kind" = "npm" ]; then
-        start_app_old "$name" "$kind" "$script" "$cwd" run serve
+        start_app_old "$name" "$kind" "$script" "$cwd" run serve || ROLLBACK_FAIL=1
       else
-        start_app_old "$name" "$kind" "$script" "$cwd"
+        start_app_old "$name" "$kind" "$script" "$cwd" || ROLLBACK_FAIL=1
       fi
       FAIL=1
       continue
@@ -252,6 +296,10 @@ for spec in "${APPS[@]}"; do
   fi
 done
 
+if [ "$ROLLBACK_FAIL" != "0" ]; then
+  echo "=== 移行に失敗し、旧版への戻しにも失敗したアプリがあります（上の [ERR] を確認。pm2 save は行いません）===" >&2
+  exit 1
+fi
 if [ "$FAIL" != "0" ]; then
   echo "=== 一部アプリの移行に失敗しました（該当アプリだけ旧版に戻しました）===" >&2
   echo "    原因を確認して再実行してください（pm2 save は行いません）" >&2

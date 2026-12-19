@@ -63,16 +63,28 @@ CUR_PHP="$(php -v 2>/dev/null | head -1 || echo '(unknown)')"
 echo "  現在のバージョン : $CUR_PKG"
 echo "  php -v           : $CUR_PHP"
 
-# 早期終了経路でも使うため、最初の呼び出しより前に定義する。
+# --- sury のキーリング・keyring パッケージを退置する ---
+# 定義は 1 か所だけ（PPA 設定だけ残存している早期終了経路でも使うため、最初の呼び出しより前に置く）。
+# ※ `/etc/apt/trusted.gpg.d/` の鍵は apt の**グローバル信頼**なので最優先で退置する。
+#   `/usr/share/keyrings/` 側は dpkg パッケージ（debsuryorg-archive-keyring）が
+#   管理しているため、ファイル移動ではなく**パッケージを purge** する。
+#   退置に失敗したら**警告を出して続行**する（無言で失敗させない）。
 retire_sury_keyring() {
   local bak_dir="$1" k
   for k in /etc/apt/trusted.gpg.d/*sury* /etc/apt/trusted.gpg.d/*ondrej*; do
     [ -f "$k" ] || continue
-    mv "$k" "$bak_dir/" 2>/dev/null || echo "  [WARN] 鍵の退置に失敗: $k" >&2
+    if mv "$k" "$bak_dir/" 2>/dev/null; then
+      echo "  退置: $k → $bak_dir/$(basename "$k")"
+    else
+      echo "  [WARN] 退置に失敗しました（残存）: $k" >&2
+    fi
   done
   if dpkg-query -W -f='${Status}' debsuryorg-archive-keyring 2>/dev/null | grep -q "install ok installed"; then
-    DEBIAN_FRONTEND=noninteractive apt-get remove -y --purge debsuryorg-archive-keyring >/dev/null 2>&1 || \
-      echo "  [WARN] debsuryorg-archive-keyring の purge に失敗しました" >&2
+    if DEBIAN_FRONTEND=noninteractive apt-get remove -y --purge debsuryorg-archive-keyring >/dev/null 2>&1; then
+      echo "  削除: debsuryorg-archive-keyring（keyring パッケージを purge）"
+    else
+      echo "  [WARN] debsuryorg-archive-keyring の purge に失敗しました（残存）" >&2
+    fi
   fi
 }
 
@@ -268,6 +280,14 @@ done
 echo "==> apt-get update"
 apt-get update
 
+# --- B9: Ubuntu 版は /usr/share/doc/php8.3-fpm を symlink にする。
+#   sury 版は実ディレクトリが残っており、そのままだと unpack が失敗しうるため **apt-get install の前に**除く。
+#   （install の後に置くと、除去する前に unpack が失敗して ERR trap で終わり、この処理に到達しない）
+if [ -d /usr/share/doc/php8.3-fpm ] && [ ! -L /usr/share/doc/php8.3-fpm ]; then
+  rm -rf /usr/share/doc/php8.3-fpm
+  echo "  [OK] 旧 /usr/share/doc/php8.3-fpm（実ディレクトリ）を除去しました（Ubuntu 版は symlink）"
+fi
+
 echo "==> apt-get install --allow-downgrades"
 # conffile（pool.d/www.conf）はローカル版を保持する。php.ini は ucf 管理だが、
 # Ubuntu 版と sury 版で md5 が一致するため同理的に保持される。
@@ -277,37 +297,6 @@ echo "==> apt-get install --allow-downgrades"
 # 「Need debconf to interact」で exit 2 になり postinst が失敗する。
 DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFOLD=1 \
   apt-get install -y -o Dpkg::Options::="--force-confold" --allow-downgrades $SPEC
-
-# --- sury のキーリング・keyring パッケージを退置する ---
-# ※ `/etc/apt/trusted.gpg.d/` の鍵は apt の**グローバル信頼**なので最優先で退置する。
-#   `/usr/share/keyrings/` 側は dpkg パッケージ（debsuryorg-archive-keyring）が
-#   管理しているため、ファイル移動ではなく**パッケージを purge** する。
-#   退置に失敗したら**警告を出して続行**する（無言で失敗させない）。
-retire_sury_keyring() {
-  local bak_dir="$1" k
-  for k in /etc/apt/trusted.gpg.d/*sury* /etc/apt/trusted.gpg.d/*ondrej*; do
-    [ -f "$k" ] || continue
-    if mv "$k" "$bak_dir/" 2>/dev/null; then
-      echo "  退置: $k → $bak_dir/$(basename "$k")"
-    else
-      echo "  [WARN] 退置に失敗しました（残存）: $k" >&2
-    fi
-  done
-  if dpkg-query -W -f='${Status}' debsuryorg-archive-keyring 2>/dev/null | grep -q "install ok installed"; then
-    if DEBIAN_FRONTEND=noninteractive apt-get remove -y --purge debsuryorg-archive-keyring >/dev/null 2>&1; then
-      echo "  削除: debsuryorg-archive-keyring（keyring パッケージを purge）"
-    else
-      echo "  [WARN] debsuryorg-archive-keyring の purge に失敗しました（残存）" >&2
-    fi
-  fi
-}
-
-# --- B9: Ubuntu 版は /usr/share/doc/php8.3-fpm を symlink にする。
-#   sury 版は実ディレクトリが残っており、そのままだと unpack が失敗しうるため先に除く。
-if [ -d /usr/share/doc/php8.3-fpm ] && [ ! -L /usr/share/doc/php8.3-fpm ]; then
-  rm -rf /usr/share/doc/php8.3-fpm
-  echo "  [OK] 旧 /usr/share/doc/php8.3-fpm（実ディレクトリ）を除去しました（Ubuntu 版は symlink）"
-fi
 
 echo "==> PPA 設定の除去（apt 成功後）"
 for l in $PPA_FILES; do

@@ -25,7 +25,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-# auto-deploy / nginx maintenance / その他の本番ツリー変更と同じ排他区間を使う。
+# auto-deploy.sh と同じ排他区間を使う（一般ユーザーで動く本番ツリー更新専用のロック）。
+# root で動く nginx 系（apply-maintenance.sh 等）は別ロック（/var/lib/koinoyamai-nginx/lock）なので、ここでは共有しない。
 DEPLOY_LOCK_FILE="${DEPLOY_LOCK_FILE:-/var/lib/mai-push/deploy.lock}"
 mkdir -p "$(dirname "$DEPLOY_LOCK_FILE")" || exit 1
 exec 9>"$DEPLOY_LOCK_FILE" || exit 1

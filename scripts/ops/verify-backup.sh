@@ -41,17 +41,20 @@ if [ -z "$LATEST" ]; then
     exit 1
 fi
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/verify-backup.XXXXXX")" || {
-    send_alert "ERROR" "Backup Verify: 一時ディレクトリ作成失敗" "ディレクトリを作成できませんでした: $TMP_DIR"
-    echo "[$(date '+%F %T')] ERROR: mkdir -p failed for $TMP_DIR" >&2
+# 失敗時は TMP_DIR が空になるため、ログ・通知には作成しようとした場所（親ディレクトリ）と mktemp のエラーを出す
+TMP_PARENT="${TMPDIR:-/tmp}"
+if ! TMP_DIR="$(mktemp -d "$TMP_PARENT/verify-backup.XXXXXX" 2>&1)"; then
+    send_alert "ERROR" "Backup Verify: 一時ディレクトリ作成失敗" "作成先: $TMP_PARENT（空き容量・権限を確認）"
+    echo "[$(date '+%F %T')] ERROR: mktemp -d failed in $TMP_PARENT: $TMP_DIR" >&2
     exit 1
-}
-TMPDB=$(mktemp "$TMP_DIR/verify-backup-XXXXXX.db") || {
-    send_alert "ERROR" "Backup Verify: 一時ファイル作成失敗" "一時ファイルを作成できませんでした: $TMP_DIR"
-    echo "[$(date '+%F %T')] ERROR: mktemp failed in $TMP_DIR" >&2
-    exit 1
-}
+fi
+# 作った直後に片付けを登録する（この後の mktemp が失敗しても一時ディレクトリを残さない）
 trap 'rm -rf "$TMP_DIR"' EXIT
+if ! TMPDB="$(mktemp "$TMP_DIR/verify-backup-XXXXXX.db" 2>&1)"; then
+    send_alert "ERROR" "Backup Verify: 一時ファイル作成失敗" "作成先: $TMP_DIR（空き容量・権限を確認）"
+    echo "[$(date '+%F %T')] ERROR: mktemp failed in $TMP_DIR: $TMPDB" >&2
+    exit 1
+fi
 
 # 1. コピーして整合性チェック
 if ! cp "$LATEST" "$TMPDB"; then
