@@ -229,7 +229,25 @@ module.exports = {
     // ---- Android: バックアップ・デバイス間転送の除外 ----
     const appDir = path.join(projectDir, "mai_notification", "app", "src", "main");
     const manifest = fs.readFileSync(path.join(appDir, "AndroidManifest.xml"), "utf8");
-    const rules = fs.readFileSync(path.join(appDir, "res", "xml", "data_extraction_rules.xml"), "utf8").replace(/<!--[\s\S]*?-->/g, "");
+    // XML コメント内の記述（サンプルの <include> 等）を判定に含めないよう、コメント外の区間だけを連結する。
+    // 置換ではなく先頭から走査して区間を拾う。閉じていないコメント以降は捨てる（＝判定は失敗側に倒れる）。
+    const stripXmlComments = (xml) => {
+      const parts = [];
+      let pos = 0;
+      while (pos < xml.length) {
+        const open = xml.indexOf("<!--", pos);
+        if (open === -1) {
+          parts.push(xml.slice(pos));
+          break;
+        }
+        parts.push(xml.slice(pos, open));
+        const close = xml.indexOf("-->", open + 4);
+        if (close === -1) break;
+        pos = close + 3;
+      }
+      return parts.join("");
+    };
+    const rules = stripXmlComments(fs.readFileSync(path.join(appDir, "res", "xml", "data_extraction_rules.xml"), "utf8"));
     const section = (tag) => (rules.match(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">")) || [])[1] || "";
     const excludesAll = (body) =>
       ["root", "file", "database", "sharedpref", "external"].every((d) => new RegExp(`<exclude\\s+domain="${d}"\\s+path="\\."\\s*/>`).test(body)) &&
