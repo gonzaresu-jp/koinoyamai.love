@@ -14,9 +14,15 @@ const path = require("path");
 const PORT = parseInt(process.env.PORT || "6333", 10);
 const API_KEY = process.env.API_KEY || null;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data", "vectors.jsonl");
-const MAX_BODY_BYTES = Math.max(1024, parseInt(process.env.MAX_BODY_BYTES || "", 10) || 1024 * 1024);
+// 1 リクエストの上限は「点数」と「本文サイズ」の 2 つ。両者が矛盾しないよう、
+// MAX_POINTS_PER_REQUEST 点 × 768 次元（本番の埋め込み次元）＋ payload が MAX_BODY_BYTES に余裕をもって収まる値にする。
+// 実測（768 次元・日本語 payload 約 2.3KB/点）: 100 点 ≈ 1.8MiB / 200 点 ≈ 3.6MiB / 1000 点 ≈ 17.8MiB。
+// 呼び出し側の既定バッチは services/vector-sync.js = 100、services/minutes-sync.js = 200。
 const MAX_POINTS_PER_REQUEST = 1000;
+const MAX_BODY_BYTES = Math.max(1024, parseInt(process.env.MAX_BODY_BYTES || "", 10) || 32 * 1024 * 1024);
 const MAX_VECTOR_DIM = 8192;
+// 413 応答後に残りの本文を読み捨てる時間の上限（終わらない本文で接続を握られないように）
+const OVERSIZE_DRAIN_MS = 5000;
 
 // collections[name] = { dim, points: Map<id, {vector:number[], norm:number, payload:object}> }
 const collections = new Map();
@@ -27,7 +33,9 @@ function ensureDir(file) {
 }
 
 let tmpSeq = 0;
-// 同一ディレクトリの一時ファイルへ書いてから rename し、途中失敗で JSONL が壊れないようにする
+// 同一ディレクトリの一時ファイルへ書いてから rename し、途中失敗で JSONL が壊れないようにする。
+// 全量を書き直すのでコストはファイルサイズに比例する。起動時のコンパクション（loadAndCompact）専用で、
+// リクエストごとの追記（appendPoints）では使わない。
 function writeFileAtomic(content) {
   ensureDir(DATA_FILE);
   const tmp = `${DATA_FILE}.tmp-${process.pid}-${Date.now()}-${tmpSeq++}`;
@@ -110,17 +118,24 @@ function loadAndCompact() {
   }
 }
 
+// 追記失敗（ENOSPC 等）で最終行が途中で切れている可能性があるときに立てる。
+// 次の追記の先頭に改行を入れ、壊れた行に新しいレコードが連結されるのを防ぐ（壊れた行は起動時に読み飛ばされる）。
+let appendMayBePartial = false;
+
+// JSONL へ追記する。既存ファイルは読まず、改行終端の 1 バッファを appendFileSync で書くだけ
+// （ファイルサイズに依存しない一定コスト。全量の読み直し・書き直しはしない）。
+// 途中でプロセスが落ちて最終行が欠けても、起動時の loadAndCompact が壊れた行を捨てて書き直す。
 function appendPoints(name, points) {
   if (!points.length) return;
   const out = points.map(p => JSON.stringify({ collection: name, id: p.id, vector: p.vector, payload: p.payload || {} }));
-  let existing = "";
+  const chunk = (appendMayBePartial ? "\n" : "") + out.join("\n") + "\n";
   try {
-    existing = fs.readFileSync(DATA_FILE, "utf8");
+    fs.appendFileSync(DATA_FILE, chunk);
+    appendMayBePartial = false;
   } catch (e) {
-    if (e.code !== "ENOENT") throw e;
+    appendMayBePartial = true;
+    throw e;
   }
-  if (existing && !existing.endsWith("\n")) existing += "\n";
-  writeFileAtomic(existing + out.join("\n") + "\n");
 }
 
 function search(name, vector, topK, filter) {
@@ -142,17 +157,37 @@ function search(name, vector, topK, filter) {
   return heap.slice(0, topK);
 }
 
-function sendJson(res, code, obj) {
+function sendJson(res, code, obj, extraHeaders) {
   if (res.destroyed || res.writableEnded) return;
   const body = JSON.stringify(obj);
-  res.writeHead(code, { "Content-Type": "application/json" });
+  res.writeHead(code, { "Content-Type": "application/json", ...(extraHeaders || {}) });
   res.end(body);
+}
+
+function payloadTooLarge() {
+  const err = new Error("payload too large");
+  err.statusCode = 413;
+  return err;
+}
+
+// 上限超過で読むのをやめたリクエストの残り本文を、バッファせずに読み捨てる。
+// 読み捨てないと 413 応答が届く前にソケットが詰まる/RST になる。一方で終わらない本文に接続を
+// 握られないよう、OVERSIZE_DRAIN_MS を過ぎたら破棄する（応答側は Connection: close で再利用させない）。
+function drainOversizeRequest(req) {
+  if (req.complete || req.destroyed) return;
+  const timer = setTimeout(() => req.destroy(), OVERSIZE_DRAIN_MS);
+  timer.unref();
+  const clear = () => clearTimeout(timer);
+  req.once("end", clear);
+  req.once("close", clear);
+  req.on("error", () => { /* 読み捨て中の切断は無視 */ });
+  req.resume();
 }
 
 // 上限超過・中断・不正 JSON でも Promise を必ず reject してハングさせない
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    const chunks = [];
+    let chunks = [];
     let total = 0;
     let done = false;
     const finish = (fn, value) => {
@@ -164,15 +199,14 @@ function readBody(req) {
       req.removeListener("aborted", onAborted);
       fn(value);
     };
+    const rejectTooLarge = () => {
+      chunks = [];
+      finish(reject, payloadTooLarge());
+      drainOversizeRequest(req);
+    };
     const onData = (chunk) => {
       total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
-        const err = new Error("payload too large");
-        err.statusCode = 413;
-        finish(reject, err);
-        req.resume();
-        return;
-      }
+      if (total > MAX_BODY_BYTES) return rejectTooLarge();
       chunks.push(chunk);
     };
     const onEnd = () => {
@@ -185,6 +219,9 @@ function readBody(req) {
     };
     const onError = (err) => finish(reject, err);
     const onAborted = () => finish(reject, validationError("request aborted"));
+    // Content-Length で上限超過が分かるなら本文を受け取る前に断る
+    const declared = Number(req.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return rejectTooLarge();
     req.on("data", onData);
     req.on("end", onEnd);
     req.on("error", onError);
@@ -289,7 +326,9 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     const code = e && Number.isInteger(e.statusCode) ? e.statusCode : 500;
     try {
-      sendJson(res, code, { error: code < 500 ? (e.message || "bad request") : "internal error" });
+      // 413 は本文を途中までしか読んでいないため、keep-alive で同じ接続を再利用させない
+      const headers = code === 413 ? { Connection: "close" } : undefined;
+      sendJson(res, code, { error: code < 500 ? (e.message || "bad request") : "internal error" }, headers);
     } catch { /* 接続断 */ }
   }
 });
