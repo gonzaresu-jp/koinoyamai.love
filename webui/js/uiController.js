@@ -15,6 +15,7 @@ import {
   applySettingsToUI,
   loadPlatformSettingsUI,
   fetchPlatformSettingsFromServer,
+  hasEnabledPlatformSetting,
 } from "./settingsService.js?v=20260312d";
 
 // =========================
@@ -376,7 +377,7 @@ export function initPlatformSettingsUI($toggleNotify) {
   document.body.dataset.platformDelegationBound = "1";
 
   document.addEventListener("click", async (e) => {
-    const btn = e.target?.closest?.("#platform-settings button.platform-setting-button");
+    const btn = e.target?.closest?.("#platform-settings > .platform-settings-list > li > button.platform-setting-button");
     if (!btn) return;
 
     // UI 切り替え
@@ -427,7 +428,7 @@ export async function loadPlatformSettingsUIFromServer() {
     if (local.ok) {
       applySettingsToUI(local.settings);
       if (notifyToggle) {
-        const anyOn = Object.values(local.settings).some((v) => !!v);
+        const anyOn = hasEnabledPlatformSetting(local.settings);
         notifyToggle.checked = anyOn;
         updatePlatformSettingsVisibility(anyOn);
         updateToggleImage();
@@ -469,7 +470,7 @@ export async function loadPlatformSettingsUIFromServer() {
     if (res && res.ok && res.settings) {
       applySettingsToUI(res.settings);
       if (notifyToggle) {
-        const anyOn = Object.values(res.settings).some((v) => !!v);
+        const anyOn = hasEnabledPlatformSetting(res.settings);
         notifyToggle.checked = anyOn;
         updatePlatformSettingsVisibility(anyOn);
         updateToggleImage();
@@ -571,5 +572,4 @@ export function lockHamburger(lock) {
 window.updateToggleImage = updateToggleImage;
 window.getPlatformSettings = getPlatformSettings;
 window.initHeaderDependentUI = initHeaderDependentUI;
-
 

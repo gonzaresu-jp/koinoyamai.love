@@ -9,6 +9,15 @@ function isAndroidApp() {
   }
 }
 
+export const PLATFORM_SETTING_KEYS = [
+  'twitcasting', 'youtube', 'youtubeCommunity', 'fanbox', 'twitterMain',
+  'twitterSub', 'milestone', 'schedule', 'gipt', 'twitch', 'bilibili',
+];
+
+export function hasEnabledPlatformSetting(settings) {
+  return PLATFORM_SETTING_KEYS.some((key) => !!settings?.[key]);
+}
+
 export function getPlatformSettings() {
   return {
     twitcasting: document.getElementById('toggle-twitcasting')?.classList.contains('is-on') || false,

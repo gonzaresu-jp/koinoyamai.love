@@ -345,7 +345,7 @@ function renderSearchView(data) {
       baseArgs: pageBaseArgs(['q', 'author', 'mode', 'kind', 'category']),
       pageSize: initialPageSize(data.returned, 20),
       baseOffset: initialPageOffset(),
-      nextOffset: initialPageOffset(),
+      nextOffset: initialPageOffset() + hits.length,
       shown: hits.length,
       total: typeof data.total === 'number' ? data.total : null,
       lastReturned: typeof data.returned === 'number' ? data.returned : hits.length,
