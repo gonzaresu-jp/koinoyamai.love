@@ -29,9 +29,11 @@ http {
     default_type application/octet-stream;
     log_format withff '$remote_addr real=$realip_remote_addr xff="$http_x_forwarded_for" cf="$http_cf_connecting_ip" "$request" $status';
     # honeypot-guard: ハニーポット用のログ（時刻・UA・クライアントIP 入り）
-    # ※ 判定に使う固定フィールド（ip/cf/xff/st/uri/bytes）は **UA より前**に並べる。
-    #   UA は攻撃者が自由に入れられるので、後ろに置いて解析を騙されないようにする。
-    log_format honeyfmt '$time_iso8601 ip=$remote_addr cf=$http_cf_connecting_ip xff="$http_x_forwarded_for" st=$status uri=$uri bytes=$body_bytes_sent req="$request" ref="$http_referer" ua="$http_user_agent"';
+    # ※ サーバが決める固定フィールド（ip/st/bytes）を**先頭**に置き、クライアント由来の値
+    #   （uri/CF ヘッダ/XFF/リクエスト行/Referer/UA）は**すべて引用符付きで後ろ**に並べる。
+    #   CF-Connecting-IP や XFF も攻撃者が自由に入れられるので、固定フィールドより前に置くと
+    #   解析を騙される（#284）。パーサは services/honeyfmt.js（行全体を固定順で読む）。
+    log_format honeyfmt '$time_iso8601 ip=$remote_addr st=$status bytes=$body_bytes_sent uri="$uri" cf="$http_cf_connecting_ip" xff="$http_x_forwarded_for" req="$request" ref="$http_referer" ua="$http_user_agent"';
 access_log /var/log/nginx/access.log withff;
 
     error_log /var/log/nginx/error.log notice;   # debug だとリクエスト行（クエリ=共有シークレット）が平文で残る

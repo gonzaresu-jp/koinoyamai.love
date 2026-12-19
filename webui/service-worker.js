@@ -40,7 +40,20 @@ function cleanupProcessedNotifications(now) {
   }
 }
 
+function toSafeHttpUrl(targetUrl) {
+  try {
+    const parsed = new URL(String(targetUrl), self.location.origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 async function focusOrOpen(url) {
+  const safeUrl = toSafeHttpUrl(url);
+  if (!safeUrl) return;
+
   const windowClients = await self.clients.matchAll({
     type: 'window',
     includeUncontrolled: true
@@ -51,7 +64,7 @@ async function focusOrOpen(url) {
     try {
       if ('focus' in client) {
         await client.focus();
-        client.postMessage({ type: 'NAVIGATE', url });
+        client.postMessage({ type: 'NAVIGATE', url: safeUrl });
         return;
       }
     } catch (e) {
@@ -61,16 +74,26 @@ async function focusOrOpen(url) {
 
   // タブが無ければ新規オープン
   if (self.clients.openWindow) {
-    await self.clients.openWindow(url);
+    await self.clients.openWindow(safeUrl);
   }
 }
 
 function safeMakeAbsoluteUrl(targetUrl) {
-  try {
-    return new URL(targetUrl, self.location.origin).href;
-  } catch {
-    return self.location.origin + '/';
-  }
+  return toSafeHttpUrl(targetUrl) || (self.location.origin + '/');
+}
+
+// 通知タップで開くアプリディープリンクは生成元と同じ厳密な形式のみ許可する
+function isAllowedAppSchemeUrl(targetUrl) {
+  if (typeof targetUrl !== 'string') return false;
+  return /^x:\/\/status\?id=\d{1,32}$/.test(targetUrl)
+    || /^youtube:\/\/[A-Za-z0-9_-]{1,64}$/.test(targetUrl)
+    || /^intent:\/\/watch\?v=[A-Za-z0-9_-]{1,64}#Intent;package=com\.google\.android\.youtube;scheme=https;end$/.test(targetUrl)
+    || /^intent:\/\/(?:x\.com|twitter\.com)\/[A-Za-z0-9_/]+#Intent;package=com\.twitter\.android;scheme=https;end$/.test(targetUrl);
+}
+
+function hostMatches(urlObj, domains) {
+  const host = String(urlObj.hostname || '').toLowerCase();
+  return domains.some((domain) => host === domain || host.endsWith('.' + domain));
 }
 
 // ---------- install & activate ----------
@@ -377,10 +400,11 @@ self.addEventListener('notificationclick', event => {
 
   event.waitUntil((async () => {
     const notificationData = event.notification?.data || {};
-    let targetUrl =
+    const rawTargetUrl =
       notificationData.url ||
       (notificationData.data && notificationData.data.url) ||
       '/';
+    let targetUrl = typeof rawTargetUrl === 'string' && rawTargetUrl ? rawTargetUrl : '/';
 
     const ua = (self.navigator && self.navigator.userAgent) ? self.navigator.userAgent : '';
     const isAndroid = /Android/i.test(ua);
@@ -428,10 +452,17 @@ self.addEventListener('notificationclick', event => {
         'fanbox.cc'
       ];
 
-      const shouldOpenPushWeb = pushWebDomains.some(domain => targetUrl.includes(domain));
+      let shouldOpenPushWeb = false;
+      try {
+        const parsedTarget = new URL(targetUrl, self.location.origin);
+        if ((parsedTarget.protocol === 'http:' || parsedTarget.protocol === 'https:')
+          && hostMatches(parsedTarget, pushWebDomains)) {
+          shouldOpenPushWeb = true;
+        }
+      } catch { /* 不正 URL は下の focusOrOpen 側で検証する */ }
       const finalUrl = shouldOpenPushWeb ? '/' : targetUrl;
 
-      console.log(`[SW ${VERSION}] Android: opening -> ${finalUrl}`);
+      console.log(`[SW ${VERSION}] Android: opening -> ${safeMakeAbsoluteUrl(finalUrl)}`);
       await focusOrOpen(safeMakeAbsoluteUrl(finalUrl));
       return;
     }
@@ -439,26 +470,26 @@ self.addEventListener('notificationclick', event => {
     // ===== iOS（アプリ起動スキームへ変換）=====
     if (isIOS && typeof targetUrl === 'string') {
       try {
-        if (targetUrl.includes('twitter.com') || targetUrl.includes('x.com')) {
-          const match = targetUrl.match(/\/status\/(\d+)/);
-          if (match) targetUrl = `x://status?id=${match[1]}`;
-        } else if (targetUrl.includes('youtube.com') || targetUrl.includes('youtu.be')) {
-          let vId = null;
-          if (targetUrl.includes('v=')) {
-            try { vId = new URL(targetUrl).searchParams.get('v'); } catch {}
-          } else if (targetUrl.includes('youtu.be/')) {
-            vId = targetUrl.split('youtu.be/')[1]?.split('?')[0] || null;
+        const parsedTarget = new URL(targetUrl, self.location.origin);
+        if (parsedTarget.protocol === 'http:' || parsedTarget.protocol === 'https:') {
+          if (hostMatches(parsedTarget, ['twitter.com', 'x.com'])) {
+            const match = parsedTarget.pathname.match(/^\/[^/]+\/status\/(\d+)/);
+            if (match) targetUrl = `x://status?id=${match[1]}`;
+          } else if (hostMatches(parsedTarget, ['youtube.com', 'youtu.be'])) {
+            let vId = null;
+            if (parsedTarget.hostname.toLowerCase() === 'youtu.be') {
+              vId = parsedTarget.pathname.split('/')[1] || null;
+            } else {
+              vId = parsedTarget.searchParams.get('v');
+            }
+            if (vId && /^[A-Za-z0-9_-]{1,64}$/.test(vId)) targetUrl = `youtube://${vId}`;
           }
-          if (vId) targetUrl = `youtube://${vId}`;
         }
-      } catch {}
+      } catch { /* 不正 URL は通常 URL 経路で安全側へフォールバック */ }
     }
 
     // ===== intent / scheme =====
-    if (
-      typeof targetUrl === 'string' &&
-      (targetUrl.startsWith('intent://') || targetUrl.startsWith('x://') || targetUrl.startsWith('youtube://'))
-    ) {
+    if (isAllowedAppSchemeUrl(targetUrl)) {
       console.log(`[SW ${VERSION}] Opening scheme/intent: ${targetUrl}`);
       await self.clients.openWindow(targetUrl);
       return;

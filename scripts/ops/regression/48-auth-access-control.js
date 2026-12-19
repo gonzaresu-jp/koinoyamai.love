@@ -1,5 +1,5 @@
 "use strict";
-// 回帰テスト [44] 認証・認可・アクセス制御（#282: SEC-01 / 03 / 04 / 05 / 11 / 12 / MCP 発行キー）
+// 回帰テスト [48] 認証・認可・アクセス制御（#282: SEC-01 / 03 / 04 / 05 / 11 / 12 / MCP 発行キー）
 // 再現手順の詳細ではなく「守るべき不変条件」を固定する。
 const fs = require("fs");
 const http = require("http");
@@ -32,17 +32,17 @@ function stripNginxComments(src) {
 }
 
 module.exports = {
-  id: 44,
+  id: 48,
   async run(ctx) {
     const { ok, request, projectDir } = ctx;
-    console.log("\n[44] 認証・認可・アクセス制御（#282）");
+    console.log("\n[48] 認証・認可・アクセス制御（#282）");
 
     const express = require(path.join(projectDir, "node_modules", "express"));
     const cookieParser = require(path.join(projectDir, "node_modules", "cookie-parser"));
     const sqlite3 = require(path.join(projectDir, "services", "sqlite-compat.js")).verbose();
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mai-authz-"));
-    // lib/admin.js は読み込み時に DB を開く。--only 44 単独実行で作業ツリーの data.db を作らないようにする
+    // lib/admin.js は読み込み時に DB を開く。--only 48 単独実行で作業ツリーの data.db を作らないようにする
     if (!process.env.ADMIN_DB_PATH) process.env.ADMIN_DB_PATH = path.join(tmpDir, "admin.db");
 
     try {
@@ -279,7 +279,7 @@ module.exports = {
         const savedKey = process.env.MCP_API_KEY;
         try {
           delete process.env.MCP_API_KEY;
-          const issued = await apiKeys.issueApiKey(kdb, { label: "regression-44" });
+          const issued = await apiKeys.issueApiKey(kdb, { label: "regression-48" });
           const list = (authz) => fetch(`http://127.0.0.1:${port}/api/mcp`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(authz ? { Authorization: authz } : {}) },

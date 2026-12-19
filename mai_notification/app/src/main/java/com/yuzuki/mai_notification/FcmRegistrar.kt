@@ -9,6 +9,8 @@ import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 object FcmRegistrar {
     private const val TAG = "FCM"
@@ -18,6 +20,7 @@ object FcmRegistrar {
     private const val PREFS = "fcm_prefs"
     private const val KEY_TOKEN = "fcm_token"
     private const val KEY_ENABLED = "notifications_enabled"
+    private val networkExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     @Volatile
     private var cachedClientId: String? = null
@@ -53,7 +56,7 @@ object FcmRegistrar {
             put("deviceName", deviceName)
         }
 
-        Thread {
+        networkExecutor.execute {
             try {
                 val conn = (URL(REGISTER_URL).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
@@ -73,7 +76,7 @@ object FcmRegistrar {
             } catch (e: Exception) {
                 Log.e(TAG, "register failed", e)
             }
-        }.start()
+        }
     }
 
     fun updateAllSettings(context: Context, enabled: Boolean) {
@@ -163,7 +166,7 @@ object FcmRegistrar {
             put("settings", settings)
         }
 
-        Thread {
+        networkExecutor.execute {
             try {
                 val conn = (URL(SETTINGS_URL).openConnection() as HttpURLConnection).apply {
                     requestMethod = "PATCH"
@@ -183,7 +186,7 @@ object FcmRegistrar {
             } catch (e: Exception) {
                 Log.e(TAG, "settings update failed", e)
             }
-        }.start()
+        }
     }
 
     private fun sendTestRequest(token: String) {
@@ -191,7 +194,7 @@ object FcmRegistrar {
             put("fcmToken", token)
         }
 
-        Thread {
+        networkExecutor.execute {
             try {
                 val conn = (URL(TEST_URL).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
@@ -211,6 +214,6 @@ object FcmRegistrar {
             } catch (e: Exception) {
                 Log.e(TAG, "test send failed", e)
             }
-        }.start()
+        }
     }
 }

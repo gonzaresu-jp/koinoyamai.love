@@ -16,14 +16,8 @@ export const KV_STATE_KEY = "status:state";
 export const MAX_RECENT_ENTRIES = 288;
 export const MAX_DAILY_DAYS = 30;
 // 計画メンテナンス（事前告知＋実施中表示＋稼働率への不算入）
-export const MAINTENANCE_WINDOWS = Object.freeze([
-  Object.freeze({
-    start: "2026-12-19T12:00:00+09:00",
-    end: "2026-12-19T15:00:00+09:00",
-    message:
-      "サーバーメンテナンスのため、サイト・通知・アーカイブ検索を含む全サービスを停止しています。",
-  }),
-]);
+// 次回メンテ時に { start, end, message }（ISO8601 +09:00）を追加し、Worker を再デプロイする
+export const MAINTENANCE_WINDOWS = Object.freeze([]);
 
 export function maintenanceState(nowMs = Date.now(), windows = MAINTENANCE_WINDOWS) {
   for (const w of windows) {

@@ -307,9 +307,11 @@ require("./routes/keys").register(app, db);
 const isTestInstance = process.env.NODE_ENV === "development";
 
 // --- Milestone Scheduler ---
-if (ctx.vapidConfig.vapidPublicKey !== "test-key" && !isTestInstance) {
+if (ctx.vapidConfig.vapidPublicKey && ctx.vapidConfig.vapidPrivateKey && ctx.vapidConfig.vapidPublicKey !== "test-key" && !isTestInstance) {
   ctx.milestoneScheduler = new MilestoneScheduler(dbPath, ctx.vapidConfig);
-  ctx.milestoneScheduler.start();
+  ctx.milestoneScheduler.start().catch((err) => {
+    console.error("MilestoneScheduler start error:", err.message);
+  });
 } else {
   console.log("Milestone notifications disabled (no VAPID)");
 }

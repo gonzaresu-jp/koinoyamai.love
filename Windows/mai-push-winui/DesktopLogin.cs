@@ -59,7 +59,7 @@ internal static class DesktopLogin
     /// ループバック受信を開始する。Port はすぐに使える（ブラウザへ渡してよい）。
     /// Code は「1 回の /callback?code=…」を受け取るまで待つ（失敗・タイムアウトは null）。
     /// </summary>
-    public static Waiter StartWaiter()
+    public static Waiter StartWaiter(CancellationToken cancellationToken = default)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -70,7 +70,8 @@ internal static class DesktopLogin
         {
             try
             {
-                using var cts = new CancellationTokenSource(TimeoutMs);
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(TimeoutMs);
                 while (!cts.IsCancellationRequested)
                 {
                     using var client = await listener.AcceptTcpClientAsync(cts.Token).ConfigureAwait(false);
