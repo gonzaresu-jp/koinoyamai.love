@@ -21,11 +21,12 @@ module.exports = {
     const { handleRequest, runHealthCheck, buildHistorySummary, computeOverallStatus, maintenanceState, KV_STATE_KEY } = mod;
 
     // 計画メンテナンス判定（予定・実施中・終了後）
+    const testWindows = [{ start: "2026-12-19T12:00:00+09:00", end: "2026-12-19T15:00:00+09:00", message: "test" }];
     ok(
       "maintenanceState が予定・実施中・終了後を正しく判定する",
-      maintenanceState(Date.parse("2026-12-16T16:00:00+09:00"))?.state === "scheduled" &&
-        maintenanceState(Date.parse("2026-12-19T13:00:00+09:00"))?.state === "active" &&
-        maintenanceState(Date.parse("2026-12-19T15:00:00+09:00")) === null
+      maintenanceState(Date.parse("2026-12-16T16:00:00+09:00"), testWindows)?.state === "scheduled" &&
+        maintenanceState(Date.parse("2026-12-19T13:00:00+09:00"), testWindows)?.state === "active" &&
+        maintenanceState(Date.parse("2026-12-19T15:00:00+09:00"), testWindows) === null
     );
 
     const indexHtml = fs.readFileSync(htmlPath, "utf8");
@@ -228,17 +229,59 @@ module.exports = {
         Object.prototype.hasOwnProperty.call(st3.daily, "2026-12-08")
     );
 
-    // 10. メンテナンス回は稼働率・平均応答の分母／分子へ入れない
-    const st4 = await runHealthCheck(baseEnv, okFetch, new Date("2026-12-19T04:05:00Z"));
+    // 12. メンテナンス回は稼働率・平均応答の分母／分子へ入れない
+    const maintenanceKvStore = new Map();
+    const maintenanceEnv = {
+      ...baseEnv,
+      STATUS_KV: {
+        async get(key) {
+          return maintenanceKvStore.has(key) ? maintenanceKvStore.get(key) : null;
+        },
+        async put(key, value) {
+          maintenanceKvStore.set(key, String(value));
+        },
+      },
+    };
+    const st4 = await runHealthCheck(maintenanceEnv, okFetch, new Date("2026-12-19T04:05:00Z"), {
+      maintenanceWindows: testWindows,
+    });
     const history4 = buildHistorySummary(st4);
     const maintenanceDay = history4.daily.find((d) => d.date === "2026-12-19");
+    const mixedHistory = buildHistorySummary({
+      recent: [
+        { status: "operational", ms: 100 },
+        { status: "maintenance", ms: 900 },
+      ],
+      daily: {
+        "2026-12-19": {
+          total: 2,
+          ok: 1,
+          degraded: 0,
+          outage: 0,
+          maintenance: 1,
+          latencySum: 100,
+          latencyCount: 1,
+        },
+      },
+    });
+    const mixedDay = mixedHistory.daily.find((d) => d.date === "2026-12-19");
     ok(
       "メンテナンス中の Cron 回が稼働率・平均応答へ算入されず、履歴では明示される",
-      st4.recent.at(-1)?.status === "maintenance" &&
+      st4.recent.length === 1 &&
+        st4.recent[0].status === "maintenance" &&
         maintenanceDay?.maintenance === 1 &&
         maintenanceDay?.uptimePct === null &&
         maintenanceDay?.avgLatencyMs === null &&
-        history4.checks === 287
+        history4.checks === 0 &&
+        history4.uptimePct === null &&
+        history4.avgLatencyMs === null &&
+        mixedHistory.checks === 1 &&
+        mixedHistory.uptimePct === 100 &&
+        mixedHistory.avgLatencyMs === 100 &&
+        mixedDay?.total === 1 &&
+        mixedDay?.maintenance === 1 &&
+        mixedDay?.uptimePct === 100 &&
+        mixedDay?.avgLatencyMs === 100
     );
   },
 };

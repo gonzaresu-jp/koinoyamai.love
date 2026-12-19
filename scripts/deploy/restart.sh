@@ -63,7 +63,7 @@ case "${1:-all}" in
   all)
     # 本番プロセスだけ（staging の test worker は起動しない）
     echo "Restarting production processes with --update-env..."
-    pm2 start "$CDIR/ecosystem.config.js" --only mai-push-api --only mai-push-worker --only discord-bot --update-env
+    pm2 start "$CDIR/ecosystem.config.js" --only "mai-push-api,mai-push-worker,discord-bot" --update-env
     TARGETS=(mai-push-api mai-push-worker discord-bot)
     ;;
   staging)

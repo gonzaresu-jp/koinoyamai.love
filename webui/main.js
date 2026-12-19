@@ -1187,12 +1187,6 @@ function initLogFilterSettings($toggleNotify) {
 
 // --- Main Execution ---
 document.addEventListener('DOMContentLoaded', async () => {
-    // 計画メンテナンス告知は終了時刻を過ぎたら非表示
-    const $maintenanceNotice = document.getElementById('maintenance-notice');
-    if ($maintenanceNotice && Date.now() >= Date.parse('2026-12-19T15:00:00+09:00')) {
-        $maintenanceNotice.hidden = true;
-    }
-
     const $toggleNotify = document.getElementById('toggle-notify');
     const $logs = document.getElementById('logs');
     const $status = document.getElementById('status');
@@ -1212,7 +1206,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', event => {
             if (event.data?.type === 'NAVIGATE' && event.data.url) {
-                window.location.href = event.data.url;
+                // SW からの URL は http(s) のみ許可（javascript:/data: 等での任意実行を防ぐ）
+                try {
+                    const parsed = new URL(String(event.data.url), window.location.origin);
+                    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                        window.location.href = parsed.href;
+                    }
+                } catch { /* 不正 URL は無視 */ }
             }
         });
     }

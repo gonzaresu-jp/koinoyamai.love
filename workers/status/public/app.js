@@ -419,7 +419,10 @@
     loadAll.inFlight = true;
     if (refreshBtn) refreshBtn.disabled = true;
     try {
-      const res = await fetch("/api/summary", { cache: "no-store" });
+      const res = await fetch("/api/summary", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const summary = await res.json();
 

@@ -125,7 +125,13 @@ if ('serviceWorker' in navigator) {
     if (!data) return;
 
     if (data.type === 'NAVIGATE' && data.url) {
-      window.location.href = data.url;
+      // SW からの URL も http(s) のみ許可（javascript:/data: 等での任意実行を防ぐ）
+      try {
+        const parsed = new URL(String(data.url), window.location.origin);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          window.location.href = parsed.href;
+        }
+      } catch { /* 不正 URL は無視 */ }
       return;
     }
 

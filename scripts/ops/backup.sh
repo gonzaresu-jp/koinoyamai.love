@@ -11,6 +11,10 @@ DB_PATH="$BASE/data.db"
 ENV_PATH="$BASE/.env"
 RETENTION_DAYS=30
 SQLITE_BIN=$(command -v sqlite3 || echo /usr/bin/sqlite3)
+LOCK_FILE="${BACKUP_LOCK_FILE:-/var/lib/mai-push/backup.lock}"
+mkdir -p "$(dirname "$LOCK_FILE")"
+exec 9>"$LOCK_FILE"
+flock -n 9 || { echo "backup is already running" >&2; exit 1; }
 
 mkdir -p "$BACKUP_DIR"
 
@@ -19,10 +23,13 @@ DB_OUT="$BACKUP_DIR/data-$TODAY.db"
 ENV_OUT="$BACKUP_DIR/env-$TODAY.env"
 
 # WAL を含む一貫したスナップショット（稼働中でも安全な backup API を使用）
-"$SQLITE_BIN" "$DB_PATH" ".timeout 8000" ".backup '$DB_OUT'"
+TMP_OUT="$(mktemp "${DB_OUT}.XXXXXX")"
+trap 'rm -f "$TMP_OUT"' EXIT
+"$SQLITE_BIN" "$DB_PATH" ".timeout 8000" ".backup '$TMP_OUT'"
 
 # 書き出したスナップショットの整合性を確認
-"$SQLITE_BIN" "$DB_OUT" "PRAGMA integrity_check;" | grep -q "^ok"
+"$SQLITE_BIN" "$TMP_OUT" "PRAGMA integrity_check;" | grep -q "^ok" || exit 1
+mv -f "$TMP_OUT" "$DB_OUT"
 
 # シークレット類も保存（同じマシン内・所有者権限のみ）
 if [ -f "$ENV_PATH" ]; then

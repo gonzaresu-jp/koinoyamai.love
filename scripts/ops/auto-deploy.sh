@@ -55,11 +55,15 @@ unset AUTO_DEPLOY_CI_UNKNOWN_RETRY
 PROD_DIR="${AUTO_DEPLOY_PROD_DIR:-/var/www/html/koinoyamai.love}"
 STG_DIR="${AUTO_DEPLOY_STG_DIR:-/home/yuzuki/koinoyamai.love-test}"
 STATE_FILE="${AUTO_DEPLOY_STATE_FILE:-/var/lib/mai-push/auto-deploy-state.json}"
-LOCK_FILE="${AUTO_DEPLOY_LOCK_FILE:-/var/lib/mai-push/auto-deploy.lock}"
+# deploy.lock は一般ユーザーで動く本番ツリー更新（auto-deploy / update-subscribers-and-commit.sh）専用。
+# root で動く nginx 系（apply-maintenance.sh / nginx/deploy.sh / auto-apply.sh）は別のロックを使う
+# （root が作ると root 所有になり、一般ユーザー側が開けずに止まり続けるため）。
+LOCK_FILE="${AUTO_DEPLOY_LOCK_FILE:-/var/lib/mai-push/deploy.lock}"
 NODE_BIN="${NODE_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/node}"
 [ -x "$NODE_BIN" ] || NODE_BIN="node"
 SMOKE_TIMEOUT=15
 WORKER_HEALTH="http://127.0.0.1:3002/api/health/live"
+REQUIRED_CI_CHECKS="${AUTO_DEPLOY_REQUIRED_CI_CHECKS:-検査（scripts/ci/check.sh）}"
 
 log() { echo "[$(date '+%F %T')] $*"; }
 
@@ -119,9 +123,19 @@ state_get() {
     printf '%s' "$STATE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin).get('$1',''))" 2>/dev/null | tr -d '\r'
 }
 save_state() { # lastDeployed failedCommit status [blockedCommit]
-    mkdir -p "$(dirname "$STATE_FILE")"
-    printf '{"lastDeployedCommit":"%s","failedCommit":"%s","blockedCommit":"%s","status":"%s","lastAttempt":"%s"}\n' \
-        "$1" "$2" "${4:-}" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$STATE_FILE"
+    local tmp
+    # 書けなかったことを隠さない（成功を記録できないと、同じコミットを次の回に再配置してしまう）
+    if ! mkdir -p "$(dirname "$STATE_FILE")" 2>/dev/null || ! tmp="$(mktemp "${STATE_FILE}.XXXXXX" 2>/dev/null)"; then
+        log "ERROR: 状態ファイルの一時ファイルを作れない（$STATE_FILE）"
+        return 1
+    fi
+    if ! printf '{"lastDeployedCommit":"%s","failedCommit":"%s","blockedCommit":"%s","status":"%s","lastAttempt":"%s"}\n' \
+            "$1" "$2" "${4:-}" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp" \
+        || ! mv -f "$tmp" "$STATE_FILE"; then
+        rm -f "$tmp"
+        log "ERROR: 状態ファイルを書けない（$STATE_FILE。status=$3）"
+        return 1
+    fi
 }
 if [ -f "$STATE_FILE" ]; then STATE_JSON="$(cat "$STATE_FILE")"; else STATE_JSON='{}'; fi
 
@@ -246,6 +260,31 @@ restart_prod() {
     sleep 3
 }
 
+# 本番ツリーを配置前のコミット（PREV_COMMIT）へ戻し、node_modules も旧 lockfile に同期し直す。
+#   コードだけ戻すと、新しい lockfile で入れ替えた（または入れ替え途中の）node_modules のまま
+#   旧コードが動いてしまう。乖離があれば旧コミットの npm-deploy.sh で同期する。
+#   戻り値: 0=戻せた / 1=コードを戻せなかった / 2=依存の同期に失敗した
+revert_prod() {
+    ( umask 002; git reset -q --hard "$PREV_COMMIT" ) 2>&1 | tail -1
+    if [ "$(git rev-parse HEAD 2>/dev/null)" != "$PREV_COMMIT" ]; then
+        log "ロールバック: HEAD を $PREV_COMMIT に戻せない"
+        return 1
+    fi
+    if ! "$NODE_BIN" scripts/deploy/check-node-modules-drift.js >/dev/null 2>&1; then
+        log "ロールバック: node_modules を旧 lockfile（$PREV_COMMIT）に同期し直す"
+        if ! bash scripts/deploy/npm-deploy.sh --apply 2>&1 | tail -5; then
+            log "ロールバック: 旧 lockfile での依存同期に失敗"
+            return 2
+        fi
+    fi
+    return 0
+}
+
+# 配置後に本番ツリーが変わっていないか（同時に動いた cron 等の作業を reset --hard で消さないため）
+prod_tree_untouched() {
+    [ "$(git rev-parse HEAD 2>/dev/null)" = "$REMOTE_HEAD" ] && ! tree_dirty "$PROD_DIR"
+}
+
 # --- CI の結果（そのコミットの GitHub Actions）---
 # 出力: success / pending / failure / unknown（gh が使えない等）
 ci_status() {
@@ -258,15 +297,28 @@ ci_status() {
     local errf try
     errf="$(mktemp)"
     for try in 1 2; do
-        if out="$(gh api "repos/$repo/commits/$sha/check-runs?per_page=100" \
-            --jq '[.check_runs[] | {s: .status, c: (.conclusion // "")}]
-                  | if length == 0 then "pending"
-                    elif any(.s != "completed") then "pending"
-                    elif all(.c == "success" or .c == "skipped" or .c == "neutral") then "success"
-                    else "failure" end' 2>"$errf")"; then
-            break
+        # 必須ジョブ（REQUIRED_CI_CHECKS。カンマ区切りの check-run 名）がまだ無ければ pending。
+        # 必須ジョブが「skipped / neutral」で終わった場合は成功扱いにしない（実際に検査が走っていないため）。
+        # 応答は必ず JSON として解釈する（判定テストも実際の API と同じ形の JSON を返す）。読めなければ unknown。
+        if raw="$(gh api "repos/$repo/commits/$sha/check-runs?per_page=100" 2>"$errf")"; then
+            out="$(printf '%s' "$raw" | REQUIRED_CI_CHECKS="$REQUIRED_CI_CHECKS" python3 -c '
+import json, os, sys
+d = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+runs = d.get("check_runs", [])
+required = [x.strip() for x in os.environ.get("REQUIRED_CI_CHECKS", "").split(",") if x.strip()]
+by_name = {}
+for r in runs:
+    by_name.setdefault(str(r.get("name", "")), []).append(r)
+if not runs or any(n not in by_name for n in required): print("pending")
+elif any(r.get("status") != "completed" for r in runs): print("pending")
+elif any(r.get("conclusion") not in ("success", "skipped", "neutral") for r in runs): print("failure")
+elif any(not any(r.get("conclusion") == "success" for r in by_name[n]) for n in required): print("failure")
+else: print("success")
+' 2>>"$errf")" || out="__error__"
+            [ "$out" = "__error__" ] || break
+        else
+            out="__error__"
         fi
-        out="__error__"
         [ "$try" = 1 ] && sleep 10
     done
     if [ "$out" = "__error__" ]; then
@@ -289,7 +341,10 @@ tree_dirty() { [ -n "$(git -C "$1" status --porcelain --untracked-files=no 2>/de
 #   reset が index.lock で失敗する場合は、git プロセスが存在せず 10 分以上残っている
 #   ロック（中断した git 操作の残骸）だけを取り除いて 1 回だけ再試行する。
 recover_phantom_index() { # dir
-    local dir="$1" lock="$1/.git/index.lock"
+    local dir="$1" lock
+    lock="$(git -C "$dir" rev-parse --git-path index.lock 2>/dev/null)" || return 1
+    # --git-path は $dir からの相対パス（.git/index.lock 等）を返すことがある。呼び出し時の cwd に依らないよう正規化する
+    case "$lock" in /*) ;; *) lock="$dir/$lock" ;; esac
     git -C "$dir" diff --quiet HEAD -- . 2>/dev/null || return 1
     if ! git -C "$dir" reset -q 2>/dev/null; then
         if [ -f "$lock" ] \
@@ -467,11 +522,13 @@ if tree_dirty "$STG_DIR"; then
         block_commit "staging-dirty" "Auto-Deploy: staging ツリーに未コミットの変更" "$STG_DIR に未コミットの変更があるため配置しません（消さないため）。コミット: $REMOTE_HEAD"
     fi
 fi
-git fetch origin main --quiet 2>&1
+if ! git fetch origin "$REMOTE_HEAD" --quiet 2>&1; then
+    block_commit "staging-fetch-failed" "Auto-Deploy: staging のコミット取得に失敗" "$REMOTE_HEAD を staging に取得できませんでした"
+fi
 STG_PREV="$(git rev-parse --abbrev-ref HEAD 2>/dev/null) @ $(git rev-parse --short HEAD 2>/dev/null)"
 # deploy-staging.sh と同じく、ローカルの staging ブランチに配置する（§14。今いるブランチを上書きしない）。
 # umask 002: 書き換わる webui/*.php が php-fpm から読めなくなる事故を防ぐ（§6.1）
-( umask 002; git checkout -q -B staging origin/main ) 2>&1 | tail -1
+( umask 002; git checkout -q -B staging "$REMOTE_HEAD" ) 2>&1 | tail -1
 if [ "$(git rev-parse HEAD 2>/dev/null)" != "$REMOTE_HEAD" ] || [ "$(git branch --show-current)" != "staging" ]; then
     block_commit "staging-checkout-failed" "Auto-Deploy: staging の切り替えに失敗" "staging ブランチを $REMOTE_HEAD にできませんでした（$STG_DIR）"
 fi
@@ -514,7 +571,7 @@ if [ "${BOT_BEFORE%% *}" = "online" ]; then
 else
     log "discord-bot は配置前に online ではない（${BOT_BEFORE:-不明}）ため、再起動・確認の対象にしない"
 fi
-if ! ( umask 002; git merge -q --ff-only origin/main ) 2>&1 | tail -1; then
+if ! ( umask 002; git merge -q --ff-only "$REMOTE_HEAD" ) 2>&1 | tail -1; then
     block_commit "prod-ff-failed" "Auto-Deploy: 本番を fast-forward できません" "コミット: $REMOTE_HEAD"
 fi
 if [ "$(git rev-parse HEAD)" != "$REMOTE_HEAD" ]; then
@@ -523,7 +580,28 @@ fi
 
 if ! "$NODE_BIN" scripts/deploy/check-node-modules-drift.js >/dev/null 2>&1; then
     log "WARNING: 本番の node_modules に乖離あり → npm-deploy.sh --apply を実行"
-    bash scripts/deploy/npm-deploy.sh --apply 2>&1 | tail -5
+    # NPM_DEPLOY_CALLER_ROLLBACK=1: 失敗時の復旧（旧コミット＋旧 lockfile への巻き戻し）はこちらで行う。
+    #   npm-deploy.sh 自身の復旧は「merge 後の（新しい）lockfile」に戻すことしかできないため、
+    #   失敗した lockfile での再 install はさせない（lockfile のファイルだけ元に戻して終わる）。
+    if ! NPM_DEPLOY_CALLER_ROLLBACK=1 bash scripts/deploy/npm-deploy.sh --apply 2>&1 | tail -5; then
+        log "依存同期に失敗 → 本番を $PREV_COMMIT に戻す"
+        if ! prod_tree_untouched; then
+            log "本番ツリーが配置後に変わっているため、自動ロールバックしない（手動対応）"
+            fail_commit "npm-deploy-failed-rollback-skipped" "Auto-Deploy: 依存同期に失敗（自動ロールバックできず）" "コミット: $REMOTE_HEAD\\nnpm-deploy.sh が失敗しましたが、本番ツリーが配置後に変わっていたため作業を消さないよう自動では戻していません。至急手動で確認してください（戻し先: $PREV_COMMIT）。"
+        fi
+        revert_prod; rc=$?
+        if [ "$rc" -ne 0 ]; then
+            # rc=2: コードは戻っている。依存が戻らないまま再起動はするが、結果は必ず失敗として通知する
+            [ "$rc" -eq 2 ] && restart_prod
+            fail_commit "npm-deploy-failed-rollback-failed" "Auto-Deploy: 依存同期に失敗 → ロールバックも失敗" "コミット: $REMOTE_HEAD\\nnpm-deploy.sh が失敗し、$PREV_COMMIT への巻き戻し（$([ "$rc" = 1 ] && echo コード || echo 旧 lockfile での依存同期)）にも失敗しました。至急手動で確認してください。"
+        fi
+        restart_prod
+        if prod_ok "production(rolled-back)"; then
+            fail_commit "npm-deploy-failed" "Auto-Deploy: 依存同期に失敗 → ロールバック" "コミット: $REMOTE_HEAD\\nnpm-deploy.sh が失敗したため、前回のコミット ($PREV_COMMIT) と旧 lockfile の依存に戻して再起動しました（戻した後の確認は PASS）。新しいコミットが来るまで再試行しません。"
+        else
+            fail_commit "npm-deploy-failed-unhealthy" "Auto-Deploy: 依存同期に失敗 → ロールバック後も本番が異常" "コミット: $REMOTE_HEAD\\n前回のコミット ($PREV_COMMIT) と旧 lockfile の依存に戻しましたが、本番の確認が失敗しています。至急手動で確認してください。"
+        fi
+    fi
 fi
 
 # 本番 API・ワーカー・discord-bot を再起動（各プロセスのコード変更をここで反映する）
@@ -533,17 +611,27 @@ restart_prod
 log "Step 4: 本番 smoke test"
 if prod_ok "production"; then
     log "本番 smoke test: PASS"
-    save_state "$REMOTE_HEAD" "" "success"
+    if ! save_state "$REMOTE_HEAD" "" "success"; then
+        send_alert "ERROR" "Auto-Deploy: 状態ファイルを書けません" "コミット: $REMOTE_HEAD\\n本番への配置は成功しましたが、$STATE_FILE に記録できませんでした（次の回に同じコミットを再配置します）。権限・空き容量を確認してください。"
+        exit 1
+    fi
     send_alert "INFO" "Auto-Deploy: 成功" "コミット: $REMOTE_HEAD\\n新コミット:\\n$NEW_COMMITS\\n\\nCI・staging・本番（API + ワーカー + discord-bot）の確認がすべて PASS しました。"
 else
     log "本番 smoke test: FAIL → ロールバック"
     # smoke の最中に、同じツリーで cron（webui/data の日次コミット等）がコミット・編集していたら、
     # reset --hard で消してしまう。HEAD が配置したコミットのままで、未コミットの変更も無いときだけ戻す。
-    if [ "$(git rev-parse HEAD)" != "$REMOTE_HEAD" ] || tree_dirty "$PROD_DIR"; then
+    if ! prod_tree_untouched; then
         log "本番ツリーが配置後に変わっているため、自動ロールバックしない（手動対応）"
         fail_commit "rollback-skipped" "Auto-Deploy: 本番 smoke test 失敗（自動ロールバックできず）" "コミット: $REMOTE_HEAD\\n本番の smoke test が失敗しましたが、配置後に本番ツリーが変わっていた（同時に動いた cron 等）ため、作業を消さないよう自動では戻していません。手動で確認してください（戻し先: $PREV_COMMIT）。"
     fi
-    ( umask 002; git reset -q --hard "$PREV_COMMIT" ) 2>&1 | tail -1
+    revert_prod; rc=$?
+    if [ "$rc" -eq 1 ]; then
+        fail_commit "rollback-failed" "Auto-Deploy: 本番 smoke test 失敗 → ロールバックに失敗" "コミット: $REMOTE_HEAD\\n$PREV_COMMIT に戻せませんでした。至急手動で確認してください。"
+    elif [ "$rc" -eq 2 ]; then
+        # コードは戻っている。依存が戻らないまま再起動はするが、結果は必ず失敗として通知する
+        restart_prod
+        fail_commit "rollback-deps-failed" "Auto-Deploy: ロールバック後の依存復元に失敗" "コミット: $REMOTE_HEAD\\nロールバック先: $PREV_COMMIT\\nコードは戻しましたが、旧 lockfile での npm-deploy.sh が失敗しました。至急手動で確認してください。"
+    fi
     restart_prod
     # 戻した後も確かめる（node_modules の入れ替え等で、戻しても直らない場合がある）
     if prod_ok "production(rolled-back)"; then

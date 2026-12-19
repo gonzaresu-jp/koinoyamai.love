@@ -15,7 +15,11 @@
 #      差し替えるため、実行中のプロセスはクラッシュしうる。AGENTS.md §5）
 #   3. 検証（lockfile と node_modules の一致・主要モジュールのロード）
 #   4. pm2 を再起動（新しい interpreter で）
-#   5. 失敗時は lockfile を git から戻して `npm install` し直して復旧
+#   5. 失敗時は lockfile を install 前の内容に戻して `npm install` し直して復旧
+#      ※ 戻す先は「このスクリプトを起動した時点の lockfile」。auto-deploy から merge 直後に呼ばれた場合、
+#        それは**新しいコミットの lockfile**なので、ここでの再 install では旧依存に戻らない。
+#        そのため auto-deploy は NPM_DEPLOY_CALLER_ROLLBACK=1 を付けて呼び、失敗時は lockfile の
+#        ファイルだけ戻して終了する（旧コミットへの reset と旧 lockfile での再同期は auto-deploy が行う）。
 #
 # `npm ci` ではなく `npm install` をを使う理由:
 #   `npm ci` は node_modules を全削除してから再取得するため、レジストリ障害時に
@@ -32,6 +36,9 @@ NODE_BIN="${NODE_BIN:-/home/yuzuki/.nvm/versions/node/v24.22.3/bin/node}"
 NPM_BIN="$(dirname "$NODE_BIN")/npm"
 APPLY=0
 [[ "${1:-}" == "--apply" ]] && APPLY=1
+# 1 のとき: 失敗時の依存の巻き戻しは呼び出し側（auto-deploy.sh）が行う（上の「手順 5」の注記）
+CALLER_ROLLBACK="${NPM_DEPLOY_CALLER_ROLLBACK:-0}"
+LOCK_BACKUP=""
 
 # 乖離判定は scripts/deploy/check-node-modules-drift.js（全パッケージ比較）に委譲する。
 # 2026-10-24 実測: 以前は監視対象が固定 9 個だったため、body-parser 2.3.0→2.4.0 /
@@ -83,6 +90,29 @@ if [ "$APPLY" -eq 0 ]; then
   exit 0
 fi
 
+# 停止前に登録する。停止ループ自身の失敗・中断でも復旧を保証する。
+restore_pm2() {
+  local st=$?
+  if [ -n "${STOPPED:-}" ]; then
+    echo "==> 復旧: 停止していたアプリを再起動します（exit=$st）" >&2
+    for app in $STOPPED; do
+      pm2 start ecosystem.config.js --only "$app" --update-env >/dev/null 2>&1 || true
+    done
+    pm2 save >/dev/null 2>&1 || true
+    STOPPED=""
+  fi
+  if [ -n "${LOCK_BACKUP:-}" ]; then
+    # 呼び出し側が巻き戻す場合: npm install が書き換えた lockfile を元に戻し、ツリーをきれいにしておく
+    # （git reset --hard で戻す前提でも、未コミットの変更として「配置後に変わった」と誤認させないため）
+    if [ "$st" -ne 0 ] && [ "$CALLER_ROLLBACK" = "1" ] && [ -f "$LOCK_BACKUP" ]        && ! cmp -s "$LOCK_BACKUP" package-lock.json; then
+      (umask 002; cp -p "$LOCK_BACKUP" package-lock.json) 2>/dev/null         || echo "[WARN] package-lock.json を install 前の内容に戻せませんでした" >&2
+    fi
+    rm -f "$LOCK_BACKUP"
+  fi
+  exit "$st"
+}
+trap restore_pm2 EXIT
+
 # --- 2. pm2 を停止 ---
 APPS="$(echo "$("$NODE_BIN" -e '
 const eco = require("./ecosystem.config.js");
@@ -97,31 +127,21 @@ for app in $APPS; do
   fi
 done
 
-# 停止した後は「どのステップで失敗しても必ず再起動する」。
-# 2026-10-23 実測: 検証ステップ（下のロード確認）が exit 1 したとき、
-# 再起動の前にスクリプトが終了して **本番 3 プロセスが止まったまま**になった。
-# trap を EXIT に掛けることで、検証失敗・構文エラー・中断（Ctrl+C）でも復旧する。
-restore_pm2() {
-  local st=$?
-  if [ -n "${STOPPED:-}" ]; then
-    echo "==> 復旧: 停止していたアプリを再起動します（exit=$st）" >&2
-    for app in $STOPPED; do
-      pm2 start ecosystem.config.js --only "$app" --update-env >/dev/null 2>&1 || true
-    done
-    pm2 save >/dev/null 2>&1 || true
-    STOPPED=""
-  fi
-  exit "$st"
-}
-trap restore_pm2 EXIT
-
 # --- 3. npm install ---
 echo "==> npm install（Node $(basename "$(dirname "$NODE_BIN")")）"
 export PATH="$(dirname "$NODE_BIN"):$PATH"
+LOCK_BACKUP="$(mktemp)"
+cp -p package-lock.json "$LOCK_BACKUP"
 if ! npm install 2>&1 | tail -5; then
   echo "[NG] npm install に失敗しました" >&2
+  if [ "$CALLER_ROLLBACK" = "1" ]; then
+    # 戻す先（install 前の lockfile）は失敗した新しい lockfile そのもの。再 install しても旧依存には戻らないので、
+    # lockfile のファイルだけ戻して（EXIT の trap）呼び出し側の巻き戻しに任せる
+    echo "==> 呼び出し側が旧コミット・旧 lockfile へ巻き戻します（再起動は EXIT の trap が行います）" >&2
+    exit 1
+  fi
   echo "==> 復旧: lockfile を戻して再インストールします（再起動は EXIT の trap が行います）" >&2
-  (umask 002; git checkout -- package-lock.json) 2>/dev/null || true
+  (umask 002; cp -p "$LOCK_BACKUP" package-lock.json) 2>/dev/null || true
   npm install >/dev/null 2>&1 || true
   exit 1
 fi

@@ -93,9 +93,10 @@ module.exports = {
     });
     try {
       const wPort = srv.address().port;
+      const validTopic = `https://www.youtube.com/xml/feeds/videos.xml?channel_id=${webhookMod.CHANNEL_IDS[0]}`;
       const fetchWebhook = (ch) => new Promise((resolve, reject) => {
         http.get(
-          `http://127.0.0.1:${wPort}/youtube-webhook?token=reg39-token&hub.challenge=${encodeURIComponent(ch)}`,
+          `http://127.0.0.1:${wPort}/youtube-webhook?token=reg39-token&hub.mode=subscribe&hub.topic=${encodeURIComponent(validTopic)}&hub.challenge=${encodeURIComponent(ch)}`,
           (r) => {
             let body = "";
             r.setEncoding("utf8");
