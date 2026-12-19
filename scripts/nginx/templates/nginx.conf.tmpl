@@ -1399,6 +1399,9 @@ add_header X-XSS-Protection "0" always;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header CF-Connecting-IP "";
         # 公開 vhost では tailnet 自動認証を絶対に成立させない（クライアントが付けたヘッダも消す #282 SEC-01）
         proxy_set_header X-Tailnet-Admin "";
         add_header Cache-Control "no-store" always;

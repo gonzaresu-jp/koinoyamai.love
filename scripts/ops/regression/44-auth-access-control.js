@@ -66,6 +66,7 @@ module.exports = {
           && adminLib.ipMatchesAllowList("192.169.0.1", ["192.168.0.0/16"]) === false
           && adminLib.ipMatchesAllowList("::ffff:100.64.1.2", ["100.64.0.0/10"]) === true
           && adminLib.ipMatchesAllowList("fd7a:115c:a1e0::5", ["fd7a:115c:a1e0::/48"]) === true
+          && adminLib.ipMatchesAllowList("192.168.10.20", ["192.168.0.0/16/8"]) === false
           && adminLib.ipMatchesAllowList("unknown", ["0.0.0.0/0"]) === false);
 
       // Express 側の大文字小文字ゆれ拒否（nginx の ^~ /api/admin は大文字小文字を区別する）
@@ -90,6 +91,8 @@ module.exports = {
         c({ origin: "null", secFetchSite: "same-origin" }) === true);
       ok("SEC-12: Origin: null + Sec-Fetch-Site なし + 管理者の暗黙資格情報は拒否",
         c({ origin: "null", hasAdminAmbientCredential: true }) === false);
+      ok("SEC-12: Origin: null でもクロスオリジン Referer は拒否",
+        c({ origin: "null", referer: "https://evil.example/page" }) === false);
       ok("SEC-12: ブラウザ以外（Origin / Referer / Sec-Fetch-Site なし）は許可", c({}) === true);
       ok("SEC-12: GET は対象外", checkCsrf({ method: "GET", requestOrigin: RO, origin: "null", secFetchSite: "cross-site" }).ok === true);
 
@@ -180,10 +183,12 @@ module.exports = {
         // SEC-04（routes/user-profile.js を分離アプリで）
         const auth = require(path.join(projectDir, "src", "core", "auth.js"));
         const userProfile = require(path.join(projectDir, "routes", "user-profile.js"));
+        const androidRoutes = require(path.join(projectDir, "routes", "android.js"));
         const app = express();
         app.use(express.json());
         app.use(cookieParser());
         userProfile.register(app, db);
+        androidRoutes.register(app, db);
         const srv = http.createServer(app);
         const port = await new Promise((res) => srv.listen(0, "127.0.0.1", () => res(srv.address().port)));
         const call = (method, p, userId, body) => fetch(`http://127.0.0.1:${port}${p}`, {
@@ -223,10 +228,24 @@ module.exports = {
           await q("run", "INSERT INTO android_devices (user_id, client_id, fcm_token) VALUES (NULL, 'a-free', ?)", [tokFree]);
           const a1 = await call("POST", "/api/android/link-user", attacker, { fcmToken: tokV });
           const a1c = await call("POST", "/api/android/link-user", attacker, { clientId: "a-victim" });
+          const aBlank = await call("POST", "/api/android/link-user", attacker, { fcmToken: "   ", clientId: "  " });
           const aOwner = await q("get", "SELECT user_id FROM android_devices WHERE fcm_token = ?", [tokV]);
           ok("SEC-04: 別ユーザーの Android 端末を fcmToken / clientId で付け替えられない",
             a1.status === 409 && a1c.status === 409 && Number(aOwner.user_id) === Number(victim),
             `fcm=${a1.status} cid=${a1c.status} owner=${aOwner.user_id}`);
+          ok("SEC-04: 空白だけの Android link-user 識別子は拒否する", aBlank.status === 400, `status=${aBlank.status}`);
+          const registerBefore = await q("get", "SELECT client_id, device_name, settings_json, user_id FROM android_devices WHERE fcm_token = ?", [tokV]);
+          const aRegister = await call("POST", "/api/android/register", attacker, {
+            fcmToken: tokV,
+            clientId: "a-attacker",
+            deviceName: "attacker-device",
+            settings: { twitcasting: true },
+          });
+          const registerAfter = await q("get", "SELECT client_id, device_name, settings_json, user_id FROM android_devices WHERE fcm_token = ?", [tokV]);
+          ok("SEC-04: 別ユーザーの fcmToken で Android register を上書きできない（409・全属性不変）",
+            aRegister.status === 409
+              && JSON.stringify(registerAfter) === JSON.stringify(registerBefore),
+            `status=${aRegister.status} before=${JSON.stringify(registerBefore)} after=${JSON.stringify(registerAfter)}`);
           const a2 = await call("POST", "/api/android/link-user", attacker, { fcmToken: tokFree });
           const a3 = await call("POST", "/api/android/link-user", victim, { fcmToken: tokV });
           ok("SEC-04: 未紐付け端末の紐付け・自分の端末の再紐付けは成功",
@@ -320,6 +339,22 @@ module.exports = {
           .map((b) => b.head[2]);
         ok("SEC-01: 公開 vhost の Express 向け location はクライアント由来の X-Tailnet-Admin を消している",
           leaky.length === 0, leaky.join(", "));
+        const publicAdmin = extractBlocks(publicVhost.body, /location\s+\^~\s+\/api\/admin\s*\{/);
+        const publicAdminHeaders = [
+          /proxy_set_header\s+X-Forwarded-For\s+\$remote_addr\s*;/,
+          /proxy_set_header\s+X-Real-IP\s+\$remote_addr\s*;/,
+          /proxy_set_header\s+CF-Connecting-IP\s+""\s*;/,
+        ];
+        ok("SEC-01: 公開 vhost の /api/admin は IP 系ヘッダを nginx の送信元へ固定する",
+          publicAdmin.length === 1 && publicAdminHeaders.every((re) => re.test(publicAdmin[0].body)));
+        const testExpress = extractBlocks(testConf, /location\s+(\^~\s+|=\s+)?([^\s{~]+)\s*\{/)
+          .filter((b) => /proxy_pass\s+http:\/\/127\.0\.0\.1:8081(?:\/|\s|;)/.test(b.body));
+        const testLeaky = testExpress
+          .filter((b) => !/proxy_set_header\s+X-Tailnet-Admin\s+""\s*;/.test(b.body)
+            || !/proxy_set_header\s+X-Forwarded-For\s+\$proxy_add_x_forwarded_for\s*;/.test(b.body))
+          .map((b) => b.head[2]);
+        ok("SEC-01: staging の全 Express 向け proxy_pass は tailnet ヘッダを消し X-Forwarded-For を設定する",
+          testExpress.length > 0 && testLeaky.length === 0, testLeaky.join(", "));
         const pushwebLogin = extractBlocks(tailnetVhost.body, /location\s+(\^~\s+|=\s+)?\/pushweb\/login\S*\s*\{/);
         ok("SEC-05: /pushweb/login は管理ログインを IP 制限なしで配信しない（/admin/login/ へ転送のみ）",
           pushwebLogin.length > 0 && pushwebLogin.every((b) => !/\balias\b|\broot\b/.test(b.body) && /return\s+301\s+\/admin\/login\/;/.test(b.body)));

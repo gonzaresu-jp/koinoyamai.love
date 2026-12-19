@@ -120,9 +120,11 @@ function register(app, db) {
   app.post('/api/android/link-user', auth.requireAuth, async (req, res) => {
     try {
       const { clientId, fcmToken } = req.body || {};
-      if (!clientId && !fcmToken) return res.status(400).json({ error: 'clientId or fcmToken required' });
-      const col = fcmToken ? 'fcm_token' : 'client_id';
-      const param = fcmToken ? String(fcmToken).trim() : String(clientId).trim();
+      const trimmedClientId = typeof clientId === 'string' ? clientId.trim() : clientId;
+      const trimmedFcmToken = typeof fcmToken === 'string' ? fcmToken.trim() : fcmToken;
+      if (!trimmedClientId && !trimmedFcmToken) return res.status(400).json({ error: 'clientId or fcmToken required' });
+      const col = trimmedFcmToken ? 'fcm_token' : 'client_id';
+      const param = trimmedFcmToken ? String(trimmedFcmToken) : String(trimmedClientId);
       // 未紐付け（user_id IS NULL）か自分の端末だけを更新する。別ユーザーの端末は付け替えない
       const result = await dbRun(db,
         `UPDATE android_devices SET user_id = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE ${col} = ? AND (user_id IS NULL OR user_id = ?)`,
