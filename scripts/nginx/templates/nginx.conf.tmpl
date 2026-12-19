@@ -275,7 +275,9 @@ location /api/ {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection 'upgrade';
     proxy_set_header Host $host;
-    proxy_set_header X-Tailnet-Admin $tailnet_admin;
+    # tailnet 自動認証は IP 制限付きの ^~ /api/admin だけで成立させる。非管理 /api/ では
+    # クライアントが付けた X-Tailnet-Admin も上流へ渡さないよう、空値で明示的に上書きする（#286）
+    proxy_set_header X-Tailnet-Admin "";
     # 送信元 IP はクライアント由来のヘッダではなく接続元で上書きする（#282 SEC-01）
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Real-IP $remote_addr;
@@ -578,24 +580,6 @@ location /display.html {
 	location /.well-known/acme-challenge/ {
 	    root /var/www/html;
 	}
-        # プロキシ設定
-        location /proxy/ {
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_set_header X-Forwarded-Proto $scheme;
-
-            proxy_hide_header X-Frame-Options;
-            proxy_hide_header Content-Security-Policy;
-            add_header Cache-Control no-cache;
-
-            if ($arg_url ~* "^https?://www.msn.com/ja-jp/weather") {
-                proxy_pass $arg_url;
-            }
-            rewrite ^/proxy/(.*) /$1 break;
-        }
-
-    
     listen 80; # managed by Certbot
     ssl_certificate /etc/letsencrypt/live/${TAILNET_HOSTNAME}/fullchain.pem; # managed by Certbot
     ssl_certificate_key /etc/letsencrypt/live/${TAILNET_HOSTNAME}/privkey.pem; # managed by Certbot
@@ -750,6 +734,8 @@ add_header X-XSS-Protection "0" always;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $http_host;
+        # 公開 vhost では tailnet 自動認証を絶対に成立させない（クライアントが付けたヘッダも消す #282 SEC-01 / #286）
+        proxy_set_header X-Tailnet-Admin "";
         add_header Cache-Control "no-store" always;
         add_header Pragma "no-cache" always;
         add_header Expires "0" always;
@@ -874,6 +860,8 @@ add_header X-XSS-Protection "0" always;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $http_host;
+        # 公開 vhost では tailnet 自動認証を絶対に成立させない（クライアントが付けたヘッダも消す #282 SEC-01 / #286）
+        proxy_set_header X-Tailnet-Admin "";
         add_header Cache-Control "no-store" always;
         proxy_no_cache 1;
         proxy_cache_bypass 1;

@@ -34,8 +34,6 @@ function resolveRedirectUri(req, callbackPath) {
   return null;
 }
 
-console.log(`[auth] Discord Config: ID=${DISCORD_CLIENT_ID.slice(0, 4)}...${DISCORD_CLIENT_ID.slice(-4)} (len=${DISCORD_CLIENT_ID.length}), URI=${DISCORD_REDIRECT_URI}`);
-
 const JWT_SECRET = process.env.JWT_SECRET || (() => {
   const generated = crypto.randomBytes(32).toString('hex');
   console.warn('[auth] JWT_SECRET not set — using random key (sessions will not survive restart)');
@@ -182,10 +180,6 @@ function getDiscordAuthUrl(state, redirectUri) {
   if (state) query.push(`state=${encodeURIComponent(state)}`);
 
   const finalUrl = `${baseUrl}?${query.join('&')}`;
-  console.log('--------------------------------------------------');
-  console.log('[DEBUG] DISCORD AUTH URL GENERATED:');
-  console.log(finalUrl);
-  console.log('--------------------------------------------------');
   return finalUrl;
 }
 

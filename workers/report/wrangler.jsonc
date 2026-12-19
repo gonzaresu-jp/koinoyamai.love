@@ -34,6 +34,7 @@
     // 公開値のみ記載する。機密値 (DISCORD_WEBHOOK_URL, GITHUB_TOKEN, TURNSTILE_SECRET_KEY) は
     // 必ず `wrangler secret put` で登録し、このファイルやソースには絶対に書かないこと。
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGkyfDIrBBwPVTJJ",
+    "TURNSTILE_ALLOWED_HOSTNAMES": "koinoyamai.love",
     "GITHUB_REPO": "gonzaresu-jp/koinoyamai.love",
     "ALLOWED_ORIGINS": "https://koinoyamai.love"
   }
