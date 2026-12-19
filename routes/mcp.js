@@ -768,8 +768,16 @@ function register(app, db, opts = {}) {
   const skipSnapshots = Boolean(opts && opts.skipSnapshots);
 
   app.post("/api/mcp", async (req, res) => {
-    const auth = checkMcpBearerAuth(req.headers.authorization, getConfiguredMcpApiKey());
+    const configuredKey = getConfiguredMcpApiKey();
+    const auth = checkMcpBearerAuth(req.headers.authorization, configuredKey);
     let authAllowed = auth.allowed;
+    if (authAllowed && !configuredKey) {
+      // MCP_API_KEY 未設定時も公開アクセス（全許可）は維持するが、発行済みキーが提示されたら
+      // 照合して last_used_at を記録する（#282: 未設定時は発行キーの認証・利用記録が丸ごと飛ばされていた）。
+      // 照合結果は許可判定に使わない（未設定＝従来どおり全許可の仕様。回帰テスト [36] 3h）。
+      const presented = extractBearerToken(req.headers.authorization);
+      if (presented) await apiKeys.authenticateIssuedKey(db, presented).catch(() => null);
+    }
     if (!authAllowed) {
       // env キー（MCP_API_KEY）と一致しない Bearer は、発行済みキー（api_keys テーブル）でも判定する。
       // 未設定・ヘッダーなしは上で従来どおり全許可（公開維持）のため、ここに来るのは

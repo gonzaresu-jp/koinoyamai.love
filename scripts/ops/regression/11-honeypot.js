@@ -136,6 +136,10 @@ module.exports = {
       /split\("\?"\)\[0\]/.test(hpWatch));
     ok("honeypot-watch: HONEY_DEDUPE_HOURS の不正値は既定 24h に倒す",
       /Number\.isFinite\(DEDUPE_HOURS_RAW\)/.test(hpWatch));
+    ok("honeypot-watch: security-watch と別 ID で状態報告する",
+      /id: "honeypot-watch"/.test(hpWatch));
+    ok("honeypot-watch: cron の多重起動をロックする",
+      /WATCH_LOCK/.test(hpWatch) && /openSync\(WATCH_LOCK, "wx"\)/.test(hpWatch));
     ok("honeypot-watch: --dry-run は状態報告もしない",
       /if \(DRY_RUN\) \{\s*\n\s*log\("\(dry-run\) 状態報告はスキップします/.test(hpWatch));
     ok("notify.sendDiscord: description を上限で切り詰める（安全網）",

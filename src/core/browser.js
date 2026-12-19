@@ -4,7 +4,7 @@
 
 const puppeteer = require('puppeteer');
 
-// ── プール: Map<cacheKey, { browser, initPromise, idleTimer }> ─────────────
+// ── プール: Map<cacheKey, { browser, initPromise, idleTimer, closing }> ─────
 const _pool = new Map();
 
 // アイドル自動クローズ: 最後の利用から IDLE_MS 経過し、かつ開いているページが
@@ -24,7 +24,7 @@ function scheduleIdleClose(key) {
 
   entry.idleTimer = setTimeout(async () => {
     const e = _pool.get(key);
-    if (!e || !e.browser || !e.browser.connected) {
+    if (!e || e.closing || !e.browser || !e.browser.connected) {
       // ブラウザが既に切れているならプールから削除だけする
       if (e) {
         if (e.idleTimer) clearTimeout(e.idleTimer);
@@ -41,9 +41,11 @@ function scheduleIdleClose(key) {
         scheduleIdleClose(key);
         return;
       }
+      e.closing = true;
       console.log(`[browser.js] idle ${IDLE_MS}ms, closing browser to free memory: ${key}`);
       // close() を await してプロセスが確実に終了してからプールを削除する
-      await e.browser.close().catch(() => {});
+      e.closePromise = e.browser.close().catch(() => {});
+      await e.closePromise;
       // disconnected イベントで既に削除されている可能性があるので念のため
       if (_pool.has(key)) {
         const current = _pool.get(key);
@@ -108,14 +110,18 @@ async function getSharedBrowser(options = {}) {
   const entry = _pool.get(key);
 
   // 接続済みのブラウザがあればそのまま返す
-  if (entry && entry.browser && entry.browser.connected) {
+  if (entry && entry.closing) {
+    await entry.closePromise?.catch(() => {});
+  }
+  const currentEntry = _pool.get(key);
+  if (currentEntry && currentEntry.browser && currentEntry.browser.connected && !currentEntry.closing) {
     scheduleIdleClose(key); // 利用したのでアイドルタイマーを延長
-    return entry.browser;
+    return currentEntry.browser;
   }
 
   // 起動中（initPromise がある）なら待つ
-  if (entry && entry.initPromise) {
-    return await entry.initPromise;
+  if (currentEntry && currentEntry.initPromise) {
+    return await currentEntry.initPromise;
   }
 
   // 新規起動
@@ -184,7 +190,7 @@ async function getSharedBrowser(options = {}) {
       }
     });
 
-    _pool.set(key, { browser, initPromise: null });
+    _pool.set(key, { browser, initPromise: null, closing: false });
     scheduleIdleClose(key); // 起動直後からアイドル監視を開始
     return browser;
   })();
@@ -205,9 +211,12 @@ async function closeSharedBrowser(options = {}) {
 
   if (entry) {
     if (entry.idleTimer) clearTimeout(entry.idleTimer);
-    if (entry.browser) {
+    if (entry.initPromise) await entry.initPromise.catch(() => {});
+    const closingEntry = _pool.get(key) || entry;
+    if (closingEntry.closePromise) await closingEntry.closePromise.catch(() => {});
+    if (closingEntry.browser && closingEntry.browser.connected) {
       try {
-        await entry.browser.close();
+        await closingEntry.browser.close();
       } catch (e) {
         // ignore
       }
@@ -232,7 +241,11 @@ async function closeAllBrowsers() {
       _pool.delete(key);
       if (entry) {
         if (entry.idleTimer) clearTimeout(entry.idleTimer);
-        if (entry.browser) {
+       if (entry.initPromise) {
+          return entry.initPromise.then(browser => browser.close().catch(() => {})).catch(() => {});
+       }
+       if (entry.closePromise) return entry.closePromise;
+       if (entry.browser) {
           return entry.browser.close().catch(() => {});
         }
       }

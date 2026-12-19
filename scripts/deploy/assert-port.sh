@@ -61,28 +61,41 @@ PID=$(printf '%s' "$HEALTH" | sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\([0-9]\
 # --- 3. pid の実行ファイルパスを取得 ---
 #     /proc/<pid>/cmdline は他ユーザーのプロセスの場合 root しか読めないので、
 #     読み取れなければ「権限不足」として、その旨を記録する（不正確な断定はしない）。
-ACTUAL_CMD=$(tr '\0' ' ' < "/proc/${PID}/cmdline" 2>/dev/null | awk '{print $2}')
+ACTUAL_CMD=$({ tr '\0' ' ' < "/proc/${PID}/cmdline"; } 2>/dev/null | awk '{print $2}')
 
 if [ -z "$ACTUAL_CMD" ]; then
-  # 読めない場合は pm2 の設定を照合する（pm2 jlist は自分のプロセスなので読める）
-  PM2_PATH=$(pm2 jlist 2>/dev/null | "$NODE_BIN" -e '
+  # 読めない場合は pm2 の定義を照合する（pm2 jlist は自分のプロセスなので読める）。
+  # **health が返した pid と同じ pid の pm2 プロセス**だけを見る（名前に mai-push を含む全プロセスの
+  # cwd を見ると、staging が応答していても本番プロセスの存在だけで「整合」と誤判定する）。
+  PM2_HIT=$(pm2 jlist 2>/dev/null | "$NODE_BIN" -e '
+    const want = Number(process.argv[1]);
     let d = ""; process.stdin.on("data", c => d += c).on("end", () => {
       try {
-        const a = JSON.parse(d);
-        const hit = a.filter(p => p.pm2_env && p.pm2_env.pm_cwd && p.name &&
-                                 p.name.includes("mai-push"));
-        hit.forEach(p => console.error("  pm2: " + p.name + " cwd=" + p.pm2_env.pm_cwd));
+        const i = d.indexOf("[");
+        const a = JSON.parse(i >= 0 ? d.slice(i) : d);
+        const hit = a.find(p => p && p.pid === want);
+        if (hit) {
+          const e = hit.pm2_env || {};
+          console.log([hit.name || "", e.pm_exec_path || "", e.pm_cwd || ""].join("	"));
+        }
       } catch (e) {}
-    });' 2>&1)
+    });' "$PID" 2>/dev/null)
   echo "[warn] /proc/${PID}/cmdline を読み取れません（他ユーザー or root プロセス）" >&2
-  [ -n "$PM2_PATH" ] && echo "$PM2_PATH" >&2
+  if [ -z "$PM2_HIT" ]; then
+    [ -n "$EXPECT_PATH" ] && fail "pid $PID に対応する pm2 プロセスが見つからず、$LABEL（$EXPECT_PATH）と照合できません（要 root で確認）"
+    echo "  pid $PID に対応する pm2 プロセスが見つかりません（パス指定のないため未照合）" >&2
+    exit 0
+  fi
+  IFS=$'	' read -r PM2_NAME PM2_EXEC PM2_CWD <<< "$PM2_HIT"
+  echo "  pm2: pid $PID → $PM2_NAME exec=$PM2_EXEC cwd=$PM2_CWD" >&2
   if [ -n "$EXPECT_PATH" ]; then
-    # 読み取り不能でも、pm2 の cwd から属するツリーを手掛かりに推定する
-    if printf '%s' "$PM2_PATH" | grep -qF "$(dirname "$EXPECT_PATH")"; then
-      ok "pm2 cwd から $LABEL ツリーと整合（/proc 権限不足のため確定はせず）"
+    if [ "$PM2_EXEC" = "$EXPECT_PATH" ]; then
+      ok "pid $PID の pm2 定義（$PM2_NAME）が $LABEL ツリーと一致: $PM2_EXEC（/proc 権限不足のため pm2 の定義で照合）"
       exit 0
     fi
-    fail "期待: $EXPECT_PATH  に属するツリーだが、判定できません（要 root で確認）"
+    fail "ポート $PORT の pid $PID は pm2 の $PM2_NAME（$PM2_EXEC）です。
+        期待していたのは $LABEL: $EXPECT_PATH
+        ※ ポート位相の誤り（AGENTS.md §1）。本番検証を staging で行っている可能性"
   fi
   exit 0
 fi

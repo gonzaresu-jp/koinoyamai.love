@@ -29,9 +29,11 @@ http {
     default_type application/octet-stream;
     log_format withff '$remote_addr real=$realip_remote_addr xff="$http_x_forwarded_for" cf="$http_cf_connecting_ip" "$request" $status';
     # honeypot-guard: ハニーポット用のログ（時刻・UA・クライアントIP 入り）
-    # ※ 判定に使う固定フィールド（ip/cf/xff/st/uri/bytes）は **UA より前**に並べる。
-    #   UA は攻撃者が自由に入れられるので、後ろに置いて解析を騙されないようにする。
-    log_format honeyfmt '$time_iso8601 ip=$remote_addr cf=$http_cf_connecting_ip xff="$http_x_forwarded_for" st=$status uri=$uri bytes=$body_bytes_sent req="$request" ref="$http_referer" ua="$http_user_agent"';
+    # ※ サーバが決める固定フィールド（ip/st/bytes）を**先頭**に置き、クライアント由来の値
+    #   （uri/CF ヘッダ/XFF/リクエスト行/Referer/UA）は**すべて引用符付きで後ろ**に並べる。
+    #   CF-Connecting-IP や XFF も攻撃者が自由に入れられるので、固定フィールドより前に置くと
+    #   解析を騙される（#284）。パーサは services/honeyfmt.js（行全体を固定順で読む）。
+    log_format honeyfmt '$time_iso8601 ip=$remote_addr st=$status bytes=$body_bytes_sent uri="$uri" cf="$http_cf_connecting_ip" xff="$http_x_forwarded_for" req="$request" ref="$http_referer" ua="$http_user_agent"';
 access_log /var/log/nginx/access.log withff;
 
     error_log /var/log/nginx/error.log notice;   # debug だとリクエスト行（クエリ=共有シークレット）が平文で残る
@@ -145,24 +147,20 @@ location /pushweb/ {
     # ここにあった add_header は全て削除します。
 }
 
-location /pushweb/test {
-    alias /var/www/html/koinoyamai.love/webui/;   # URL /pushweb/ → 実際の webui ディレクトリ
-    index test.html;
+# 🔒 #282 SEC-05: 旧定義は「location /pushweb/test（末尾スラッシュ無し）＋ alias …/webui/（末尾スラッシュ有り）」で、
+#   location の後ろに続く文字列がそのまま alias に連結されるため webui/ の親ディレクトリを参照できた。
+#   /pushweb/test・/pushweb/guide（末尾スラッシュ有無）だけに一致する正規表現 + キャプチャでファイルを直接指す。
+location ~ ^/pushweb/(test|guide)/?$ {
+    alias /var/www/html/koinoyamai.love/webui/$1.html;
+    default_type text/html;
     add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
     include /etc/nginx/snippets/mai-security-headers.conf;
 }
 location /pushweb/info {
     return 301 /pushweb/guide$is_args$args;
 }
-location /pushweb/guide {
-    alias /var/www/html/koinoyamai.love/webui/;   # URL /pushweb/ → 実際の webui ディレクトリ
-    index guide.html;
-    add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
-    include /etc/nginx/snippets/mai-security-headers.conf;
-}
-location /pushweb/mai_animation_data.json {
-    alias /var/www/html/koinoyamai.love/webui/;   # URL /pushweb/ → 実際の webui ディレクトリ
-    index mai_animation_data.json;
+location = /pushweb/mai_animation_data.json {
+    alias /var/www/html/koinoyamai.love/webui/mai_animation_data.json;
     add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
     include /etc/nginx/snippets/mai-security-headers.conf;
 }
@@ -246,7 +244,16 @@ location ^~ /api/admin {
     proxy_set_header Connection 'upgrade';
     proxy_set_header Host $http_host;
     proxy_set_header X-Tailnet-Admin $tailnet_admin;
+    # 送信元 IP の判定（lib/admin.js / visitor-stats.js の clientIp）にクライアント由来の値を使わせない（#282 SEC-01）
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header CF-Connecting-IP "";
     add_header Cache-Control "no-store" always;
+}
+# 🔒 #282 SEC-01: 上の ^~ /api/admin は大文字小文字を区別する。/api/Admin 等のゆれは /api/ 側へ流れて
+#   IP 制限を素通りしていたため、正規の綴り以外は拒否する（Express 側でも 404 にしている）。
+location ~* ^/api/admin {
+    deny all;
 }
 # admin 静的リソース（elza vhost の root は /var/www/html のため webui を明示）
 location ^~ /css/ {
@@ -288,11 +295,10 @@ location /api/photo/ {
     proxy_set_header X-Forwarded-Proto $scheme;
 }
 
+# 🔒 #282 SEC-05: 旧 /pushweb/login は admin/ を IP 制限なしで（かつ末尾スラッシュ不一致の alias で）配信していた。
+#   管理ログインは IP 制限付きの /admin/login/ に一本化する。
 location /pushweb/login {
-    alias /var/www/html/koinoyamai.love/admin/;   # URL /pushweb/ → 実際の webui ディレクトリ
-    index login.html;
-    add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
-    include /etc/nginx/snippets/mai-security-headers.conf;
+    return 301 /admin/login/;
 }
 
 # YouTube Webhook リバースプロキシ
