@@ -236,6 +236,28 @@ module.exports = {
     ok("/api/summary のキャッシュヒットでも HEAD は空ボディ", headRes.status === 200 && (await headRes.text()) === "", `fetchCount=${fetchCount}`);
     await mod.handleRequest(new Request(summaryUrl), cacheEnv, {}, { fetch: countingFetch, now: new Date(t0.getTime() + 20000) });
     ok("TTL 超過後は再 fetch する", fetchCount === 8, `fetchCount=${fetchCount}`);
+    // 別の env 参照（同一 ORIGIN_BASE_URL）でも解決済み payload のキャッシュを共有する（WeakMap(env) ではなく origin キー）
+    mod.resetSummaryCacheForTest();
+    fetchCount = 0;
+    const firstBody = await (await mod.handleRequest(new Request(summaryUrl), cacheEnv, {}, { fetch: countingFetch, now: t0 })).json();
+    const otherEnvRes = await mod.handleRequest(new Request(summaryUrl), { ...cacheEnv }, {}, { fetch: countingFetch, now: new Date(t0.getTime() + 1000) });
+    const otherEnvBody = await otherEnvRes.json();
+    ok(
+      "別の env 参照でも同一オリジンなら解決済み payload を共有し再 fetch しない",
+      fetchCount === 4 && otherEnvRes.status === 200 && otherEnvBody.checkedAt === firstBody.checkedAt,
+      `fetchCount=${fetchCount}`
+    );
+    // キャッシュ未ヒット時の HEAD も空ボディ
+    mod.resetSummaryCacheForTest();
+    fetchCount = 0;
+    const headMissRes = await mod.handleRequest(new Request(summaryUrl, { method: "HEAD" }), cacheEnv, {}, { fetch: countingFetch, now: t0 });
+    ok("/api/summary のキャッシュ未ヒット時も HEAD は空ボディ", headMissRes.status === 200 && (await headMissRes.text()) === "", `fetchCount=${fetchCount}`);
+    // workerd の I/O コンテキスト制約: リクエストを跨いで in-flight Promise を共有しない（解決済みデータのみキャッシュ）
+    const statusSrc = fs.readFileSync(path.join(projectDir, "workers", "status", "src", "index.js"), "utf8");
+    ok(
+      "status Worker はリクエスト跨ぎの in-flight Promise を保持しない",
+      !/InFlight/.test(statusSrc) && /summaryCacheByOrigin\.set\(cacheKey, \{ at: nowMs, payload \}\)/.test(statusSrc)
+    );
     mod.resetSummaryCacheForTest();
     let concurrentFetchCount = 0;
     const delayedFetch = async (url) => {
@@ -243,14 +265,15 @@ module.exports = {
       await new Promise((resolve) => setTimeout(resolve, 5));
       return countingFetch(url);
     };
-    let waitUntilCount = 0;
-    const waitCtx = { waitUntil: () => { waitUntilCount++; } };
-    await Promise.all([
-      mod.handleRequest(new Request(summaryUrl), cacheEnv, waitCtx, { fetch: delayedFetch, now: t0 }),
-      mod.handleRequest(new Request(summaryUrl), { ...cacheEnv }, waitCtx, { fetch: delayedFetch, now: t0 }),
+    const concurrent = await Promise.all([
+      mod.handleRequest(new Request(summaryUrl), cacheEnv, {}, { fetch: delayedFetch, now: t0 }),
+      mod.handleRequest(new Request(summaryUrl), { ...cacheEnv }, {}, { fetch: delayedFetch, now: t0 }),
     ]);
-    ok("同一オリジンの同時リクエストは in-flight を共有する（env 参照が別でも共有）", concurrentFetchCount === 4, `fetchCount=${concurrentFetchCount}`);
-    ok("in-flight の起点リクエストは waitUntil で取得完了まで保持する", waitUntilCount === 1, `waitUntil=${waitUntilCount}`);
+    ok(
+      "同時のキャッシュ未ヒットは各リクエストが自身で取得し、いずれも 200 を返す",
+      concurrentFetchCount === 8 && concurrent.every((r) => r.status === 200),
+      `fetchCount=${concurrentFetchCount}`
+    );
     mod.resetSummaryCacheForTest();
   },
 };

@@ -18,8 +18,9 @@ export const MAX_DAILY_DAYS = 30;
 // /api/summary はオリジンへ4本のリクエストを飛ばすため、 isolate 内で短時間だけ共有キャッシュする（issue #283）
 export const SUMMARY_CACHE_TTL_MS = 12 * 1000;
 // Workers の env オブジェクト参照はリクエスト間で同一とは限らないため、origin URLをキーにする。
+// 保持するのは解決済みのプレーンな payload のみ。Promise（I/O）はリクエストの I/O コンテキストに
+// 紐づくため、リクエストを跨いで in-flight Promise を共有してはならない（workerd の制約）。
 const summaryCacheByOrigin = new Map();
-const summaryInFlightByOrigin = new Map();
 
 function normalizeOriginBaseUrl(env) {
   let baseUrl = String(env?.ORIGIN_BASE_URL || "https://koinoyamai.love");
@@ -29,7 +30,6 @@ function normalizeOriginBaseUrl(env) {
 
 export function resetSummaryCacheForTest() {
   summaryCacheByOrigin.clear();
-  summaryInFlightByOrigin.clear();
 }
 // 計画メンテナンス（事前告知＋実施中表示＋稼働率への不算入）
 export const MAINTENANCE_WINDOWS = Object.freeze([
@@ -413,7 +413,7 @@ async function serveAsset(assetPath, request, env, extraHeaders = {}) {
   return withSecurityHeaders(res, extraHeaders);
 }
 
-export async function handleRequest(request, env, ctx, deps = {}) {
+export async function handleRequest(request, env, _ctx, deps = {}) {
   const fetchImpl = deps.fetch || globalThis.fetch;
   const nowDate = deps.now ? new Date(deps.now) : new Date();
   const url = new URL(request.url);
@@ -499,55 +499,40 @@ export async function handleRequest(request, env, ctx, deps = {}) {
     if (cached && nowMs >= cached.at && nowMs - cached.at < SUMMARY_CACHE_TTL_MS) {
       return summaryResponse(request, cached.payload);
     }
-    let summaryPromise = summaryInFlightByOrigin.get(cacheKey);
-    if (!summaryPromise) {
-      summaryPromise = (async () => {
-        const [state, bundle] = await Promise.all([
-          readKvState(env),
-          fetchOriginBundle(env, fetchImpl, LIVE_FETCH_TIMEOUT_MS, nowMs),
-        ]);
-        const snap = state.lastSnapshot || {};
-        const usingSnapshot = {
-          systemInfo: !bundle.systemInfoOk && Boolean(snap.systemInfo),
-          scraperStatus: !bundle.scraperStatusOk && Boolean(snap.scraperStatus),
-          aiUsage: !bundle.aiUsageOk && Boolean(snap.aiUsage),
-        };
+    // キャッシュ未ヒット時は各リクエストが自身の I/O コンテキスト内で取得する（同時ミス時の重複取得は許容）。
+    const [state, bundle] = await Promise.all([
+      readKvState(env),
+      fetchOriginBundle(env, fetchImpl, LIVE_FETCH_TIMEOUT_MS, nowMs),
+    ]);
+    const snap = state.lastSnapshot || {};
+    const usingSnapshot = {
+      systemInfo: !bundle.systemInfoOk && Boolean(snap.systemInfo),
+      scraperStatus: !bundle.scraperStatusOk && Boolean(snap.scraperStatus),
+      aiUsage: !bundle.aiUsageOk && Boolean(snap.aiUsage),
+    };
 
-        const payload = {
-          ok: true,
-          live: bundle.healthOk,
-          overallStatus: bundle.overallStatus,
-          maintenance: maintenanceState(nowDate.getTime()),
-          checkedAt: nowDate.toISOString(),
-          latencyMs: bundle.latencyMs,
-          originError: bundle.originError,
-          snapshotAt:
-            (!bundle.healthOk || usingSnapshot.systemInfo || usingSnapshot.scraperStatus || usingSnapshot.aiUsage)
-              ? snap.at || null
-              : null,
-          usingSnapshot,
-          data: {
-            health: bundle.healthOk ? bundle.health : snap.health || null,
-            systemInfo: bundle.systemInfoOk ? bundle.systemInfo : snap.systemInfo || null,
-            scraperStatus: bundle.scraperStatusOk ? bundle.scraperStatus : snap.scraperStatus || null,
-            aiUsage: bundle.aiUsageOk ? bundle.aiUsage : snap.aiUsage || null,
-          },
-          history: buildHistorySummary(state),
-        };
-        summaryCacheByOrigin.set(cacheKey, { at: nowMs, payload });
-        return payload;
-      })().finally(() => {
-        if (summaryInFlightByOrigin.get(cacheKey) === summaryPromise) {
-          summaryInFlightByOrigin.delete(cacheKey);
-        }
-      });
-      summaryInFlightByOrigin.set(cacheKey, summaryPromise);
-      // 他リクエストが同じ Promise を待つため、起点リクエストのクライアント切断で取得が打ち切られないよう完了まで保持する。
-      if (ctx && typeof ctx.waitUntil === "function") {
-        ctx.waitUntil(summaryPromise.catch(() => {}));
-      }
-    }
-    const payload = await summaryPromise;
+    const payload = {
+      ok: true,
+      live: bundle.healthOk,
+      overallStatus: bundle.overallStatus,
+      maintenance: maintenanceState(nowDate.getTime()),
+      checkedAt: nowDate.toISOString(),
+      latencyMs: bundle.latencyMs,
+      originError: bundle.originError,
+      snapshotAt:
+        (!bundle.healthOk || usingSnapshot.systemInfo || usingSnapshot.scraperStatus || usingSnapshot.aiUsage)
+          ? snap.at || null
+          : null,
+      usingSnapshot,
+      data: {
+        health: bundle.healthOk ? bundle.health : snap.health || null,
+        systemInfo: bundle.systemInfoOk ? bundle.systemInfo : snap.systemInfo || null,
+        scraperStatus: bundle.scraperStatusOk ? bundle.scraperStatus : snap.scraperStatus || null,
+        aiUsage: bundle.aiUsageOk ? bundle.aiUsage : snap.aiUsage || null,
+      },
+      history: buildHistorySummary(state),
+    };
+    summaryCacheByOrigin.set(cacheKey, { at: nowMs, payload });
     return summaryResponse(request, payload);
   }
 
