@@ -108,10 +108,12 @@ class AlarmReceiver : BroadcastReceiver() {
             }
         }
 
-        // 発火後は同じアラームを再登録しない（次回にスケジュールを取り直して登録する）
+        // 発火後は同じアラームを再登録しない（次回にスケジュールを取り直して登録する）。
+        // 同期版で取得・登録の完了まで待ってから finish() する
+        val appCtx = context.applicationContext
         Thread {
             try {
-                AlarmScheduler.rescheduleFromServer(context, force = true)
+                AlarmScheduler.rescheduleFromServerBlocking(appCtx, force = true)
             } catch (e: Exception) {
                 Log.w(TAG, "再登録に失敗: ${e.message}")
             } finally {

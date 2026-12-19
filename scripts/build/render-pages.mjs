@@ -84,11 +84,47 @@ function assertTemplateSkeleton(text, file, meta) {
   if (meta.runtime === "history") allowed.add("{{history}}");
   if (meta.runtime === "archive") allowed.add("{{archive}}");
   if (meta.faq) allowed.add("{{faq}}");
-  const unresolved = [...text.matchAll(/\{\{[^}]*\}\}|<!--dl-[^>]*-->/g)]
-    .map((m) => m[0])
-    .filter((token) => !(meta.download && (token.startsWith("{{dl:") || token.startsWith("<!--dl-"))) && !allowed.has(token));
-  if (unresolved.length) {
-    throw new Error(`${file}: 未対応の差し込み ${unresolved[0]} が残っています`);
+
+  const dlPlaceholder = /^\{\{dl:\w+\}\}$/;
+  const dlIfOpen = /^<!--dl-if:\w+-->$/;
+  const tokens = [...text.matchAll(/\{\{[^}]*\}\}|<!--dl-[^>]*-->/g)].map((m) => m[0]);
+  const seenPlaceholders = new Set();
+  let dlIfOpenCount = 0;
+  let dlElseInBlock = false;
+  const reject = (token) => {
+    throw new Error(`${file}: 未対応の差し込み ${token} が残っています`);
+  };
+
+  for (const token of tokens) {
+    const isDlPlaceholder = meta.download && dlPlaceholder.test(token);
+    if (allowed.has(token) || isDlPlaceholder) {
+      if (seenPlaceholders.has(token)) {
+        throw new Error(`${file}: 差し込み ${token} が重複しています`);
+      }
+      seenPlaceholders.add(token);
+      continue;
+    }
+    if (meta.download && dlIfOpen.test(token)) {
+      if (dlIfOpenCount > 0) throw new Error(`${file}: <!--dl-if:…--> は入れ子にできません`);
+      dlIfOpenCount = 1;
+      dlElseInBlock = false;
+      continue;
+    }
+    if (meta.download && token === "<!--dl-else-->") {
+      if (dlIfOpenCount === 0 || dlElseInBlock) reject(token);
+      dlElseInBlock = true;
+      continue;
+    }
+    if (meta.download && token === "<!--dl-end-->") {
+      if (dlIfOpenCount === 0) reject(token);
+      dlIfOpenCount = 0;
+      dlElseInBlock = false;
+      continue;
+    }
+    reject(token);
+  }
+  if (dlIfOpenCount > 0) {
+    throw new Error(`${file}: 閉じられていない <!--dl-if:…--> があります`);
   }
 }
 
@@ -803,6 +839,8 @@ export function renderPage(file, { runtime = null } = {}) {
       if (!(key in dl)) throw new Error(`${file}: 未知の差し込み dl:${key}`);
       return dl[key];
     });
+    const leftoverDl = out.match(/\{\{dl:[^}]*\}\}|<!--dl-[^>]*-->/);
+    if (leftoverDl) throw new Error(`${file}: 未展開の差し込み ${leftoverDl[0]} が残っています`);
     downloadHead = `<script type="application/ld+json">${dl.jsonLd}</script>\n`;
   }
   if (/<\?/.test(out)) throw new Error(`${file}: PHP 構文が残っています`);

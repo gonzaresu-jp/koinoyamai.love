@@ -22,10 +22,13 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         Log.i(TAG, "再起動/更新を検知: アラームを再登録します")
-        try {
-            AlarmScheduler.rescheduleFromServer(context, force = true)
-        } catch (e: Exception) {
-            Log.w(TAG, "アラーム再登録に失敗: ${e.message}")
-        }
+        val pending = goAsync()
+        val appCtx = context.applicationContext
+        Thread {
+            // 同期版で取得・登録の完了まで待ってから finish() する（goAsync の保護を有効にする）
+            try { AlarmScheduler.rescheduleFromServerBlocking(appCtx, force = true) }
+            catch (e: Exception) { Log.w(TAG, "アラーム再登録に失敗: ${e.message}") }
+            finally { pending.finish() }
+        }.start()
     }
 }

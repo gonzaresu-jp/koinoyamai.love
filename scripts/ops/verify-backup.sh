@@ -6,6 +6,10 @@ set -uo pipefail
 
 BASE="/var/www/html/koinoyamai.love"
 BACKUP_DIR="/var/lib/mai-push/backups"
+LOCK_FILE="${BACKUP_VERIFY_LOCK_FILE:-/var/lib/mai-push/verify-backup.lock}"
+mkdir -p "$(dirname "$LOCK_FILE")" || exit 1
+exec 9>"$LOCK_FILE" || exit 1
+flock -n 9 || { echo "[$(date '+%F %T')] another backup verification is running" >&2; exit 0; }
 SQLITE_BIN=$(command -v sqlite3 || echo /usr/bin/sqlite3)
 NODE_BIN="${NODE_BIN:-$HOME/.nvm/versions/node/v24.22.3/bin/node}"
 [ -x "$NODE_BIN" ] || NODE_BIN="node"
@@ -37,18 +41,20 @@ if [ -z "$LATEST" ]; then
     exit 1
 fi
 
-TMP_DIR="/tmp/scratchpad"
-mkdir -p "$TMP_DIR" || {
-    send_alert "ERROR" "Backup Verify: 一時ディレクトリ作成失敗" "ディレクトリを作成できませんでした: $TMP_DIR"
-    echo "[$(date '+%F %T')] ERROR: mkdir -p failed for $TMP_DIR" >&2
+# 失敗時は TMP_DIR が空になるため、ログ・通知には作成しようとした場所（親ディレクトリ）と mktemp のエラーを出す
+TMP_PARENT="${TMPDIR:-/tmp}"
+if ! TMP_DIR="$(mktemp -d "$TMP_PARENT/verify-backup.XXXXXX" 2>&1)"; then
+    send_alert "ERROR" "Backup Verify: 一時ディレクトリ作成失敗" "作成先: $TMP_PARENT（空き容量・権限を確認）"
+    echo "[$(date '+%F %T')] ERROR: mktemp -d failed in $TMP_PARENT: $TMP_DIR" >&2
     exit 1
-}
-TMPDB=$(mktemp "$TMP_DIR/verify-backup-XXXXXX.db") || {
-    send_alert "ERROR" "Backup Verify: 一時ファイル作成失敗" "一時ファイルを作成できませんでした: $TMP_DIR"
-    echo "[$(date '+%F %T')] ERROR: mktemp failed in $TMP_DIR" >&2
+fi
+# 作った直後に片付けを登録する（この後の mktemp が失敗しても一時ディレクトリを残さない）
+trap 'rm -rf "$TMP_DIR"' EXIT
+if ! TMPDB="$(mktemp "$TMP_DIR/verify-backup-XXXXXX.db" 2>&1)"; then
+    send_alert "ERROR" "Backup Verify: 一時ファイル作成失敗" "作成先: $TMP_DIR（空き容量・権限を確認）"
+    echo "[$(date '+%F %T')] ERROR: mktemp failed in $TMP_DIR: $TMPDB" >&2
     exit 1
-}
-trap 'rm -f "$TMPDB"' EXIT
+fi
 
 # 1. コピーして整合性チェック
 if ! cp "$LATEST" "$TMPDB"; then
@@ -77,5 +83,10 @@ done
 # 3. 行数の確認（0件は異常）
 NOTIF_COUNT=$("$SQLITE_BIN" "$TMPDB" "SELECT COUNT(*) FROM notifications;" 2>&1)
 MINUTES_COUNT=$("$SQLITE_BIN" "$TMPDB" "SELECT COUNT(*) FROM video_minutes;" 2>&1)
+if ! [[ "$NOTIF_COUNT" =~ ^[0-9]+$ ]] || ! [[ "$MINUTES_COUNT" =~ ^[0-9]+$ ]] || [ "$NOTIF_COUNT" -le 0 ] || [ "$MINUTES_COUNT" -le 0 ]; then
+    send_alert "ERROR" "Backup Verify: 主要テーブルが空" "ファイル: $(basename "$LATEST")\\nnotifications=$NOTIF_COUNT video_minutes=$MINUTES_COUNT"
+    echo "[$(date '+%F %T')] ERROR: empty primary tables" >&2
+    exit 1
+fi
 
 echo "[$(date '+%F %T')] verify-backup OK: $(basename "$LATEST") tables=$TABLE_COUNT notifications=$NOTIF_COUNT minutes=$MINUTES_COUNT integrity=ok"

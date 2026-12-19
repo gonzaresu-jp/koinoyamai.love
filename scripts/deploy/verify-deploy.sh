@@ -32,6 +32,8 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/verify-deploy.XXXXXX")" || { echo "[verify-deploy] 一時ディレクトリを作れません" >&2; exit 1; }
+trap 'rm -rf "$TMP_DIR"' EXIT
 cd "$ROOT"
 
 ORIGIN_BASE="${ORIGIN_BASE:-http://127.0.0.1:1717}"
@@ -76,8 +78,8 @@ fi
 
 # --- 配信元（Cloudflare 経由しない）から取得しバイト数を厳密比較 ---
 fetch_origin_size() {
-  curl -s --max-time 20 -o /tmp/verify-deploy.body "$1" 2>/dev/null \
-    && wc -c < /tmp/verify-deploy.body | tr -d ' ' \
+  curl -s --max-time 20 -o "$TMP_DIR/body" "$1" 2>/dev/null \
+    && wc -c < "$TMP_DIR/body" | tr -d ' ' \
     || echo "-1"
 }
 
@@ -100,6 +102,12 @@ if [ "$BYTE_COMPARE" = "1" ]; then
     GOT=$(fetch_origin_size "$ORIGIN_URL")
     if [ "$GOT" = "-1" ]; then
       echo "[verify-deploy] attempt $attempt: 配信元に接続できません"
+      if [ "$attempt" -ge "$RETRIES" ]; then
+        echo "[verify-deploy] 接続できない状態が続いたため中止します" >&2
+        exit 1
+      fi
+      sleep "$RETRY_WAIT"
+      continue
     elif [ "$GOT" = "$LOCAL_SIZE" ]; then
       echo "[verify-deploy] attempt $attempt: 配信元 $GOT bytes = ローカル一致 ✓"
       break
@@ -127,8 +135,8 @@ fi
 
 # --- 公開 URL 経由（Cloudflare 実経路）でも確認 ---
 echo "[verify-deploy] 公開URL: $PUBLIC_URL"
-PUB_CODE=$(curl -s -o /tmp/verify-deploy.pub --max-time 25 -w '%{http_code}' "$PUBLIC_URL")
-PUB_SIZE=$(wc -c < /tmp/verify-deploy.pub | tr -d ' ')
+PUB_CODE=$(curl -s -o "$TMP_DIR/pub" --max-time 25 -w '%{http_code}' "$PUBLIC_URL")
+PUB_SIZE=$(wc -c < "$TMP_DIR/pub" | tr -d ' ')
 echo "[verify-deploy] 公開: HTTP $PUB_CODE, ${PUB_SIZE} bytes（Cloudflare の注入分を含むためローカルと一致しなくてよい）"
 
 rc=0
@@ -136,7 +144,7 @@ rc=0
 
 # HTML の完全性（閉タグの欠落＝脚本が途中で切れた徵候）
 if grep -qi '</html>' "$LOCAL"; then
-  if grep -q '</html>' /tmp/verify-deploy.pub; then
+  if grep -q '</html>' "$TMP_DIR/pub"; then
     echo "[verify-deploy] ✓ 公開HTML に </html> が存在（完全性OK）"
   else
     echo "[verify-deploy] ✗ 公開HTML に </html> が無い＝途中で切れている可能性"
@@ -145,14 +153,14 @@ if grep -qi '</html>' "$LOCAL"; then
 fi
 
 # PHP のにじみ出し検出（静的配信された PHP がそのまま出ている）
-if grep -q '<?php' /tmp/verify-deploy.pub 2>/dev/null; then
+if grep -q '<?php' "$TMP_DIR/pub" 2>/dev/null; then
   echo "[verify-deploy] ✗ 公開HTML に <?php がにじんでいる（PHP 未実行・拡張子や routing を要確認）"
   rc=1
 fi
 
 # 任意の追加マーカー
 if [ -n "$MARKER" ]; then
-  if grep -qF "$MARKER" /tmp/verify-deploy.pub; then
+  if grep -qF "$MARKER" "$TMP_DIR/pub"; then
     echo "[verify-deploy] ✓ マーカー '$MARKER' を検出"
   else
     echo "[verify-deploy] ✗ マーカー '$MARKER' が見つかりません"

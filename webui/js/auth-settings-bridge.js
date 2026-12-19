@@ -214,6 +214,10 @@
 
       const { oshi_since } = await res.json();
       if (!oshi_since) return;
+      if (typeof oshi_since !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(oshi_since)) {
+        console.warn('[auth-bridge] 推し始め日付の形式が不正なため無視:', oshi_since);
+        return;
+      }
 
       const input = document.getElementById('start');
       if (!input) return;

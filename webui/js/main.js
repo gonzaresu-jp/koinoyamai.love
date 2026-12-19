@@ -125,7 +125,13 @@ if ('serviceWorker' in navigator) {
     if (!data) return;
 
     if (data.type === 'NAVIGATE' && data.url) {
-      window.location.href = data.url;
+      // SW からの URL も http(s) のみ許可（javascript:/data: 等での任意実行を防ぐ）
+      try {
+        const parsed = new URL(String(data.url), window.location.origin);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          window.location.href = parsed.href;
+        }
+      } catch { /* 不正 URL は無視 */ }
       return;
     }
 
@@ -156,12 +162,6 @@ if ('serviceWorker' in navigator) {
  * DOM 初期化
  * ========================= */
 document.addEventListener('DOMContentLoaded', async () => {
-  // 計画メンテナンス告知は終了時刻を過ぎたら非表示
-  const maintenanceNotice = document.getElementById('maintenance-notice');
-  if (maintenanceNotice && Date.now() >= Date.parse('2026-12-19T15:00:00+09:00')) {
-    maintenanceNotice.hidden = true;
-  }
-
   console.log('[Main] 初期化開始');
 
   $logs = document.getElementById('logs');

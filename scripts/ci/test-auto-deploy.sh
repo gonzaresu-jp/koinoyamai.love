@@ -50,7 +50,16 @@ if [ "${GH_FAIL_ONCE:-}" = "1" ] && [ ! -e "$TEST_LOG.ghfail" ]; then
   : > "$TEST_LOG.ghfail"; echo "HTTP 422: No commit found for SHA" >&2; exit 1
 fi
 [ "$CI_STATE" = "error" ] && { echo "HTTP 401: Bad credentials" >&2; exit 1; }
-echo "$CI_STATE"
+# 実際の API と同じ形の JSON を返す（auto-deploy は必ず JSON として解釈する。状態の文字列を素通しする抜け道は無い）
+#   CI_JSON … 応答をそのまま指定する（必須ジョブ欠落・skipped・壊れた JSON などの場面）
+if [ -n "${CI_JSON:-}" ]; then printf '%s' "$CI_JSON"; exit 0; fi
+req='検査（scripts/ci/check.sh）'
+case "$CI_STATE" in
+  pending) printf '{"total_count":2,"check_runs":[{"name":"%s","status":"in_progress","conclusion":null},{"name":"lint","status":"completed","conclusion":"success"}]}\n' "$req" ;;
+  success) printf '{"total_count":2,"check_runs":[{"name":"%s","status":"completed","conclusion":"success"},{"name":"docs-only","status":"completed","conclusion":"skipped"}]}\n' "$req" ;;
+  failure) printf '{"total_count":2,"check_runs":[{"name":"%s","status":"completed","conclusion":"failure"},{"name":"lint","status":"completed","conclusion":"success"}]}\n' "$req" ;;
+  *) echo "unexpected CI_STATE=$CI_STATE" >&2; exit 1 ;;
+esac
 EOF
 cat > "$W/bin/sleep" <<'EOF'
 #!/usr/bin/env bash
@@ -101,6 +110,18 @@ case "$args" in
 esac
 printf '000'
 EOF
+# node の代役（DRIFT_SIM=1 のときだけ使う）: node_modules の乖離検査を模す。
+#   ツリーの app.txt（＝lockfile の代わり）と .nm-synced（＝node_modules の実体の代わり。未追跡）が一致すれば乖離なし
+cat > "$W/bin/fake-node" <<'EOF'
+#!/usr/bin/env bash
+case "${1:-}" in
+  *check-node-modules-drift.js)
+    [ "${DRIFT_SIM:-}" = "1" ] || exit 0
+    [ "$(tr -d '\r\n' < app.txt 2>/dev/null)" = "$(tr -d '\r\n' < .nm-synced 2>/dev/null)" ] && exit 0
+    exit 10 ;;
+esac
+exit 0
+EOF
 if ! command -v flock >/dev/null 2>&1; then
   printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/flock"
 fi
@@ -118,8 +139,19 @@ setup() { # 新しいリモート・本番・staging を作る（main に A、�
   : > "$TEST_LOG"
   g init -q --bare -b main "$W/remote.git"
   g clone -q "$W/remote.git" "$W/dev" 2>/dev/null
-  echo A > "$W/dev/app.txt"; echo K > "$W/dev/keep.txt"; echo S > "$W/dev/my file.txt"; g -C "$W/dev" add -A; g -C "$W/dev" commit -q -m A; g -C "$W/dev" push -q origin HEAD:main
-  g clone -q "$W/remote.git" "$W/prod"
+  echo A > "$W/dev/app.txt"; echo K > "$W/dev/keep.txt"; echo S > "$W/dev/my file.txt"
+  # npm-deploy.sh の代役（本番ツリーの中から呼ばれる。巻き戻し後は旧コミットの版が呼ばれる）
+  #   NPM_FAIL … 空白区切り。app.txt の中身がこのどれかなら依存同期に失敗する（node_modules は壊れた状態で残る）
+  mkdir -p "$W/dev/scripts/deploy"
+  cat > "$W/dev/scripts/deploy/npm-deploy.sh" <<'EOF'
+#!/usr/bin/env bash
+c="$(tr -d '\r\n' < app.txt)"
+echo "npm-deploy $c CALLER_ROLLBACK=${NPM_DEPLOY_CALLER_ROLLBACK:-}" >> "$TEST_LOG"
+case " ${NPM_FAIL:-} " in *" $c "*) echo broken > .nm-synced; exit 1 ;; esac
+echo "$c" > .nm-synced
+EOF
+  g -C "$W/dev" add -A; g -C "$W/dev" commit -q -m A; g -C "$W/dev" push -q origin HEAD:main
+  g clone -q "$W/remote.git" "$W/prod"; echo A > "$W/prod/.nm-synced"
   g clone -q "$W/remote.git" "$W/stg"; g -C "$W/stg" checkout -q -b docs/other
   # 念のため: 本番役・staging 役・リモート役が使い捨てのディレクトリの中のリポジトリであること（外に触れていたら即中止）
   for r in "$W/prod" "$W/stg" "$W/dev"; do
@@ -396,6 +428,75 @@ check "core.bare=1 でも git-config を記録" "$(t test "$(state status)" = "g
 check "core.bare=1 の理由をログに書く" "$(t grep -q '止める: core.bare=true' "$W/out")"
 setup; g -C "$W/prod" config core.worktree "$W/prod"; CI_STATE=success run
 check "core.worktree が本番自身なら配置する" "$(t test "$(prod_head)" = "$B")"
+
+# ---- PR #299 レビュー対応 ----
+# 22. CI 必須ジョブ（検査）がまだ check-run に無い（他のジョブだけ成功）→ pending（配置しない・通知しない）
+setup; CI_STATE=success CI_JSON='{"check_runs":[{"name":"lint","status":"completed","conclusion":"success"}]}' run
+check "必須ジョブが無ければ本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+check "必須ジョブが無ければ通知しない" "$(t test "$(alerts)" = "0")"
+check "必須ジョブが無ければ failedCommit にしない" "$(t test -z "$(state failedCommit)")"
+
+# 23. check-run が 0 件 → pending
+setup; CI_STATE=success CI_JSON='{"total_count":0,"check_runs":[]}' run
+check "check-run が 0 件なら本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+
+# 24. 必須ジョブが skipped（検査が走っていない）→ 成功扱いにしない（failure）
+setup; CI_STATE=success CI_JSON='{"check_runs":[{"name":"検査（scripts/ci/check.sh）","status":"completed","conclusion":"skipped"}]}' run
+check "必須ジョブが skipped なら本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+check "必須ジョブが skipped なら ci-failed" "$(t test "$(state status)" = "ci-failed")"
+
+# 25. 必須ジョブは成功でも、他のジョブが失敗 → failure
+setup; CI_STATE=success CI_JSON='{"check_runs":[{"name":"検査（scripts/ci/check.sh）","status":"completed","conclusion":"success"},{"name":"links","status":"completed","conclusion":"failure"}]}' run
+check "他のジョブの失敗でも配置しない" "$(t test "$(state status)" = "ci-failed")"
+
+# 26. 応答が JSON として読めない → unknown（保留して通知）。状態の文字列を素通しで信用しない
+setup; CI_STATE=success CI_JSON='success' run
+check "JSON でない応答は ci-unknown" "$(t test "$(state status)" = "ci-unknown")"
+check "JSON でない応答なら本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+
+# 27. 依存同期（npm-deploy.sh）が失敗 → 旧コミットへ戻し、旧 lockfile で依存を同期し直して再起動・確認（B2）
+setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL=B CI_STATE=success run
+check "依存同期の失敗で本番を A に戻す" "$(t test "$(prod_head)" = "$A")"
+check "依存同期の失敗は npm-deploy-failed" "$(t test "$(state status)" = "npm-deploy-failed")"
+check "依存同期の失敗は failedCommit=B" "$(t test "$(state failedCommit)" = "$B")"
+check "配置時は巻き戻しを呼び出し側に任せる（NPM_DEPLOY_CALLER_ROLLBACK=1）" "$(t grep -q 'npm-deploy B CALLER_ROLLBACK=1' "$TEST_LOG")"
+check "戻した後に旧 lockfile（A）で依存を同期し直す" "$(t grep -q 'npm-deploy A CALLER_ROLLBACK=$' "$TEST_LOG")"
+check "依存は A の状態に戻る" "$(t test "$(tr -d '\r\n' < "$W/prod/.nm-synced")" = "A")"
+check "戻した後に本番を再起動（1 回だけ。新コミットのまま再起動しない）" "$(t test "$(grep -c 'pm2 restart mai-push-api --update-env' "$TEST_LOG")" = "1")"
+check "本番ツリーに未コミットの変更を残さない" "$(t test -z "$(g -C "$W/prod" status --porcelain --untracked-files=no)")"
+before="$(grep -c pm2 "$TEST_LOG")"; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL=B CI_STATE=success run
+check "依存同期に失敗したコミットは再試行しない" "$(t test "$(grep -c pm2 "$TEST_LOG")" = "$before")"
+no_bad_json "依存同期の失敗"
+
+# 28. 依存同期が失敗し、旧 lockfile での同期も失敗 → 失敗として通知（本番は A のコード）
+setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL="B A" CI_STATE=success run
+check "巻き戻しの依存同期も失敗なら npm-deploy-failed-rollback-failed" "$(t test "$(state status)" = "npm-deploy-failed-rollback-failed")"
+check "巻き戻しの依存同期も失敗でもコードは A" "$(t test "$(prod_head)" = "$A")"
+
+# 29. 依存を更新したコミットで本番 smoke が失敗 → コードと依存の両方を A に戻す
+setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 PROD_BAD=B CI_STATE=success run
+check "smoke 失敗のロールバックで依存も A に戻す" "$(t test "$(tr -d '\r\n' < "$W/prod/.nm-synced")" = "A")"
+check "smoke 失敗のロールバックは rolled-back" "$(t test "$(state status)" = "rolled-back")"
+
+# 30. 状態ファイルに書けない → 成功を記録できなかったことを隠さない（通知して失敗で終わる）
+setup; : > "$W/notadir"
+AUTO_DEPLOY_PROD_DIR="$W/prod" AUTO_DEPLOY_STG_DIR="$W/stg" \
+AUTO_DEPLOY_STATE_FILE="$W/notadir/state" AUTO_DEPLOY_LOCK_FILE="$W/lock" AUTO_DEPLOY_REPO="test/repo" CI_STATE=success \
+  bash "$DEPLOY" >> "$W/out" 2>&1; rc=$?
+check "状態ファイルに書けなければ失敗で終わる" "$(t test "$rc" != 0)"
+check "状態ファイルに書けないことをログに残す" "$(t grep -q 'ERROR: 状態ファイル' "$W/out")"
+check "状態ファイルに書けないことを通知する" "$(t grep -q '状態ファイルを書けません' "$TEST_LOG")"
+rm -f "$W/notadir"
+
+# 31. staging が本番リポジトリの worktree（本番と同じ構成）で、幻影 dirty ＋古い index.lock → 除去して配置
+#     （worktree では index.lock が .git/worktrees/<名前>/ にある。--git-path で解決したパスを使う）
+setup; rm -rf "$W/stg"; g -C "$W/prod" worktree add -q -b docs/other "$W/stg" 2>/dev/null
+echo phantom > "$W/stg/app.txt"; g -C "$W/stg" add app.txt; echo A > "$W/stg/app.txt"
+STG_LOCK="$(cd "$W/stg" && g rev-parse --git-path index.lock)"; case "$STG_LOCK" in /*) ;; *) STG_LOCK="$W/stg/$STG_LOCK" ;; esac
+touch -d "20 minutes ago" "$STG_LOCK"
+CI_STATE=success run
+check "worktree の staging でも古い index.lock を除去して配置" "$(t test "$(prod_head)" = "$B")"
+check "worktree の index.lock の残骸は除去される" "$(t test ! -e "$STG_LOCK")"
 
 if [ "$fail" -ne 0 ]; then
   echo "[test-auto-deploy] 失敗（出力の末尾）:" >&2; tail -20 "$W/out" >&2

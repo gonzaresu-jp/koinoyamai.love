@@ -55,6 +55,8 @@ mask() {
 log() { echo "[nginx-auto-apply] $*" | mask; }
 
 mkdir -p "$STATE_DIR"
+# nginx 設定を変更する root の経路で共有する排他ロック（apply-maintenance.sh・deploy.sh --apply・install-auto-apply.sh も
+# 同じ /var/lib/koinoyamai-nginx/lock を取る）。deploy.sh はこのロックを保持したまま呼ぶ（NGINX_DEPLOY_PINNED=1 で取り直さない）
 exec 9>"$STATE_DIR/lock"
 flock -n 9 || exit 0
 
