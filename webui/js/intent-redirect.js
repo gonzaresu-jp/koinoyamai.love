@@ -1,7 +1,6 @@
 (function(){
   const p = new URLSearchParams(location.search);
   let raw = (p.get('target') || '').trim();
-  try { raw = decodeURIComponent(raw); } catch (_) {}
   if (!raw) { location.replace('/'); return; }
 
   const url = (() => {

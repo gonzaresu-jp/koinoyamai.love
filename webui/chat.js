@@ -126,6 +126,7 @@
       if (r.status === 401) { location.href = "/admin/login.html"; return; }
     } catch (e) { console.warn("delete failed", e); }
     if (currentSessionId === id) {
+      stopSpeak();
       currentSessionId = null;
       log.innerHTML = "";
       showWelcome();
@@ -136,6 +137,7 @@
   async function newSession() {
     const id = await createSession();
     if (!id) return;
+    stopSpeak();
     currentSessionId = id;
     log.innerHTML = "";
     showWelcome();
@@ -148,6 +150,7 @@
 
   async function loadSession(id) {
     try {
+      stopSpeak();
       const r = await fetch("/api/admin/chat/sessions/" + id, { credentials: "include" });
       if (r.status === 401) { location.href = "/admin/login.html"; return; }
       if (!r.ok) return;
@@ -277,6 +280,7 @@
   let speakOn = false;
   let speakAbort = null;   // 進行中のfetch（新しい応答やOFFで打ち切り）
   let speakAudio = null;   // 再生中のAudio
+  let speakAudioUrl = null; // speakAudio に割り当てた Blob URL
   let speakQueue = [];     // 未再生のチャンク（Blob URL）
   let speakDone = false;   // ストリーム受信完了
   let speaking = false;    // 生成中〜再生中
@@ -297,7 +301,8 @@
   function stopSpeak() {
     ttsReset();
     if (speakAbort) { try { speakAbort.abort(); } catch {} speakAbort = null; }
-    if (speakAudio) { try { speakAudio.pause(); } catch {} speakAudio = null; }
+    if (speakAudio) { try { speakAudio.pause(); speakAudio.src = ""; } catch {} speakAudio = null; }
+    if (speakAudioUrl) { try { URL.revokeObjectURL(speakAudioUrl); } catch {} speakAudioUrl = null; }
     speakQueue.forEach(u => { try { URL.revokeObjectURL(u); } catch {} });
     speakQueue = [];
     speakDone = false;
@@ -315,8 +320,10 @@
     const url = speakQueue.shift();
     const audio = new Audio(url);
     speakAudio = audio;
+    speakAudioUrl = url;
     const done = () => {
       try { URL.revokeObjectURL(url); } catch {}
+      if (speakAudioUrl === url) speakAudioUrl = null;
       if (speakAudio === audio) { speakAudio = null; pumpSpeak(ac); }
     };
     audio.onended = done;
@@ -444,8 +451,12 @@
       if (!r.body || ctype.indexOf("audio/") !== -1) {
         // フォールバック: 旧プロキシの一括WAV
         const blob = await r.blob();
-        if (speakAbort !== ac) return;
-        speakQueue.push(URL.createObjectURL(blob));
+        const url = URL.createObjectURL(blob);
+        if (speakAbort !== ac) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        speakQueue.push(url);
         pumpSpeak(ac);
         return;
       }
@@ -463,6 +474,7 @@
         let d;
         try { d = JSON.parse(dataStr); } catch { return; }
         if (ev === "audio_chunk" && d.audio_base64) {
+          if (speakAbort !== ac) return;
           speakQueue.push(b64ToUrl(d.audio_base64));
           pumpSpeak(ac);
         } else if (ev === "error") {

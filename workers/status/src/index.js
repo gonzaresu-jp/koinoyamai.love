@@ -255,12 +255,15 @@ export async function fetchOriginBundle(env, fetchImpl = globalThis.fetch, timeo
   };
 }
 
-export async function runHealthCheck(env, fetchImpl = globalThis.fetch, now = new Date()) {
+export async function runHealthCheck(env, fetchImpl = globalThis.fetch, now = new Date(), options = {}) {
   const nowDate = now instanceof Date ? now : new Date(now);
   const nowMs = nowDate.getTime();
+  const maintenanceWindows = Array.isArray(options?.maintenanceWindows)
+    ? options.maintenanceWindows
+    : MAINTENANCE_WINDOWS;
   const prevState = await readKvState(env);
   const bundle = await fetchOriginBundle(env, fetchImpl, CRON_FETCH_TIMEOUT_MS, nowMs);
-  const maintenance = maintenanceState(nowMs);
+  const maintenance = maintenanceState(nowMs, maintenanceWindows);
   const recordStatus = maintenance?.state === "active" ? "maintenance" : bundle.overallStatus;
 
   const nextRecent = [
@@ -287,10 +290,12 @@ export async function runHealthCheck(env, fetchImpl = globalThis.fetch, now = ne
     maintenance: (Number(prevDay.maintenance) || 0) + (recordStatus === "maintenance" ? 1 : 0),
     latencySum:
       (Number(prevDay.latencySum) || 0) +
-      (bundle.healthOk && Number.isFinite(bundle.latencyMs) ? bundle.latencyMs : 0),
+      (recordStatus !== "maintenance" && bundle.healthOk && Number.isFinite(bundle.latencyMs)
+        ? bundle.latencyMs
+        : 0),
     latencyCount:
       (Number(prevDay.latencyCount) || 0) +
-      (bundle.healthOk && Number.isFinite(bundle.latencyMs) ? 1 : 0),
+      (recordStatus !== "maintenance" && bundle.healthOk && Number.isFinite(bundle.latencyMs) ? 1 : 0),
   };
   nextDaily[dayKey] = updatedDay;
 
@@ -325,7 +330,7 @@ export async function runHealthCheck(env, fetchImpl = globalThis.fetch, now = ne
   console.log(
     JSON.stringify({
       event: "status_cron_check",
-      status: bundle.overallStatus,
+      status: recordStatus,
       latencyMs: bundle.latencyMs,
       healthStatusCode: bundle.healthStatusCode,
       dayKey,
@@ -349,7 +354,7 @@ export function buildHistorySummary(state) {
     else if (entry.status === "degraded") degradedCount++;
     else if (entry.status === "outage") outageCount++;
 
-    if (entry.status !== "outage" && Number.isFinite(entry.ms)) {
+    if (entry.status !== "outage" && entry.status !== "maintenance" && Number.isFinite(entry.ms)) {
       latencySum += entry.ms;
       latencyCount++;
     }
@@ -366,10 +371,12 @@ export function buildHistorySummary(state) {
     .slice(-MAX_DAILY_DAYS)
     .map((date) => {
       const b = dailyObj[date] || {};
-      const total = Number(b.total) || 0;
+      // 旧データでは total にメンテナンス回も含まれるため、表示上の分母から除外する。
+      const total = Math.max(0, (Number(b.total) || 0) - (Number(b.maintenance) || 0));
       const ok = Number(b.ok) || 0;
       const degraded = Number(b.degraded) || 0;
       const outage = Number(b.outage) || 0;
+      const maintenance = Number(b.maintenance) || 0;
       const dayUptime = total > 0 ? Math.round(((ok + degraded) / total) * 1000) / 10 : null;
       const dayLat =
         (Number(b.latencyCount) || 0) > 0
@@ -381,6 +388,7 @@ export function buildHistorySummary(state) {
         ok,
         degraded,
         outage,
+        maintenance,
         uptimePct: dayUptime,
         avgLatencyMs: dayLat,
       };

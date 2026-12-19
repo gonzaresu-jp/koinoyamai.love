@@ -24,7 +24,9 @@
 
   function timeAgo(date) {
     if (!date) return "不明";
-    const seconds = Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 1000));
+    const timestamp = new Date(date).getTime();
+    if (!Number.isFinite(timestamp)) return "不明";
+    const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
     if (seconds >= 86400) return `${Math.floor(seconds / 86400)} 日前`;
     if (seconds >= 3600) return `${Math.floor(seconds / 3600)} 時間前`;
     if (seconds >= 60) return `${Math.floor(seconds / 60)} 分前`;
@@ -190,11 +192,11 @@
           return '<span class="uptime-bar is-empty" title="未計測"></span>';
         }
         const st =
-          entry.status === "operational" || entry.status === "degraded" || entry.status === "outage"
+          entry.status === "operational" || entry.status === "degraded" || entry.status === "outage" || entry.status === "maintenance"
             ? entry.status
             : "empty";
         const label =
-          st === "operational" ? "正常" : st === "degraded" ? "一部注意" : st === "outage" ? "停止" : "不明";
+          st === "operational" ? "正常" : st === "degraded" ? "一部注意" : st === "outage" ? "停止" : st === "maintenance" ? "メンテナンス" : "不明";
         const ms = Number.isFinite(entry.ms) ? ` (${entry.ms} ms)` : "";
         return `<span class="uptime-bar is-${st}" title="${esc(fmtDateTime(entry.t))} : ${label}${esc(ms)}"></span>`;
       })
@@ -209,7 +211,9 @@
       .map((d) => {
         const cls = d.outage > 0 ? "uptime-day-chip has-outage" : "uptime-day-chip";
         const pct = d.uptimePct == null ? "—" : `${d.uptimePct}%`;
-        return `<span class="${cls}" title="${esc(d.date)}: 正常 ${d.ok} / 注意 ${d.degraded} / 停止 ${d.outage}">${esc(d.date.slice(5))} ${pct}</span>`;
+        const maintenance = Number(d.maintenance) || 0;
+        const maintenanceText = maintenance > 0 ? ` / メンテ ${maintenance}` : "";
+        return `<span class="${cls}" title="${esc(d.date)}: 正常 ${d.ok} / 注意 ${d.degraded} / 停止 ${d.outage}${maintenanceText}">${esc(d.date.slice(5))} ${pct}</span>`;
       })
       .join("");
   }
@@ -411,9 +415,14 @@
   }
 
   async function loadAll() {
+    if (loadAll.inFlight) return;
+    loadAll.inFlight = true;
     if (refreshBtn) refreshBtn.disabled = true;
     try {
-      const res = await fetch("/api/summary", { cache: "no-store" });
+      const res = await fetch("/api/summary", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const summary = await res.json();
 
@@ -424,12 +433,13 @@
       renderScrapers(summary.data?.scraperStatus);
       lastUpdatedEl.textContent = `最終確認: ${fmtDateTime(summary.checkedAt)}`;
     } catch {
-      overallBanner.classList.remove("is-loading", "is-operational", "is-degraded");
+      overallBanner.classList.remove("is-loading", "is-operational", "is-degraded", "is-maintenance");
       overallBanner.classList.add("is-outage");
       overallTitle.textContent = "稼働状況 API の取得に失敗しました";
       overallDetail.textContent = "時間を置いて再読み込みしてください。";
       lastUpdatedEl.textContent = "取得失敗";
     } finally {
+      loadAll.inFlight = false;
       if (refreshBtn) refreshBtn.disabled = false;
     }
   }
