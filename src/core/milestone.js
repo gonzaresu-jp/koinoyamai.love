@@ -9,11 +9,7 @@ const path = require('path');
 
 class MilestoneScheduler {
   constructor(dbPath, vapidConfig) {
-    this.db = new sqlite3.Database(dbPath);
-    // 書き込みロック競合を待つ（AGENTS.md §11）
-    this.db.configure("busyTimeout", 5000);
-    // コールバックなしの文のエラーでプロセスを落とさない
-    this.db.on("error", (err) => console.error("[db:milestone] error:", err.message));
+    // VAPID の検証は DB を開く前に行う（不完全な設定で DB ハンドルを残さない）
     if (!vapidConfig?.vapidPublicKey || !vapidConfig?.vapidPrivateKey) {
       throw new Error('VAPID configuration is incomplete');
     }
@@ -22,6 +18,11 @@ class MilestoneScheduler {
       vapidConfig.vapidPublicKey,
       vapidConfig.vapidPrivateKey,
     );
+    this.db = new sqlite3.Database(dbPath);
+    // 書き込みロック競合を待つ（AGENTS.md §11）
+    this.db.configure("busyTimeout", 5000);
+    // コールバックなしの文のエラーでプロセスを落とさない
+    this.db.on("error", (err) => console.error("[db:milestone] error:", err.message));
     this.vapidConfig = vapidConfig;
     this.checkInterval = 60 * 1000; // 1分ごとにチェック
     this.lastCheckedDate = null;
@@ -32,32 +33,78 @@ class MilestoneScheduler {
     this.ANNIVERSARY = { month: 2, day: 21 }; // 3月21日
     
     // 通知済みマイルストーンを記録（重複防止）
+    // 初回の読み込みは最初の checkMilestones()（lastCheckedDate が null）で行う
     this.sentMilestones = new Set();
-    this.sentMilestonesReady = this.loadSentMilestones();
     this.checkInFlight = false;
+
+    // 送信失敗時の再試行制御（title -> { attempts, nextAttemptAt }）。日付が変わるとリセット
+    this.failureState = new Map();
+    this.retryBaseDelayMs = 5 * 60 * 1000; // 5分, 10分, 20分, ...
+    this.retryMaxDelayMs = 60 * 60 * 1000; // 上限 60分
+    this.maxAttemptsPerDay = 6;
+    // これより古い 'sending' 行はクラッシュ等の残骸とみなして掃除する
+    this.staleSendingMinutes = 30;
+
+    // start()/stop() の状態（await 前に同期的に立てる）
+    this.started = false;
+    this.runToken = 0;
+    this.startPromise = null;
+    this.intervalId = null;
+  }
+
+  // db.run / db.all の Promise 版（コールバックは必ず resolve/reject のどちらかで終わる）
+  _dbRun(sql, params = []) {
+    return new Promise((resolve, reject) => {
+      this.db.run(sql, params, function (err) {
+        if (err) return reject(err);
+        resolve({ lastID: this.lastID, changes: this.changes });
+      });
+    });
+  }
+
+  _dbAll(sql, params = []) {
+    return new Promise((resolve, reject) => {
+      this.db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows || [])));
+    });
   }
 
   // 既に送信済みのマイルストーンを読み込み
   loadSentMilestones() {
     const today = this.getTodayString();
-    return new Promise((resolve) => this.db.all(
+    return this._dbAll(
       `SELECT title FROM notifications 
        WHERE platform = 'milestone' 
        AND status = 'success'
        AND DATE(created_at, 'localtime') = ?`,
       [today],
-      (err, rows) => {
-        if (err) {
-          console.error('マイルストーン履歴読み込みエラー:', err);
-          return resolve();
-        }
-        rows.forEach(row => {
-          this.sentMilestones.add(row.title);
-        });
-        console.log(`📅 本日送信済みマイルストーン: ${this.sentMilestones.size}件`);
-        resolve();
-      }
-    ));
+    ).then((rows) => {
+      rows.forEach(row => {
+        this.sentMilestones.add(row.title);
+      });
+      console.log(`📅 本日送信済みマイルストーン: ${this.sentMilestones.size}件`);
+    }).catch((err) => {
+      console.error('マイルストーン履歴読み込みエラー:', err);
+    });
+  }
+
+  // 失敗後の再試行が許可されているか（バックオフ中・上限到達なら false）
+  _retryAllowed(title, now = Date.now()) {
+    const state = this.failureState.get(title);
+    if (!state) return true;
+    if (state.attempts >= this.maxAttemptsPerDay) return false;
+    return now >= state.nextAttemptAt;
+  }
+
+  _recordFailure(title, now = Date.now()) {
+    const prev = this.failureState.get(title);
+    const attempts = (prev ? prev.attempts : 0) + 1;
+    const delay = Math.min(this.retryMaxDelayMs, this.retryBaseDelayMs * 2 ** (attempts - 1));
+    this.failureState.set(title, { attempts, nextAttemptAt: now + delay });
+    if (attempts >= this.maxAttemptsPerDay) {
+      console.error(`⛔ ${title}: 送信失敗が ${attempts} 回に達したため本日の再試行を停止します`);
+    } else {
+      console.warn(`🔁 ${title}: 送信失敗（${attempts}回目）。${Math.round(delay / 60000)}分後に再試行します`);
+    }
   }
 
   getTodayString() {
@@ -114,27 +161,40 @@ class MilestoneScheduler {
   }
 
   // 通知を送信
-  sendMilestoneNotification(milestone) {
-    return new Promise((resolve) => {
-      // メモリ上での早期重複チェック
-      if (this.sentMilestones.has(milestone.title)) {
-        console.log(`⏭️  スキップ（メモリ上送信済み）: ${milestone.title}`);
-        return resolve();
-      }
+  // 戻り値の Promise は必ず resolve する（例外は内部でログに残す）。
+  async sendMilestoneNotification(milestone) {
+    // メモリ上での早期重複チェック
+    if (this.sentMilestones.has(milestone.title)) {
+      console.log(`⏭️  スキップ（メモリ上送信済み）: ${milestone.title}`);
+      return;
+    }
+    if (!this._retryAllowed(milestone.title)) {
+      return; // バックオフ中または本日の試行上限
+    }
 
-      const payload = {
-        title: milestone.title,
-        body: milestone.body,
-        url: './',
-        icon: '/icon.webp'
-      };
-      
-      const today = this.getTodayString();
-      const self = this;
+    const payload = {
+      title: milestone.title,
+      body: milestone.body,
+      url: './',
+      icon: '/icon.webp'
+    };
+    
+    const today = this.getTodayString();
+    let notificationId = null;
+    let delivered = false;
+
+    try {
+      // クラッシュ等で残った古い送信中予約を掃除（履歴に残し続けない）
+      await this._dbRun(
+        `DELETE FROM notifications
+         WHERE platform = 'milestone' AND title = ? AND status = 'sending'
+           AND created_at <= datetime('now', ?)`,
+        [payload.title, `-${this.staleSendingMinutes} minutes`],
+      );
 
       // 送信中の予約を作り、送信成功後に success へ更新する。
       // 送信前に success を記録すると、Push 障害時に再送できなくなる。
-      this.db.run(
+      const inserted = await this._dbRun(
         `INSERT INTO notifications (title, body, url, icon, platform, status)
          SELECT ?, ?, ?, ?, ?, ?
          WHERE NOT EXISTS (
@@ -142,69 +202,77 @@ class MilestoneScheduler {
            WHERE platform = 'milestone' 
              AND title = ? 
              AND DATE(created_at, 'localtime') = ?
-             AND (status = 'success' OR
-                  (status = 'sending' AND created_at > datetime('now', '-5 minutes')))
+             AND status IN ('success', 'sending')
          )`,
         [payload.title, payload.body, payload.url, payload.icon, 'milestone', 'sending', payload.title, today],
-        function (err) {
-          if (err) {
-            console.error('マイルストーン履歴保存エラー:', err);
-            return resolve();
-          }
-
-          const notificationId = this.lastID;
-          // this.changes が 0 の場合、別プロセスの送信成功または送信中なのでスキップ
-          if (this.changes === 0) {
-            console.log(`⏭️  スキップ（DB挿入済み、他プロセスで処理）: ${milestone.title}`);
-            return resolve();
-          }
-
-          // 挿入に成功したプロセスのみ、全購読者に送信
-          self.db.all(
-            'SELECT client_id, subscription_json, settings_json FROM subscriptions',
-            [],
-            async (err, rows) => {
-              if (err) {
-                console.error('購読者取得エラー:', err);
-                return resolve();
-              }
-
-              let sentCount = 0;
-              let eligibleCount = 0;
-              for (const row of rows) {
-                try {
-                  const subscription = JSON.parse(row.subscription_json);
-                  const settings = row.settings_json ? JSON.parse(row.settings_json) : {};
-
-                  // milestone 通知の設定（デフォルトはON）
-                  if (settings.milestone === false) {
-                    continue;
-                  }
-                  eligibleCount++;
-
-                  const sent = await self.sendPushNotification(subscription, payload);
-                  if (sent) sentCount++;
-                } catch (e) {
-                  console.error(`送信エラー (client: ${row.client_id}):`, e.message);
-                }
-              }
-
-              console.log(`✅ ${milestone.title}: ${sentCount}/${rows.length}人に送信完了`);
-              const finalStatus = eligibleCount === 0 || sentCount > 0 ? 'success' : 'failed';
-              self.db.run(
-                "UPDATE notifications SET status = ? WHERE id = ? AND status = 'sending'",
-                [finalStatus, notificationId],
-                (updateErr) => {
-                  if (updateErr) console.error('マイルストーン履歴更新エラー:', updateErr);
-                  if (finalStatus === 'success') self.sentMilestones.add(milestone.title);
-                  resolve();
-                },
-              );
-            }
-          );
-        }
       );
-    });
+
+      // changes が 0 の場合、別プロセスの送信成功または送信中なのでスキップ
+      if (inserted.changes === 0) {
+        console.log(`⏭️  スキップ（DB挿入済み、他プロセスで処理）: ${milestone.title}`);
+        return;
+      }
+      notificationId = inserted.lastID;
+
+      // 挿入に成功したプロセスのみ、全購読者に送信
+      const rows = await this._dbAll(
+        'SELECT client_id, subscription_json, settings_json FROM subscriptions',
+      );
+
+      let sentCount = 0;
+      let eligibleCount = 0;
+      for (const row of rows) {
+        try {
+          const subscription = JSON.parse(row.subscription_json);
+          const settings = row.settings_json ? JSON.parse(row.settings_json) : {};
+
+          // milestone 通知の設定（デフォルトはON）
+          if (settings.milestone === false) {
+            continue;
+          }
+          eligibleCount++;
+
+          const sent = await this.sendPushNotification(subscription, payload);
+          if (sent) sentCount++;
+        } catch (e) {
+          console.error(`送信エラー (client: ${row.client_id}):`, e && e.message ? e.message : e);
+        }
+      }
+
+      console.log(`✅ ${milestone.title}: ${sentCount}/${rows.length}人に送信完了`);
+      if (eligibleCount > 0 && sentCount === 0) {
+        throw new Error('push delivery failed for all eligible subscribers');
+      }
+
+      // 1件以上届いた（または対象者なし）時点で再送はしない
+      delivered = true;
+      this.sentMilestones.add(milestone.title);
+      this.failureState.delete(milestone.title);
+      await this._dbRun(
+        "UPDATE notifications SET status = 'success' WHERE id = ? AND status = 'sending'",
+        [notificationId],
+      );
+    } catch (err) {
+      if (delivered) {
+        // Push は届いているので予約行は消さない（再送による重複通知を避ける）
+        console.error('マイルストーン履歴更新エラー:', err);
+      } else {
+        console.error(`マイルストーン送信エラー (${milestone.title}):`, err && err.message ? err.message : err);
+        this._recordFailure(milestone.title);
+      }
+    } finally {
+      // 送信できなかった予約行は削除する（failed/sending 行を履歴・RSS に残さない）
+      if (notificationId !== null && !delivered) {
+        try {
+          await this._dbRun(
+            "DELETE FROM notifications WHERE id = ? AND status = 'sending'",
+            [notificationId],
+          );
+        } catch (delErr) {
+          console.error('マイルストーン予約削除エラー:', delErr);
+        }
+      }
+    }
   }
 
   // Push通知を送信
@@ -258,8 +326,11 @@ class MilestoneScheduler {
     
     // 日付が変わったらリセット
     if (this.lastCheckedDate !== today) {
-      console.log(`📅 日付変更: ${this.lastCheckedDate} → ${today}`);
+      if (this.lastCheckedDate !== null) {
+        console.log(`📅 日付変更: ${this.lastCheckedDate} → ${today}`);
+      }
       this.sentMilestones.clear();
+      this.failureState.clear();
       await this.loadSentMilestones();
       this.lastCheckedDate = today;
     }
@@ -298,25 +369,46 @@ class MilestoneScheduler {
   }
 
   // スケジューラー開始
-  async start() {
-    if (this.intervalId) return;
+  // 二重起動防止フラグは await より前に同期的に立てる。
+  // 初回チェックが失敗しても定期実行は登録する。start() 中に stop() されたら登録しない。
+  start() {
+    if (this.started) return this.startPromise || Promise.resolve();
+    this.started = true;
+    const token = ++this.runToken;
     console.log('🚀 マイルストーン通知スケジューラー起動');
-    await this.sentMilestonesReady;
-    // 起動時に即座にチェック
-    await this.checkMilestones();
-    
-    // 定期実行
-    this.intervalId = setInterval(() => {
-      this.checkMilestones().catch((err) => {
-        console.error('マイルストーン定期チェックエラー:', err);
-      });
-    }, this.checkInterval);
+
+    this.startPromise = (async () => {
+      // 起動時に即座にチェック
+      try {
+        await this.checkMilestones();
+      } catch (err) {
+        console.error('マイルストーン初回チェックエラー:', err);
+      }
+
+      // 待っている間に stop()（または stop() → start()）された場合は何もしない
+      if (!this.started || token !== this.runToken || this.intervalId) return;
+
+      // 定期実行
+      this.intervalId = setInterval(() => {
+        this.checkMilestones().catch((err) => {
+          console.error('マイルストーン定期チェックエラー:', err);
+        });
+      }, this.checkInterval);
+    })();
+    return this.startPromise;
   }
 
-  // スケジューラー停止
+  // スケジューラー停止（start() の初回チェック中に呼ばれても以後のタイマー登録を止める）
   stop() {
+    const wasRunning = this.started || this.intervalId;
+    this.started = false;
+    this.runToken++;
+    this.startPromise = null;
     if (this.intervalId) {
       clearInterval(this.intervalId);
+      this.intervalId = null;
+    }
+    if (wasRunning) {
       console.log('⏹️  マイルストーン通知スケジューラー停止');
     }
   }
