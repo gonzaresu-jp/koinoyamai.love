@@ -22,8 +22,14 @@ const YTDLP_PATH = process.env.YTDLP_PATH || 'yt-dlp';
 // メディアDLの安全制限（issue #283）: 許可ホスト・リダイレクト回数・サイズ上限
 const MEDIA_HOST_SUFFIX = 'twimg.com';
 const MAX_MEDIA_REDIRECTS = 3;
-const MAX_IMAGE_BYTES = Math.max(1, parseInt(process.env.TWITTER_MEDIA_MAX_IMAGE_BYTES || '20', 10)) * 1024 * 1024;
-const MAX_VIDEO_BYTES_MB = Math.max(1, parseInt(process.env.TWITTER_MEDIA_MAX_VIDEO_MB || '200', 10));
+// 上限は環境変数で MB 指定し、内部ではバイトに統一する。非数値・0以下・非有限値は既定値へフォールバックする（fail-open 防止）。
+function mediaLimitBytesFromMb(value, fallbackMb) {
+  const n = Number(value);
+  const mb = Number.isFinite(n) && n > 0 ? n : fallbackMb;
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, Math.floor(mb * 1024 * 1024)));
+}
+const MAX_IMAGE_BYTES = mediaLimitBytesFromMb(process.env.TWITTER_MEDIA_MAX_IMAGE_MB, 20);
+const MAX_VIDEO_BYTES = mediaLimitBytesFromMb(process.env.TWITTER_MEDIA_MAX_VIDEO_MB, 200);
 
 // DB参照（外部から注入）
 let _db = null;
@@ -322,7 +328,7 @@ function downloadVideoWithYtdlp(tweetUrl, destDir, tweetId) {
       '-o', outputTemplate,
       '--no-playlist',
       '--format', 'best[ext=mp4]/best',
-      '--max-filesize', `${MAX_VIDEO_BYTES_MB}M`,
+      '--max-filesize', String(MAX_VIDEO_BYTES),
       '--socket-timeout', '30',
       '--retries', '3',
       tweetUrl
@@ -587,6 +593,7 @@ module.exports = {
   getMediaCount,
   getMediaStats,
   isAllowedMediaHost,
+  mediaLimitBytesFromMb,
   getMediaDir,
   MEDIA_BASE_DIR
 };

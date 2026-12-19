@@ -13,6 +13,7 @@ const vectordb = require("../services/vectordb");
 const aiQuota = require("../services/ai-quota");
 const aiClient = require("../services/ai-client");
 const { dbGet, dbRun, dbAll } = require("./user-helpers");
+const { getArchiveSnapshot } = require("../services/archive-snapshot");
 
 const KNOWLEDGE_FILE = process.env.KNOWLEDGE_FILE || path.join(__dirname, "..", "rag-knowledge.json");
 function loadKnowledge() {
@@ -489,6 +490,38 @@ function sourceLine(hit) {
   return `[${p.platform || "通知"}] ${p.title || ""}${p.body ? `: ${p.body}` : ""}${p.url ? ` ${p.url}` : ""}`;
 }
 
+// 公開RAGでは、公開アーカイブ一覧に存在する動画の要約だけを扱う。
+// スナップショットが無い場合は公開カタログを確認できないため、minutesを全件除外してfail-closedにする。
+// スナップショットは更新時に別オブジェクトへ差し替わるので、オブジェクト単位で Set をメモ化する。
+const publicVideoIdsBySnapshot = new WeakMap();
+function getPublicArchiveVideoIds() {
+  try {
+    const snapshot = getArchiveSnapshot();
+    if (!snapshot || typeof snapshot !== "object" || !Array.isArray(snapshot.videos)) return null;
+    const memo = publicVideoIdsBySnapshot.get(snapshot);
+    if (memo) return memo;
+    const ids = new Set(
+      snapshot.videos
+        .map((v) => v && v.video_id)
+        .filter((id) => VIDEO_ID_RE.test(String(id || "")))
+        .map((id) => String(id))
+    );
+    publicVideoIdsBySnapshot.set(snapshot, ids);
+    return ids;
+  } catch (e) {
+    console.warn("[rag] public archive snapshot unavailable:", e?.message || e);
+    return null;
+  }
+}
+
+function filterPublicRagHits(hits, publicVideoIds) {
+  return (Array.isArray(hits) ? hits : []).filter((h) => {
+    if (h?.payload?.source !== "minutes") return true;
+    const videoId = h.payload.video_id;
+    return publicVideoIds !== null && publicVideoIds.has(String(videoId || ""));
+  });
+}
+
 // セッションに保存された「だーりんのお願い・好み」(R18用)をシステムプロンプトのブロックに組み立てる。
 // prefs は { likes:[], dislikes:[], scene:"", call:"" } 形式を想定（タグが無い要素はスキップ）。
 function sessionPrefsBlock(prefs) {
@@ -642,9 +675,10 @@ function register(app, db, opts = {}) {
     try {
       const vec = await embeddings.embedQuery(q);
       const hits = await vectordb.search(vec, k, filter);
+      const visibleHits = filterPublicRagHits(hits, getPublicArchiveVideoIds());
       res.json({
         query: q,
-        results: hits.map(h => ({ score: h.score, source: h.payload?.source, ...h.payload })),
+        results: visibleHits.map(h => ({ score: h.score, source: h.payload?.source, ...h.payload })),
       });
     } catch (e) {
       console.error("[/api/search] error:", e?.message);
@@ -672,11 +706,13 @@ function register(app, db, opts = {}) {
         vectordb.search(vec, ASK_TOPK),
       ]);
       console.log(`[ask] retrieval=${Date.now() - tRet0}ms`);
-      const hitLines = hits.map((h, i) => `${i + 1}. ${sourceLine(h)}`).join("\n");
+      const publicVideoIds = allowR18Only === true ? null : getPublicArchiveVideoIds();
+      const visibleHits = allowR18Only === true ? hits : filterPublicRagHits(hits, publicVideoIds);
+      const hitLines = visibleHits.map((h, i) => `${i + 1}. ${sourceLine(h)}`).join("\n");
 
       // minutes(配信要約)ヒット → parent-document(生字幕) を引用として補強
       // スコア閾値でふるい、video_id ごとに最良1件だけを選ぶ（同配信の重複引用ノイズを防止）
-      const minuteHits = hits
+      const minuteHits = visibleHits
         .filter(h => h.payload?.source === "minutes")
         .sort((a, b) => (b.score || 0) - (a.score || 0))
         .filter(h => (h.score || 0) >= MINUTES_PARENT_MIN_SCORE);
@@ -790,7 +826,7 @@ const r18Extra = r18
         let sessionTitle = null;
         if (sessionId && req.adminUser) {
           const srcJson = JSON.stringify(
-            hits.map(h => ({ score: h.score, source: h.payload?.source, title: h.payload?.title, section: h.payload?.section, url: h.payload?.url })).slice(0, 5)
+            visibleHits.map(h => ({ score: h.score, source: h.payload?.source, title: h.payload?.title, section: h.payload?.section, url: h.payload?.url })).slice(0, 5)
           );
           await dbRun(db,
             "INSERT INTO chat_messages (session_id, role, content, sources_json) VALUES (?,?,?,?)",
@@ -813,7 +849,7 @@ const r18Extra = r18
       const metaPayload = () => ({
         question,
         upcoming: upcoming.map(e => ({ title: e.title, start_time: e.start_time, time_period: e.time_period, url: e.url })),
-        sources: hits.map(h => ({ score: h.score, source: h.payload?.source, title: h.payload?.title, section: h.payload?.section, url: h.payload?.url })),
+        sources: visibleHits.map(h => ({ score: h.score, source: h.payload?.source, title: h.payload?.title, section: h.payload?.section, url: h.payload?.url })),
         transcripts: transcriptHits.map(h => ({ title: h.title, stream_date_jst: h.stream_date_jst, start: h.start, url: h.url, text: (h.text || "").slice(0, 200) })),
         minutes: parents.map(p => ({ title: p.title, stream_date_jst: p.stream_date_jst, section: p.section, start_ms: p.start_ms, url: p.url, text: p.text })),
       });
@@ -1238,4 +1274,4 @@ const r18Extra = r18
   });
 }
 
-module.exports = { register };
+module.exports = { register, filterPublicRagHits };

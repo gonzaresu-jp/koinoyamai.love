@@ -42,6 +42,30 @@ module.exports = {
         /if \(includeDeleted === true\) params\.include_deleted = "1"/.test(ragSrc) &&
         !/include_deleted: \"1\"/.test(ragSrc)
     );
+    const rag = require(path.join(projectDir, "routes", "rag.js"));
+    const publicVideoIds = new Set(["abcdefghijk"]);
+    const publicHitFilter = rag.filterPublicRagHits([
+      { payload: { source: "minutes", video_id: "abcdefghijk" } },
+      { payload: { source: "minutes", video_id: "deleted12345" } },
+      { payload: { source: "notifications", video_id: "deleted12345" } },
+    ], publicVideoIds);
+    ok(
+      "公開RAGは公開カタログ外の minutes ヒットを除外する",
+      publicHitFilter.length === 2 &&
+        publicHitFilter.some((h) => h.payload.source === "minutes" && h.payload.video_id === "abcdefghijk") &&
+        publicHitFilter.some((h) => h.payload.source === "notifications")
+    );
+    ok(
+      "公開カタログ未取得時は minutes ヒットを fail-closed で除外する",
+      rag.filterPublicRagHits([{ payload: { source: "minutes", video_id: "abcdefghijk" } }], null).length === 0
+    );
+    ok(
+      "公開 /api/search と /api/ask の minutes 参照は公開カタログで絞り込んだヒットを使う",
+      /filterPublicRagHits\(hits, getPublicArchiveVideoIds\(\)\)/.test(ragSrc) &&
+        /const visibleHits = allowR18Only === true \? hits : filterPublicRagHits\(hits, publicVideoIds\)/.test(ragSrc) &&
+        /const minuteHits = visibleHits\s*\.filter/.test(ragSrc) &&
+        !/const minuteHits = hits\b/.test(ragSrc)
+    );
     ok(
       "ローカルLLM経路へ外部プロバイダ用キーを送らない",
       /apiKey: process\.env\.RAG_CHAT_LOCAL_API_KEY \|\| ""/.test(ragSrc)
@@ -137,6 +161,25 @@ module.exports = {
       "yt-dlp の TLS 検証無効化を除去しサイズ上限を設定",
       !mediaSrc.includes("--no-check-certificates") && mediaSrc.includes("--max-filesize")
     );
+    const MiB = 1024 * 1024;
+    ok(
+      "メディアサイズ上限は MB 指定をバイトへ換算し、非数値・0以下・非有限値は既定値へフォールバック",
+      ms.mediaLimitBytesFromMb("20", 1) === 20 * MiB &&
+        ms.mediaLimitBytesFromMb("1.5", 1) === Math.floor(1.5 * MiB) &&
+        ms.mediaLimitBytesFromMb(undefined, 20) === 20 * MiB &&
+        ms.mediaLimitBytesFromMb("", 20) === 20 * MiB &&
+        ms.mediaLimitBytesFromMb("abc", 20) === 20 * MiB &&
+        ms.mediaLimitBytesFromMb("0", 20) === 20 * MiB &&
+        ms.mediaLimitBytesFromMb("-5", 20) === 20 * MiB &&
+        ms.mediaLimitBytesFromMb("Infinity", 200) === 200 * MiB &&
+        Number.isSafeInteger(ms.mediaLimitBytesFromMb("1e300", 20))
+    );
+    ok(
+      "メディア上限の環境変数名は MB 単位で統一（BYTES 名で MB 換算しない）",
+      !mediaSrc.includes("TWITTER_MEDIA_MAX_IMAGE_BYTES") &&
+        mediaSrc.includes("TWITTER_MEDIA_MAX_IMAGE_MB") &&
+        /'--max-filesize', String\(MAX_VIDEO_BYTES\)/.test(mediaSrc)
+    );
 
     // ===== SEC-15: 運用スクリプトの Bot トークンを -K 経由に =====
     const opsDir = path.join(projectDir, "scripts", "ops");
@@ -161,6 +204,7 @@ module.exports = {
 
     // ===== SEC-13: status Worker /api/summary の短い共有キャッシュ =====
     const mod = await import(pathToFileURL(path.join(projectDir, "workers", "status", "src", "index.js")).href);
+    mod.resetSummaryCacheForTest();
     ok(
       "summary キャッシュ TTL が 10〜15 秒",
       mod.SUMMARY_CACHE_TTL_MS >= 10000 && mod.SUMMARY_CACHE_TTL_MS <= 15000
@@ -188,7 +232,25 @@ module.exports = {
     await mod.handleRequest(new Request(summaryUrl), cacheEnv, {}, { fetch: countingFetch, now: t0 });
     await mod.handleRequest(new Request(summaryUrl), cacheEnv, {}, { fetch: countingFetch, now: new Date(t0.getTime() + 3000) });
     ok("同一 isolate 内 3 秒後の再リクエストはオリジンへ再 fetch しない", fetchCount === 4, `fetchCount=${fetchCount}`);
+    const headRes = await mod.handleRequest(new Request(summaryUrl, { method: "HEAD" }), cacheEnv, {}, { fetch: countingFetch, now: new Date(t0.getTime() + 3000) });
+    ok("/api/summary のキャッシュヒットでも HEAD は空ボディ", headRes.status === 200 && (await headRes.text()) === "", `fetchCount=${fetchCount}`);
     await mod.handleRequest(new Request(summaryUrl), cacheEnv, {}, { fetch: countingFetch, now: new Date(t0.getTime() + 20000) });
     ok("TTL 超過後は再 fetch する", fetchCount === 8, `fetchCount=${fetchCount}`);
+    mod.resetSummaryCacheForTest();
+    let concurrentFetchCount = 0;
+    const delayedFetch = async (url) => {
+      concurrentFetchCount++;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return countingFetch(url);
+    };
+    let waitUntilCount = 0;
+    const waitCtx = { waitUntil: () => { waitUntilCount++; } };
+    await Promise.all([
+      mod.handleRequest(new Request(summaryUrl), cacheEnv, waitCtx, { fetch: delayedFetch, now: t0 }),
+      mod.handleRequest(new Request(summaryUrl), { ...cacheEnv }, waitCtx, { fetch: delayedFetch, now: t0 }),
+    ]);
+    ok("同一オリジンの同時リクエストは in-flight を共有する（env 参照が別でも共有）", concurrentFetchCount === 4, `fetchCount=${concurrentFetchCount}`);
+    ok("in-flight の起点リクエストは waitUntil で取得完了まで保持する", waitUntilCount === 1, `waitUntil=${waitUntilCount}`);
+    mod.resetSummaryCacheForTest();
   },
 };

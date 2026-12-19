@@ -17,7 +17,20 @@ export const MAX_RECENT_ENTRIES = 288;
 export const MAX_DAILY_DAYS = 30;
 // /api/summary はオリジンへ4本のリクエストを飛ばすため、 isolate 内で短時間だけ共有キャッシュする（issue #283）
 export const SUMMARY_CACHE_TTL_MS = 12 * 1000;
-const summaryCacheByEnv = new WeakMap();
+// Workers の env オブジェクト参照はリクエスト間で同一とは限らないため、origin URLをキーにする。
+const summaryCacheByOrigin = new Map();
+const summaryInFlightByOrigin = new Map();
+
+function normalizeOriginBaseUrl(env) {
+  let baseUrl = String(env?.ORIGIN_BASE_URL || "https://koinoyamai.love");
+  while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
+  return baseUrl;
+}
+
+export function resetSummaryCacheForTest() {
+  summaryCacheByOrigin.clear();
+  summaryInFlightByOrigin.clear();
+}
 // 計画メンテナンス（事前告知＋実施中表示＋稼働率への不算入）
 export const MAINTENANCE_WINDOWS = Object.freeze([
   Object.freeze({
@@ -210,10 +223,7 @@ async function fetchJsonEndpoint(url, fetchImpl, timeoutMs) {
 }
 
 export async function fetchOriginBundle(env, fetchImpl = globalThis.fetch, timeoutMs = LIVE_FETCH_TIMEOUT_MS, nowMs = Date.now()) {
-  let baseUrl = String(env?.ORIGIN_BASE_URL || "https://koinoyamai.love");
-  while (baseUrl.endsWith("/")) {
-    baseUrl = baseUrl.slice(0, -1);
-  }
+  const baseUrl = normalizeOriginBaseUrl(env);
   const [healthRes, sysRes, scraperRes, aiRes] = await Promise.all([
     fetchJsonEndpoint(`${baseUrl}/api/health`, fetchImpl, timeoutMs),
     fetchJsonEndpoint(`${baseUrl}/api/system-info`, fetchImpl, timeoutMs),
@@ -403,7 +413,7 @@ async function serveAsset(assetPath, request, env, extraHeaders = {}) {
   return withSecurityHeaders(res, extraHeaders);
 }
 
-export async function handleRequest(request, env, _ctx, deps = {}) {
+export async function handleRequest(request, env, ctx, deps = {}) {
   const fetchImpl = deps.fetch || globalThis.fetch;
   const nowDate = deps.now ? new Date(deps.now) : new Date();
   const url = new URL(request.url);
@@ -481,70 +491,82 @@ export async function handleRequest(request, env, _ctx, deps = {}) {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405);
     }
-    // 同一 isolate・同一 env の短時間の応答を使い回し、オリジンへの4本の fetch を抑える（issue #283）。
+    // 同一 isolate・同一オリジンの短時間の応答を使い回し、オリジンへの4本の fetch を抑える（issue #283）。
     // 時刻は deps.now（テスト注入）も使うので、テストが異なる now でキャッシュを汚すことはない。
     const nowMs = nowDate.getTime();
-    const cached = summaryCacheByEnv.get(env);
+    const cacheKey = normalizeOriginBaseUrl(env);
+    const cached = summaryCacheByOrigin.get(cacheKey);
     if (cached && nowMs >= cached.at && nowMs - cached.at < SUMMARY_CACHE_TTL_MS) {
-      return withSecurityHeaders(
-        new Response(JSON.stringify(cached.payload), {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json; charset=UTF-8",
-            "Cache-Control": "no-store",
-          },
-        })
-      );
+      return summaryResponse(request, cached.payload);
     }
-    const [state, bundle] = await Promise.all([
-      readKvState(env),
-      fetchOriginBundle(env, fetchImpl, LIVE_FETCH_TIMEOUT_MS, nowMs),
-    ]);
-    const snap = state.lastSnapshot || {};
-    const usingSnapshot = {
-      systemInfo: !bundle.systemInfoOk && Boolean(snap.systemInfo),
-      scraperStatus: !bundle.scraperStatusOk && Boolean(snap.scraperStatus),
-      aiUsage: !bundle.aiUsageOk && Boolean(snap.aiUsage),
-    };
+    let summaryPromise = summaryInFlightByOrigin.get(cacheKey);
+    if (!summaryPromise) {
+      summaryPromise = (async () => {
+        const [state, bundle] = await Promise.all([
+          readKvState(env),
+          fetchOriginBundle(env, fetchImpl, LIVE_FETCH_TIMEOUT_MS, nowMs),
+        ]);
+        const snap = state.lastSnapshot || {};
+        const usingSnapshot = {
+          systemInfo: !bundle.systemInfoOk && Boolean(snap.systemInfo),
+          scraperStatus: !bundle.scraperStatusOk && Boolean(snap.scraperStatus),
+          aiUsage: !bundle.aiUsageOk && Boolean(snap.aiUsage),
+        };
 
-    const payload = {
-      ok: true,
-      live: bundle.healthOk,
-      overallStatus: bundle.overallStatus,
-      maintenance: maintenanceState(nowDate.getTime()),
-      checkedAt: nowDate.toISOString(),
-      latencyMs: bundle.latencyMs,
-      originError: bundle.originError,
-      snapshotAt:
-        (!bundle.healthOk || usingSnapshot.systemInfo || usingSnapshot.scraperStatus || usingSnapshot.aiUsage)
-          ? snap.at || null
-          : null,
-      usingSnapshot,
-      data: {
-        health: bundle.healthOk ? bundle.health : snap.health || null,
-        systemInfo: bundle.systemInfoOk ? bundle.systemInfo : snap.systemInfo || null,
-        scraperStatus: bundle.scraperStatusOk ? bundle.scraperStatus : snap.scraperStatus || null,
-        aiUsage: bundle.aiUsageOk ? bundle.aiUsage : snap.aiUsage || null,
-      },
-      history: buildHistorySummary(state),
-    };
-    summaryCacheByEnv.set(env, { at: nowMs, payload });
-
-    if (request.method === "HEAD") {
-      return withSecurityHeaders(
-        new Response(null, {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json; charset=UTF-8",
-            "Cache-Control": "no-store",
+        const payload = {
+          ok: true,
+          live: bundle.healthOk,
+          overallStatus: bundle.overallStatus,
+          maintenance: maintenanceState(nowDate.getTime()),
+          checkedAt: nowDate.toISOString(),
+          latencyMs: bundle.latencyMs,
+          originError: bundle.originError,
+          snapshotAt:
+            (!bundle.healthOk || usingSnapshot.systemInfo || usingSnapshot.scraperStatus || usingSnapshot.aiUsage)
+              ? snap.at || null
+              : null,
+          usingSnapshot,
+          data: {
+            health: bundle.healthOk ? bundle.health : snap.health || null,
+            systemInfo: bundle.systemInfoOk ? bundle.systemInfo : snap.systemInfo || null,
+            scraperStatus: bundle.scraperStatusOk ? bundle.scraperStatus : snap.scraperStatus || null,
+            aiUsage: bundle.aiUsageOk ? bundle.aiUsage : snap.aiUsage || null,
           },
-        })
-      );
+          history: buildHistorySummary(state),
+        };
+        summaryCacheByOrigin.set(cacheKey, { at: nowMs, payload });
+        return payload;
+      })().finally(() => {
+        if (summaryInFlightByOrigin.get(cacheKey) === summaryPromise) {
+          summaryInFlightByOrigin.delete(cacheKey);
+        }
+      });
+      summaryInFlightByOrigin.set(cacheKey, summaryPromise);
+      // 他リクエストが同じ Promise を待つため、起点リクエストのクライアント切断で取得が打ち切られないよう完了まで保持する。
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(summaryPromise.catch(() => {}));
+      }
     }
-    return jsonResponse(payload, 200);
+    const payload = await summaryPromise;
+    return summaryResponse(request, payload);
   }
 
   return withSecurityHeaders(new Response("Not Found", { status: 404 }));
+}
+
+function summaryResponse(request, payload) {
+  if (request.method === "HEAD") {
+    return withSecurityHeaders(
+      new Response(null, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=UTF-8",
+          "Cache-Control": "no-store",
+        },
+      })
+    );
+  }
+  return jsonResponse(payload, 200);
 }
 
 export default {
