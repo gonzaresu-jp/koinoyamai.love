@@ -45,13 +45,14 @@ ERROR_PATTERNS="ERROR|Error:|error:|FATAL|fatal|Uncaught|uncaught|Exception|SQLI
 #     前回位置以上まで伸びた場合も含む） → 前回実行後に作られた最新のローテート済みファイルを
 #     記録位置から、それ以外の新しいローテート済みファイルは全体、現行ファイルは先頭から
 #   - 位置の記録が無い（初回・旧形式の状態ファイル） → 位置だけ記録し、その回は通知しない
+#   - ローテート済みファイルは pm2-logrotate の圧縮（compress）有効時の .log.gz も対象にする（#307）
 # 出力（タブ区切り・1 プロセス 1 行）: proc count prev_count baseline(0/1) 重大エラーの要約
 CRITICAL_PATTERNS="Uncaught|FATAL|SQLITE_BUSY|ECONNREFUSED|MODULE_NOT_FOUND|Cannot find module"
 
 scan_logs() {
     LA_DIR="$PM2_LOG_DIR" LA_PROCS="$PROCS" LA_STATE="$STATE_FILE" LA_TODAY="$TODAY" \
     LA_ERR="$ERROR_PATTERNS" LA_CRIT="$CRITICAL_PATTERNS" python3 -c '
-import glob, json, os, re, sys, tempfile, time
+import glob, gzip, json, os, re, sys, tempfile, time, zlib
 
 d = os.environ["LA_DIR"]
 state_path = os.environ["LA_STATE"]
@@ -66,12 +67,21 @@ except Exception:
     old = {}
 
 def read_from(path, offset):
+    # pm2-logrotate の compress 有効時、退避先は .log.gz になる（#307）。offset は圧縮前のバイト位置なので
+    # 展開しながら読み進めれば同じ位置から続きを読める。書き込み途中で末尾が欠けた .gz は読めた分だけ使う
+    opener = gzip.open if path.endswith(".gz") else open
+    chunks = []
     try:
-        with open(path, "rb") as f:
+        with opener(path, "rb") as f:
             f.seek(max(0, offset))
-            return f.read().decode("utf-8", "replace").splitlines()
-    except OSError:
-        return []
+            while True:
+                b = f.read1(1 << 16)  # read() だと末尾欠けの例外で読めた分まで捨てるため read1
+                if not b:
+                    break
+                chunks.append(b)
+    except (OSError, EOFError, zlib.error):
+        pass
+    return b"".join(chunks).decode("utf-8", "replace").splitlines()
 
 now = time.time()
 new_state = {}
@@ -88,7 +98,8 @@ for proc in os.environ["LA_PROCS"].split():
     lines = []
     if not baseline:
         rotated = []
-        for r in glob.glob(os.path.join(d, glob.escape(proc) + "-error__*.log")):
+        pattern = os.path.join(d, glob.escape(proc) + "-error__*.log")
+        for r in glob.glob(pattern) + glob.glob(pattern + ".gz"):
             try:
                 rs = os.stat(r)
             except OSError:

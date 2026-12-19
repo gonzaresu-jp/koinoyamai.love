@@ -126,5 +126,18 @@ printf 'Error: c1\nError: c2\nError: c3\nError: c4\nError: c5\nError: c6\n' >> "
 run
 ok "copytruncate 後に伸びても退避先の続き＋現行先頭を欠かさず 10 件" "$(t test "$(cnt)" = 10)"
 
+# 10. pm2-logrotate の圧縮（compress）有効時は退避先が .log.gz になる（#307）:
+#     圧縮済みの退避先の続き（4 件）＋現行全体（2 件）＝ 6 件。退避先にある重大エラーも通知する
+rm -f "$W/logs"/*; printf 'Uncaught gz-old\n' > "$L"; printf '{}\n' > "$W/state.json"
+run
+sleep 1
+printf 'Error: g1\nError: g2\nError: g3\nUncaught gz-critical\n' >> "$L"
+gzip -c "$L" > "$W/logs/mai-push-api-error__2026-12-23_00-00-00.log.gz"; : > "$L"
+printf 'Error: g4\nError: g5\n' >> "$L"
+run
+ok "圧縮済みの退避先（.log.gz）も続きから数える（6 件）" "$(t test "$(cnt)" = 6)"
+ok "圧縮済みの退避先にある重大エラーも通知する" "$(t desc_has 'gz-critical')"
+ok "圧縮済みの退避先でも前回までの重大エラーは再通知しない" "$(t bash -c "! grep -q 'gz-old' '$TEST_BODY'")"
+
 echo "[test-log-anomaly] $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
