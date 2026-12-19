@@ -60,12 +60,10 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             try {
                 val ms = com.yuzuki.mai_notification.AlarmScheduler.parseServerTime(startTime)
                 if (ms != null) {
-                    com.yuzuki.mai_notification.AlarmScheduler.registerEvent(
-                        applicationContext,
-                        remoteMessage.data["event_id"]?.toLongOrNull()
-                            ?: remoteMessage.messageId?.hashCode()?.toLong()
-                            ?: System.currentTimeMillis(),
-                        title, url, ms
+                    // サーバーは event_id を送らないため、AlarmScheduler 側で安定 ID を採番・永続化し、
+                    // cancelAll() / rescheduleFromServer() から確実に解除できるようにする
+                    com.yuzuki.mai_notification.AlarmScheduler.registerAdHocEvent(
+                        applicationContext, title, url, ms
                     )
                 }
             } catch (e: Exception) {
@@ -110,9 +108,11 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             else -> return null
         }
         val parsed = runCatching { android.net.Uri.parse(candidate) }.getOrNull() ?: return null
-        if (parsed.scheme !in setOf("http", "https") || parsed.userInfo != null ||
-            parsed.fragment != null) return null
-        return parsed.toString()
+        val scheme = parsed.scheme?.lowercase() ?: return null
+        // #fragment（アンカー・ハッシュルート）は正当なリンクにも使われるため許容する
+        if (scheme !in setOf("http", "https") || parsed.host.isNullOrEmpty() ||
+            parsed.userInfo != null) return null
+        return parsed.buildUpon().scheme(scheme).build().toString()
     }
 
     /**
@@ -227,9 +227,11 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             intent.putExtra("targetUrl", finalUrl)
         }
 
+        // 通知ごとに requestCode を変え、別の通知の PendingIntent（targetUrl）を上書き・消費しないようにする
+        val notifId = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
         val pendingIntent = PendingIntent.getActivity(
-            this, 0, intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
+            this, notifId, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
         val notificationBuilder = NotificationCompat.Builder(this, channelId)
@@ -301,7 +303,6 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         // 通知を表示
-        val notifId = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
         Log.d("FCM", "posting notification id=$notifId channel=$channelId")
         notificationManager.notify(notifId, notificationBuilder.build())
         Log.d("FCM", "notification posted successfully")

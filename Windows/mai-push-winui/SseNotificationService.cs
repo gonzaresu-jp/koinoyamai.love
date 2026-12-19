@@ -91,7 +91,8 @@ internal sealed class SseNotificationService : IDisposable
 
         while (!ct.IsCancellationRequested)
         {
-            var connectedAt = DateTime.UtcNow;
+            // 接続確立（2xx 応答）できた時刻。確立前に失敗した場合は null のまま
+            DateTime? connectedAt = null;
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, $"{BaseUrl}/api/events/stream");
@@ -154,10 +155,12 @@ internal sealed class SseNotificationService : IDisposable
                 _faultLog.Report("SseNotificationService.Stream", ex.Message);
             }
 
-            if (DateTime.UtcNow - connectedAt >= TimeSpan.FromSeconds(30)) retryMs = 5000;
+            // 30 秒以上安定して接続できていた場合だけバックオフを初期値に戻す
+            if (connectedAt is { } since && DateTime.UtcNow - since >= TimeSpan.FromSeconds(30)) retryMs = 5000;
+            var delayMs = retryMs;
             retryMs = Math.Min(retryMs * 2, 60_000);
-            var jitter = Random.Shared.Next(0, Math.Max(1000, retryMs / 5));
-            try { await Task.Delay(retryMs + jitter, ct).ConfigureAwait(false); }
+            var jitter = Random.Shared.Next(0, Math.Max(1000, delayMs / 5));
+            try { await Task.Delay(delayMs + jitter, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             continue;
         }

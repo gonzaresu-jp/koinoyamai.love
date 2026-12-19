@@ -226,21 +226,23 @@ class MainActivity : AppCompatActivity() {
                 if (scheme == "http" || scheme == "https") {
                     // iframe（サブフレーム）はWebView内で読む
                     if (!request.isForMainFrame) return false
-                    // 自サイト（*.koinoyamai.love）とログインフローはアプリ内ブラウザのまま
-                    if (isOwnSite(uri) || isAuthHost(uri.host)) return false
-                    // 外部はOSに委譲。開けなかった時だけWebViewで読む
-                    return openExternal(uri.toString())
+                    // 自サイト（https://*.koinoyamai.love）とログインフローはアプリ内ブラウザのまま
+                    if (isOwnSite(uri) || isAuthHost(uri)) return false
+                    // 外部はOSに委譲する。開けなかった場合・拒否した場合も WebView では読まない
+                    //（MaiApp ブリッジを持つ WebView に信頼境界外のページを載せないため）
+                    openExternal(uri.toString())
+                    return true
                 }
 
                 // data: / about: / blob: / javascript: などはWebViewに任せる
                 if (scheme == null || scheme == "data" || scheme == "about" ||
                     scheme == "blob" || scheme == "javascript"
                 ) return false
-                if (scheme == "file") return true
 
-                // tel: / mailto: はOSに委譲する。intent: は構造化された外部起動を許可しない。
-                if (scheme == "intent") return true
-                return openExternal(uri.toString())
+                // tel: / mailto: はOSに委譲する。file: / intent: / その他のスキームは
+                // 外部起動もWebView内読み込みもせず遮断する。
+                if (scheme == "tel" || scheme == "mailto") openExternal(uri.toString())
+                return true
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -318,6 +320,8 @@ class MainActivity : AppCompatActivity() {
                 // その最初の遷移を横取りして shouldOverrideUrlLoading と同じ振り分けに流す
                 val holder = WebView(src.context)
                 holder.settings.javaScriptEnabled = true
+                holder.settings.allowFileAccess = false
+                holder.settings.allowContentAccess = false
                 holder.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: WebView?,
@@ -525,10 +529,12 @@ class MainActivity : AppCompatActivity() {
             uri.userInfo == null && uri.toString().none { it.code < 0x20 || it == '\\' }
     }
 
-    // ログイン（OAuth）に必要なホストかどうか
-    private fun isAuthHost(host: String?): Boolean {
-        val h = host?.lowercase() ?: return false
-        return h in AUTH_HOSTS
+    // ログイン（OAuth）に必要なホストかどうか（https・userinfo 無し・制御文字/バックスラッシュ無しに限る）
+    private fun isAuthHost(uri: Uri): Boolean {
+        val host = uri.host?.lowercase() ?: return false
+        return uri.scheme.equals("https", true) &&
+            host in AUTH_HOSTS &&
+            uri.userInfo == null && uri.toString().none { it.code < 0x20 || it == '\\' }
     }
 
     /**
@@ -544,26 +550,23 @@ class MainActivity : AppCompatActivity() {
 
         if (scheme == "http" || scheme == "https") {
             // 自サイトとログインフローはアプリ内ブラウザのまま（新タブは作らない）
-            if (isOwnSite(uri) || isAuthHost(uri.host)) {
+            if (isOwnSite(uri) || isAuthHost(uri)) {
                 web.loadUrl(url)
                 return true
             }
-            // 専用アプリもブラウザも無ければ、視認される既存WebViewで読む
-            //（shouldOverrideUrlLoading と同じ保険。受け皿は画面上に無いため読ませても見えない）
-            if (openExternal(url)) return true
-            web.loadUrl(url)
+            // 外部はOSに委譲する。開けなかった場合・拒否した場合も WebView では読まない
+            openExternal(url)
             return true
         }
 
-        // data: / about: / blob: / javascript: / file: は受け皿の WebView に任せる
+        // data: / about: / blob: / javascript: は受け皿の WebView に任せる
         if (scheme == null || scheme == "data" || scheme == "about" ||
             scheme == "blob" || scheme == "javascript"
         ) return false
-        if (scheme == "file") return true
 
-        if (scheme == "intent") return true
-        // tel: / mailto: はOSに委譲する。
-        return openExternal(url)
+        // tel: / mailto: はOSに委譲する。file: / intent: / その他のスキームは遮断する。
+        if (scheme == "tel" || scheme == "mailto") openExternal(url)
+        return true
     }
 
     // 振り分け完了後の受け皿を破棄する（まだ使われている場合は次回作成時に破棄される）
@@ -575,7 +578,8 @@ class MainActivity : AppCompatActivity() {
     /**
      * 外部リンクを開く。http(s) はまず専用アプリ（YouTube等）を優先し、
      * ブラウザしか使えないURLはブラウザ（または選択ダイアログ）で開く。
-     * どちらも開けなかったら false（= 読み込みを中断せずWebViewに任せる）。
+     * 開けなかった・拒否した場合は false を返すが、呼び出し側は WebView 内での読み込みに
+     * フォールバックしないこと（信頼境界外のページを WebView に載せない）。
      */
     private fun openExternal(url: String): Boolean {
         val uri = try { Uri.parse(url) } catch (e: Exception) {
