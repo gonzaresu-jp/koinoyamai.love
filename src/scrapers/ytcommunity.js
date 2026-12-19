@@ -139,6 +139,55 @@ function safeWriteJson(file, obj) {
    State
 ============================= */
 
+// 投稿 ID からクエリ・フラグメント・末尾スラッシュを除く（同じ投稿を別 ID と誤認しない）
+function normalizePostId(id) {
+  return String(id || '').split(/[?#]/)[0].replace(/\/+$/, '');
+}
+
+function normalizeKnown(known) {
+  const out = {};
+  if (!known || typeof known !== 'object') return out;
+  for (const [id, at] of Object.entries(known)) {
+    const key = normalizePostId(id);
+    if (key && !out[key]) out[key] = at;
+  }
+  return out;
+}
+
+// 状態形式:
+//   現行: { handles: { [handle]: { initialized, known } }, legacy?: { initialized, known } }
+//   旧形式: { initialized, known }（全ハンドル共有）/ さらに古い配列形式
+// 旧形式の known は legacy に退避し、まだ状態を持たないハンドルの初期値として引き継ぐ。
+// （引き継がないとデプロイ直後に全ハンドルが未初期化になり、取得失敗が重なると通知嵐になる）
+function migrateState(raw) {
+  if (Array.isArray(raw)) {
+    // 古い配列形式のキャッシュ(別スクリプト等の名残)をオブジェクト形式にマイグレーション
+    const known = {};
+    raw.forEach(p => {
+      if (p && p.postId) known[normalizePostId(p.postId)] = new Date().toISOString();
+    });
+    return { handles: {}, legacy: { initialized: false, known } };
+  }
+  if (!raw || typeof raw !== 'object') return { handles: {} };
+  const state = { ...raw };
+  if (!state.handles || typeof state.handles !== 'object' || Array.isArray(state.handles)) {
+    state.handles = {};
+  }
+  if (('known' in raw || 'initialized' in raw) && !state.legacy) {
+    state.legacy = { initialized: raw.initialized === true, known: raw.known };
+  }
+  delete state.known;
+  delete state.initialized;
+  if (state.legacy) {
+    state.legacy = { initialized: state.legacy.initialized === true, known: normalizeKnown(state.legacy.known) };
+  }
+  for (const [handle, hs] of Object.entries(state.handles)) {
+    const h = hs && typeof hs === 'object' ? hs : {};
+    state.handles[handle] = { ...h, initialized: h.initialized === true, known: normalizeKnown(h.known) };
+  }
+  return state;
+}
+
 function loadState() {
   if (stateCache) return stateCache;
 
@@ -148,24 +197,20 @@ function loadState() {
   }
 
   try {
-    const raw = JSON.parse(fs.readFileSync(stateFilePath));
-    if (Array.isArray(raw)) {
-      // 古い配列形式のキャッシュ(別スクリプト等の名残)をオブジェクト形式にマイグレーション
-      const known = {};
-      raw.forEach(p => {
-        if (p && p.postId) {
-          known[p.postId] = new Date().toISOString();
-        }
-      });
-      stateCache = { handles: { legacy: { initialized: false, known } } };
-    } else {
-      stateCache = raw || { handles: {} };
-    }
+    stateCache = migrateState(JSON.parse(fs.readFileSync(stateFilePath, 'utf8')));
   } catch (e) {
     stateCache = { handles: {} };
   }
-  
+
   return stateCache;
+}
+
+function getHandleState(state, handle) {
+  if (state.handles[handle]) return state.handles[handle];
+  if (state.legacy) {
+    return { initialized: state.legacy.initialized, known: { ...state.legacy.known } };
+  }
+  return { initialized: false, known: {} };
 }
 
 function markStateDirty() {
@@ -178,9 +223,10 @@ function flushState() {
   stateDirty = false;
 }
 
-setInterval(() => {
+const flushTimer = setInterval(() => {
   if (stateDirty) flushState();
 }, 60000);
+if (flushTimer.unref) flushTimer.unref();
 
 
 /* =============================
@@ -195,7 +241,9 @@ async function extractPostsFromDom(page) {
       const link = n.querySelector('a[href^="/post/"]');
       if (!link) return;
 
-      const id = link.href.split('/post/')[1];
+      // クエリ（?lc= 等）やフラグメントを除いた投稿 ID だけを使う
+      const id = (link.href.split('/post/')[1] || '').split(/[?#]/)[0].replace(/\/+$/, '');
+      if (!id) return;
 
       const content =
         n.querySelector('#content-text')?.innerText?.trim() || '';
@@ -249,7 +297,8 @@ async function fetchPosts(handle) {
     
     if (title.includes('ログイン') || title.includes('Sign in')) {
       ytLogger.warn('[YT] Blocked by login screen.');
-      return [];
+      // 空配列を返すと「投稿なし」と区別できず、未初期化のまま initialized になってしまう
+      throw new Error('blocked by login screen');
     }
 
     for (let i = 0; i < 4; i++) {
@@ -262,7 +311,8 @@ async function fetchPosts(handle) {
     return results;
   } catch (err) {
     ytLogger.error(`[YT] fetchPosts error for ${handle}:`, err);
-    return [];
+    // 取得失敗は呼び出し側（main.js）へ伝えて状態を更新させない
+    throw err;
   }
 }
 
@@ -271,12 +321,14 @@ async function fetchPosts(handle) {
    Poll
 ============================= */
 
-async function pollAndNotify(handle) {
+async function pollAndNotify(handle, { fetchPostsFn = fetchPosts } = {}) {
   const state = loadState();
   state.handles = state.handles && typeof state.handles === 'object' ? state.handles : {};
-  const handleState = state.handles[handle] || { initialized: false, known: {} };
+  const handleState = getHandleState(state, handle);
 
-  const posts = await fetchPosts(handle);
+  const posts = (await fetchPostsFn(handle))
+    .map(p => ({ ...p, postId: normalizePostId(p.postId) }))
+    .filter(p => p.postId);
 
   const known = handleState.known || {};
   const now = new Date().toISOString();
@@ -284,6 +336,11 @@ async function pollAndNotify(handle) {
   const newPosts = posts.filter(p => !known[p.postId]);
 
   if (!handleState.initialized) {
+    if (posts.length === 0) {
+      // 0 件では既読の基準が作れない。初期化を見送り、次回の取得で改めて記録する。
+      ytLogger.warn(`[YT] handle=${handle} fetched 0 posts on first run; postpone initialization`);
+      return;
+    }
     posts.forEach(p => known[p.postId] = now);
     handleState.initialized = true;
     handleState.known = known;
@@ -311,6 +368,10 @@ async function pollAndNotify(handle) {
       }
 
       known[p.postId] = now;
+      // 途中で通知が失敗（例外）しても、送信済みの分は既読として残す
+      handleState.known = known;
+      state.handles[handle] = handleState;
+      markStateDirty();
     }
 
     handleState.known = known;
@@ -366,5 +427,16 @@ if (require.main === module) process.on('SIGTERM', async () => {
 module.exports = {
   init,
   pollAndNotify,
-  flushState
+  flushState,
+  // 回帰テスト用
+  _test: {
+    migrateState,
+    normalizePostId,
+    resetStateCache() { stateCache = null; stateDirty = false; },
+    // init() と違いプロファイルディレクトリ等を作らずに保存先と通知関数だけ差し替える
+    configure({ filePath, notifyFn } = {}) {
+      if (filePath) stateFilePath = filePath;
+      if (notifyFn) notifyConfig = { ...notifyConfig, notifyFn };
+    },
+  }
 };

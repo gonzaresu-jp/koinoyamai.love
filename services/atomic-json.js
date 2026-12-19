@@ -4,6 +4,7 @@ const path = require('path');
 // JSON 状態ファイル用の小さな read-modify-write ヘルパー。
 // 一時ファイル + rename で途中のJSONを見せず、同一プロセス内では更新を直列化する。
 const queues = new Map();
+let tmpSeq = 0;
 
 function readJson(file, fallback = {}) {
   try {
@@ -16,7 +17,10 @@ function readJson(file, fallback = {}) {
 
 function writeJsonAtomic(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  // 同一 ms・ロック無しの直接呼び出しでも衝突しないよう連番と乱数を付ける
+  tmpSeq = (tmpSeq + 1) % Number.MAX_SAFE_INTEGER;
+  const rand = Math.random().toString(36).slice(2, 10);
+  const tmp = `${file}.${process.pid}.${Date.now()}.${tmpSeq}.${rand}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
     fs.renameSync(tmp, file);
@@ -56,11 +60,21 @@ function updateJson(file, updater, fallback = {}) {
       } finally { release(); }
     });
   });
-  const settled = next.finally(() => {
+  // キュー保持用 Promise は拒否を握りつぶす（呼び出し側には next をそのまま返すので
+  // エラーは呼び出し側で扱える。settled 側が unhandledRejection にならないようにする）。
+  const settled = next.catch(() => {}).finally(() => {
     if (queues.get(file) === settled) queues.delete(file);
   });
   queues.set(file, settled);
   return next;
 }
 
-module.exports = { readJson, writeJsonAtomic, updateJson };
+// 同一プロセス内で先行している updateJson の完了を待ってから読む。
+// fire-and-forget の書込み直後に同期読込して古い内容を掴む競合を防ぐ。
+async function readJsonFresh(file, fallback = {}) {
+  const pending = queues.get(file);
+  if (pending) await pending; // settled は拒否しない
+  return readJson(file, fallback);
+}
+
+module.exports = { readJson, readJsonFresh, writeJsonAtomic, updateJson };

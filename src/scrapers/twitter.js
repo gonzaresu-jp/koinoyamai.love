@@ -9,7 +9,7 @@ const { analyzeTweet, extractScheduleFromAnalysis, extractUrlsFromTweet } = requ
 const { checkScheduleDrift } = require('../core/schedule-drift-monitor');
 const twitterMediaSaver = require('./twitter-media-saver');
 const { signNotifyPayload } = require('../core/notify-sign');
-const { readJson, updateJson } = require('../../services/atomic-json');
+const { readJsonFresh, updateJson } = require('../../services/atomic-json');
 
 const PROFILE_PATH = '/var/lib/mai-push/puppeteer-profile';
 const COOKIE_DB = path.join(PROFILE_PATH, 'cookies.sqlite');
@@ -41,24 +41,32 @@ const COOKIE_CACHE_TTL = 10 * 60 * 1000; // 10分間キャッシュ
 // (プロセス終了時のクリーンアップ処理は main.js で一元管理するように変更しました)
 
 // --- seen.json の読み書き ---
-function loadSeen() {
-  return readJson(SEEN_PATH, {});
+// ids は新着（先頭）側を残す順序で統一し、最大 SEEN_MAX 件まで保持する。
+const SEEN_MAX = 200;
+
+function normalizeAccountSeen(value) {
+  const v = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  return { ...v, ids: Array.isArray(v.ids) ? v.ids.slice() : [], firstRun: v.firstRun !== false };
 }
 
-function saveSeen(state) {
-  updateJson(SEEN_PATH, latest => {
-    const merged = { ...latest };
-    for (const [account, value] of Object.entries(state || {})) {
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        const old = merged[account] && typeof merged[account] === 'object' ? merged[account] : {};
-        merged[account] = { ...old, ...value };
-        if (Array.isArray(old.ids) || Array.isArray(value.ids)) {
-          merged[account].ids = [...new Set([...(old.ids || []), ...(value.ids || [])])].slice(-2000);
-        }
-      } else if (merged[account] === undefined) merged[account] = value;
-    }
+function mergeSeenIds(newIds, oldIds) {
+  return Array.from(new Set([...(newIds || []), ...(oldIds || [])])).slice(0, SEEN_MAX);
+}
+
+// 先行する書込みの完了を待ってから当該アカウント分だけ読む。
+async function loadAccountSeen(username, file = SEEN_PATH) {
+  const all = await readJsonFresh(file, {});
+  return normalizeAccountSeen(all[username]);
+}
+
+// 当該アカウントの状態だけを直列化された read-modify-write で更新する。
+// 他アカウントのエントリには一切触れない（古いスナップショットで firstRun 等を巻き戻さない）。
+function updateAccountSeen(username, updater, file = SEEN_PATH) {
+  return updateJson(file, latest => {
+    const merged = latest && typeof latest === 'object' && !Array.isArray(latest) ? latest : {};
+    merged[username] = normalizeAccountSeen(updater(normalizeAccountSeen(merged[username])));
     return merged;
-  }).catch(e => console.error('seen.json write error:', e.message || e));
+  });
 }
 
 // 🔧 改善: Cookie を直接 SQLite から読み込む（コピー不要）
@@ -537,7 +545,7 @@ async function checkOneUser(page, username, seenState) {
 
 // --- main check 関数（ブラウザ再利用・Cookie キャッシュ版） ---
 async function check(username, isRetry = false) {
-  const seenState = loadSeen();
+  const accountSeen = await loadAccountSeen(username);
   
   let page;
   let requestHandler;
@@ -579,9 +587,7 @@ async function check(username, isRetry = false) {
 
     // (Cookieは userDataDir: PROFILE_PATH からネイティブに読み込まれ、自動更新されるため手動注入は削除)
 
-    if (!seenState[username]) seenState[username] = { ids: [], firstRun: true };
-
-    const { newTweets, normalTweets, error } = await checkOneUser(page, username, seenState[username]);
+    const { newTweets, normalTweets, error } = await checkOneUser(page, username, accountSeen);
 
     // --- 追加ログ: 取得できた最新のツイートを要約してログに残す ---
     try {
@@ -615,15 +621,22 @@ async function check(username, isRetry = false) {
       console.warn(`[${username}] failed to log fetched tweets:`, e && e.message ? e.message : e);
     }
 
-    if (seenState[username].firstRun) {
-      seenState[username].ids = normalTweets.map(t => t.id);
-      seenState[username].firstRun = false;
-      saveSeen(seenState);
+    if (accountSeen.firstRun) {
+      const ids = normalTweets.map(t => t.id);
+      try {
+        await updateAccountSeen(username, cur => ({ ...cur, ids: mergeSeenIds(ids, cur.ids), firstRun: false }));
+      } catch (e) {
+        console.error(`[${username}] seen.json write error:`, e.message || e);
+      }
       console.log(`[${username}] 初回実行: ${normalTweets.length}件を既読として記録`);
     } else if (newTweets.length > 0) {
       const idsToAdd = normalTweets.map(t => t.id);
-      seenState[username].ids = Array.from(new Set([...idsToAdd, ...seenState[username].ids])).slice(0, 200);
-      saveSeen(seenState);
+      try {
+        await updateAccountSeen(username, cur => ({ ...cur, ids: mergeSeenIds(idsToAdd, cur.ids), firstRun: false }));
+      } catch (e) {
+        // 保存に失敗しても通知は止めない（欠落より重複の方が害が小さい）
+        console.error(`[${username}] seen.json write error:`, e.message || e);
+      }
 
       let settingKey = null;
       let sendText = true;
@@ -759,4 +772,4 @@ function startWatcher(username, intervalMs = CHECK_INTERVAL_MS) {
 }
 
 // --- exports ---
-module.exports = { check, startWatcher };
+module.exports = { check, startWatcher, _test: { loadAccountSeen, updateAccountSeen, mergeSeenIds, SEEN_PATH } };

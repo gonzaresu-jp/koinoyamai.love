@@ -24,7 +24,7 @@ async function checkScheduleDrift(tweet) {
   // 2. YouTube URL を抽出
   const urls = extractUrlsFromTweet(tweet.text);
   const ytUrl = urls.find(u => {
-    try { const parsed = new URL(u); return ['youtube.com', 'www.youtube.com', 'youtu.be'].includes(parsed.hostname); }
+    try { const parsed = new URL(u); return ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'].includes(parsed.hostname); }
     catch { return false; }
   });
   
@@ -75,7 +75,8 @@ async function checkScheduleDrift(tweet) {
 
     // ツイート投稿時刻より前（例えば深夜0時に投稿して「2時に配信」など）の場合、翌日とみなす
     if (twDate.getTime() < twBaseDate.getTime() - (1000 * 60 * 60)) { // 1時間以上の余裕
-      twDate.setDate(twDate.getDate() + 1);
+      // ローカル TZ に依存しないよう 24 時間をミリ秒で加算する
+      twDate.setTime(twDate.getTime() + 24 * 60 * 60 * 1000);
     }
 
     // 5. 比較 (ミリ秒差)

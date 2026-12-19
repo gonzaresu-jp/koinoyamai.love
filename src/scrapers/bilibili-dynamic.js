@@ -214,10 +214,8 @@ function extractNewItems(list) {
     newItems.push(item);
   }
 
-  if (newItems.length) {
-    lastId = newItems[0].id_str;
-  }
-
+  // lastId はここでは進めない。呼び出し側が通知に成功した投稿ごとに進めて保存する
+  // （途中で失敗したとき、送信済みの投稿を再通知しないため）。
   return newItems.reverse();
 }
 
@@ -226,7 +224,8 @@ function extractNewItems(list) {
 ========================================================= */
 
 async function fetchDynamic() {
-  const oldLastId = lastId;
+  // 最後に保存済みの lastId。例外時はここまで戻す（保存済みの進捗は捨てない）
+  let savedLastId = lastId;
   try {
     const list = await fetchDynamicList();
 
@@ -241,7 +240,7 @@ async function fetchDynamic() {
 
     if (!newItems.length) {
       console.log('[no change]');
-      if (!oldLastId && lastId) saveState();
+      if (!savedLastId && lastId) { saveState(); savedLastId = lastId; }
       backoffMs = 0;
       if (typeof onRecovery === 'function') onRecovery();
       return;
@@ -251,24 +250,27 @@ async function fetchDynamic() {
 
     for (const item of newItems) {
       const parsed = parseDynamic(item);
-      if (!parsed) continue;
-
-      console.log(`${parsed.time} | ${parsed.id}`);
-      console.log(parsed.text);
-
-      if (notifyConfig?.apiUrl && notifyConfig?.token) {
-        const ok = await sendNotify(parsed);
-        if (!ok) { lastId = oldLastId; return; }
+      if (parsed) {
+        console.log(`${parsed.time} | ${parsed.id}`);
+        console.log(parsed.text);
       }
-    }
 
-    saveState();
+      if (parsed && notifyConfig?.apiUrl && notifyConfig?.token) {
+        const ok = await sendNotify(parsed);
+        // 失敗した投稿以降は次回に再試行する。onError とバックオフは catch 側で行う
+        if (!ok) throw new Error(`notify failed for ${item.id_str}`);
+      }
+      // 通知に成功（または通知対象外）した投稿まで lastId を進めて保存する
+      lastId = item.id_str;
+      saveState();
+      savedLastId = lastId;
+    }
 
     backoffMs = 0;
     if (typeof onRecovery === 'function') onRecovery();
 
   } catch (e) {
-    lastId = oldLastId;
+    lastId = savedLastId;
     const status = e.response?.status;
 
     const retriable =
@@ -323,7 +325,8 @@ function getNextDelayMs() {
 async function sendNotify(parsed) {
   if (process.env.DISABLE_NOTIFICATIONS === '1' || process.env.DISABLE_NOTIFICATIONS === 'true') {
     console.log('[bilibili-dynamic] notify suppressed (DISABLE_NOTIFICATIONS):', parsed?.id);
-    return;
+    // 抑止は「成功扱い」。false/undefined を返すと状態が永遠に保存されなくなる
+    return true;
   }
   const payload = {
     type: 'bilibili',
