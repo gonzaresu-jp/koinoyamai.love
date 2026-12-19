@@ -4,7 +4,7 @@
   Identity（Name / Publisher）は Partner Center のアプリ予約で発行された実値
   （docs/tasks/spec-msix-store.md「Partner Center 実値」）。変更すると Store 側の
   アプリと一致しなくなるため、値を書き換えないこと。
-  Version は csproj の <Version>（1.8.13）に 4 桁目 .0 を足した値に揃える。
+  Version は csproj の <Version>（1.8.14）に 4 桁目 .0 を足した値に揃える。
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -16,7 +16,7 @@
   <Identity
     Name="Yuzuki17.18640B3AB0C50"
     Publisher="CN=CD663CE6-D8AF-4E09-A09B-F322006FC8B4"
-    Version="1.8.13.0"
+    Version="1.8.14.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
