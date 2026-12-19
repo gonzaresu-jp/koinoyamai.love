@@ -25,6 +25,11 @@ function normalizeTimePeriod(value) {
   return VALID_TIME_PERIODS.includes(v) ? v : null;
 }
 
+// confirmed は true / 1 / "true" / "1" のみ 1（確定）、それ以外は 0（未定）に統一する。
+function normalizeConfirmed(value) {
+  return value === true || value === 1 || value === "true" || value === "1" ? 1 : 0;
+}
+
 // start_time を保存用に正規化する。
 // 1) 時間帯指定あり → 「日付 + 時間帯の代表時刻」に補完（時刻は非表示の内部値）。
 // 2) 時間帯なしで日付のみ "YYYY-MM-DD" → ローカル0:00として扱う（"...T00:00"）。
@@ -144,7 +149,7 @@ function register(app, db) {
     const timePeriodValue = normalizeTimePeriod(time_period);
     const startTimeValue = applyPeriodTime(start_time?.trim() ? start_time : null, timePeriodValue);
     let confirmed;
-    if (req.body.confirmed !== undefined && req.body.confirmed !== null) confirmed = req.body.confirmed ? 1 : 0;
+    if (req.body.confirmed !== undefined) confirmed = normalizeConfirmed(req.body.confirmed);
     else if (status === "ended") confirmed = 1;
     else if (startTimeValue) { const eventDate = new Date(startTimeValue); confirmed = eventDate < new Date() ? 1 : 0; }
     else confirmed = 0;
@@ -191,7 +196,7 @@ function register(app, db) {
     if (description !== undefined) { updates.push("description = ?"); params.push(description); }
     if (status !== undefined) { updates.push("status = ?"); params.push(status); }
     if (external_id !== undefined) { updates.push("external_id = ?"); params.push(external_id); }
-    if (confirmed !== undefined) { updates.push("confirmed = ?"); params.push(confirmed); }
+    if (confirmed !== undefined) { updates.push("confirmed = ?"); params.push(normalizeConfirmed(confirmed)); }
     if (time_period !== undefined) { updates.push("time_period = ?"); params.push(normalizeTimePeriod(time_period)); }
     if (!updates.length) return res.status(400).json({ error: "No fields to update" });
     updates.push("updated_at = CURRENT_TIMESTAMP");

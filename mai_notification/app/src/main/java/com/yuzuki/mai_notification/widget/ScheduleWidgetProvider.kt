@@ -75,6 +75,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         private const val THUMB_W = 120
         private const val THUMB_H = 76
 
+        private val JST = ZoneId.of("Asia/Tokyo")
         private val DOW_JP = arrayOf("日", "月", "火", "水", "木", "金", "土")
         private val PERIOD_LABELS = mapOf(
             "MORNING" to "朝", "NOON" to "昼", "EVENING" to "夕方", "NIGHT" to "夜", "LATE_NIGHT" to "深夜"
@@ -140,7 +141,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         prefs(context).getString(KEY_ANCHOR, null)?.let { raw ->
             try { return LocalDate.parse(raw) } catch (_: Exception) {}
         }
-        val today = LocalDate.now()
+        val today = LocalDate.now(JST)
         return if (mode(context) == MODE_WEEK) today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
         else today.withDayOfMonth(1)
     }
@@ -149,7 +150,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         prefs(context).getString(KEY_SELECTED, null)?.let { raw ->
             try { return LocalDate.parse(raw) } catch (_: Exception) {}
         }
-        return LocalDate.now()
+        return LocalDate.now(JST)
     }
 
     private fun save(context: Context, mode: String, anchor: LocalDate, selected: LocalDate) {
@@ -187,7 +188,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         val ok = if (m == MODE_WEEK) !s.isBefore(a) && !s.isAfter(a.plusDays(6))
         else s.year == a.year && s.month == a.month
         if (ok) return s
-        val today = LocalDate.now()
+        val today = LocalDate.now(JST)
         return if (m == MODE_WEEK) today.coerceIn(a, a.plusDays(6))
         else if (today.year == a.year && today.month == a.month) today
         else a
@@ -205,7 +206,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
 
     /** 日付変更時に表示範囲が今日を外れたら今日基準へ戻す */
     private fun refreshAnchorIfNeeded(context: Context) {
-        val today = LocalDate.now()
+        val today = LocalDate.now(JST)
         val m = mode(context)
         val a = anchor(context)
         val ok = if (m == MODE_WEEK) !today.isBefore(a) && !today.isAfter(a.plusDays(6))
@@ -307,7 +308,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             val rowId = rid(context, "ww_row$d")
             v.setTextViewText(rid(context, "ww_dow$d"), DOW_JP[date.dayOfWeek.value % 7])
             v.setTextViewText(rid(context, "ww_date$d"), date.format(DT_MD))
-            val isToday = date == LocalDate.now()
+            val isToday = date == LocalDate.now(JST)
             v.setInt(rowId, "setBackgroundColor", if (isToday) 0xFFF6EEF3.toInt() else Color.TRANSPARENT)
             v.setOnClickPendingIntent(rowId, dayTapIntent(context, REQ_ROW0 + d, date))
 
@@ -367,7 +368,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
 
         val first = anchor.withDayOfMonth(1)
         val gridStart = first.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
-        val today = LocalDate.now()
+        val today = LocalDate.now(JST)
 
         var monthEvents = 0
         for (i in 0 until 42) {
@@ -549,8 +550,17 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
     }
 
     private fun parseServerLocalDateTime(raw: String): LocalDateTime? {
+        val s = raw.trim()
+        // 日付のみの start_time（yyyy-MM-dd）は JST のローカル 0:00 として扱う。
+        if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(s)) {
+            return try {
+                LocalDate.parse(s).atStartOfDay()
+            } catch (_: Exception) {
+                null
+            }
+        }
         val ms = AlarmScheduler.parseServerTime(raw) ?: return null
-        return Instant.ofEpochMilli(ms).atZone(ZoneId.of("Asia/Tokyo")).toLocalDateTime()
+        return Instant.ofEpochMilli(ms).atZone(JST).toLocalDateTime()
     }
 
     private fun httpGet(url: String): String? {

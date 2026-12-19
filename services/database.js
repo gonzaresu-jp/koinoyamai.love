@@ -71,9 +71,6 @@ function initDatabase() {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`, (err) => { if (err) console.error("events create err:", err.message); });
-    db.run("UPDATE events SET confirmed = 0 WHERE confirmed IS NULL", (err) => {
-      if (err) console.error("events.confirmed normalization err:", err.message);
-    });
 
     db.run(`CREATE INDEX IF NOT EXISTS idx_events_start_time ON events (start_time DESC)`);
     db.run(`CREATE INDEX IF NOT EXISTS idx_events_start_time_asc ON events (start_time ASC, status)`);
@@ -255,9 +252,19 @@ function ensureEventsSchema() {
   db.all("PRAGMA table_info(events)", [], (err, columns) => {
     if (err) { console.error("PRAGMA events err:", err.message); return; }
     const colNames = columns.map(c => c.name);
+    const normalizeConfirmed = () => {
+      db.run("UPDATE events SET confirmed = 0 WHERE confirmed IS NULL", (normalizeErr) => {
+        if (normalizeErr) console.error("events.confirmed normalization err:", normalizeErr.message);
+      });
+    };
     if (!colNames.includes("confirmed")) {
-      db.run("ALTER TABLE events ADD COLUMN confirmed INTEGER");
-      console.log("events.confirmed added");
+      db.run("ALTER TABLE events ADD COLUMN confirmed INTEGER DEFAULT 0", (alterErr) => {
+        if (alterErr) console.error("events.confirmed add failed:", alterErr.message);
+        else console.log("events.confirmed added");
+        normalizeConfirmed();
+      });
+    } else {
+      normalizeConfirmed();
     }
     if (!colNames.includes("time_period")) {
       db.run("ALTER TABLE events ADD COLUMN time_period TEXT");
