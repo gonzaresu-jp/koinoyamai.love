@@ -45,20 +45,37 @@ function register(app, db) {
     const settingsJson = JSON.stringify(mergedSettings);
     // エミュレータは is_debug=1 で登録。手動で付けたフラグは再登録で消さない（MAX）。
     const isDebug = isEmulatorDeviceName(trimmedDeviceName) ? 1 : 0;
-    const upsertSql = `INSERT INTO android_devices (client_id, fcm_token, device_name, settings_json, updated_at, last_seen_at, is_debug) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?) ON CONFLICT(fcm_token) DO UPDATE SET client_id = excluded.client_id, device_name = excluded.device_name, settings_json = excluded.settings_json, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP, is_debug = MAX(COALESCE(android_devices.is_debug, 0), excluded.is_debug)`;
-    const params = [trimmedClientId, trimmedToken, trimmedDeviceName, settingsJson, isDebug];
-    function linkUser() { if (req.userId) db.run("UPDATE android_devices SET user_id = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE fcm_token = ?", [req.userId, trimmedToken]); }
-    db.run(upsertSql, params, function (err) {
-      if (!err) { linkUser(); return res.json({ success: true, message: "Android device registered" }); }
-      db.run("UPDATE android_devices SET client_id = ?, device_name = ?, settings_json = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE fcm_token = ?", [trimmedClientId, trimmedDeviceName, settingsJson, trimmedToken], function (updateErr) {
+    const userColumn = req.userId ? ", user_id" : "";
+    const userValue = req.userId ? ", ?" : "";
+    const ownershipClause = req.userId ? " WHERE android_devices.user_id IS NULL OR android_devices.user_id = ?" : "";
+    const upsertSql = `INSERT INTO android_devices (client_id, fcm_token, device_name, settings_json, updated_at, last_seen_at, is_debug${userColumn}) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?${userValue}) ON CONFLICT(fcm_token) DO UPDATE SET client_id = excluded.client_id, device_name = excluded.device_name, settings_json = excluded.settings_json, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP, is_debug = MAX(COALESCE(android_devices.is_debug, 0), excluded.is_debug)${ownershipClause}`;
+    const params = [trimmedClientId, trimmedToken, trimmedDeviceName, settingsJson, isDebug, ...(req.userId ? [req.userId] : [])];
+    // 🔒 #282 SEC-04: 別ユーザーに紐付いた端末は付け替えない（未紐付けか自分の端末だけ）
+    function linkUser() { if (req.userId) db.run("UPDATE android_devices SET user_id = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE fcm_token = ? AND (user_id IS NULL OR user_id = ?)", [req.userId, trimmedToken, req.userId]); }
+    function persistRegistration() {
+      db.run(upsertSql, [...params, ...(req.userId ? [req.userId] : [])], function (err) {
+        if (!err && (!req.userId || this.changes > 0)) { linkUser(); return res.json({ success: true, message: "Android device registered" }); }
+        if (!err && req.userId && this.changes === 0) return res.status(409).json({ error: "This device is linked to another account" });
+        const ownershipWhere = req.userId ? " AND (user_id IS NULL OR user_id = ?)" : "";
+        const ownershipParams = req.userId ? [req.userId] : [];
+        db.run(`UPDATE android_devices SET client_id = ?, device_name = ?, settings_json = ?, updated_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE fcm_token = ?${ownershipWhere}`, [trimmedClientId, trimmedDeviceName, settingsJson, trimmedToken, ...ownershipParams], function (updateErr) {
         if (updateErr) return res.status(500).json({ error: "DB error", detail: updateErr.message });
         if (this.changes > 0) { linkUser(); return res.json({ success: true, message: "Android device updated" }); }
-        db.run("INSERT INTO android_devices (client_id, fcm_token, device_name, settings_json, updated_at, last_seen_at, is_debug) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)", params, function (insertErr) {
+        db.run(`INSERT INTO android_devices (client_id, fcm_token, device_name, settings_json, updated_at, last_seen_at, is_debug${userColumn}) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?${userValue})`, params, function (insertErr) {
           if (insertErr) return res.status(500).json({ error: "DB error", detail: insertErr.message });
           linkUser();
           res.json({ success: true, message: "Android device registered" });
         });
       });
+      });
+    }
+    if (!req.userId) return persistRegistration();
+    db.get("SELECT user_id FROM android_devices WHERE fcm_token = ?", [trimmedToken], (lookupErr, existing) => {
+      if (lookupErr) return res.status(500).json({ error: "DB error", detail: lookupErr.message });
+      if (existing && existing.user_id != null && Number(existing.user_id) !== Number(req.userId)) {
+        return res.status(409).json({ error: "This device is linked to another account" });
+      }
+      persistRegistration();
     });
   });
 

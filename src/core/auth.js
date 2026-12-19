@@ -156,6 +156,8 @@ async function exchangeCodeForUser(code, redirectUri) {
   return {
     googleId: payload.sub,
     email: payload.email,
+    // メールでの既存アカウント名寄せは検証済みメールのときだけ行う（#282 SEC-03）
+    emailVerified: payload.email_verified === true,
     displayName: payload.name,
     avatarUrl: payload.picture,
   };
@@ -219,6 +221,8 @@ async function exchangeDiscordCodeForUser(code, redirectUri) {
   return {
     discordId: d.id,
     email: d.email,
+    // Discord はメール未確認のアカウントでも email を返す。名寄せは verified === true のときだけ（#282 SEC-03）
+    emailVerified: d.verified === true,
     displayName: d.global_name || d.username,
     avatarUrl: avatarUrl
   };

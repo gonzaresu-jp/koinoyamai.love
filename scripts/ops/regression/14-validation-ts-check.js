@@ -102,10 +102,10 @@ module.exports = {
 
       // 14-4. 同名ヘッダが複数（Node は配列で返す）来ても 500 にならない
       process.env.ADMIN_DB_PATH = adminLibDb;
-      process.env.TRUST_PROXY = "true";
       const adminLib = require(path.join(projectDir, "lib", "admin.js"));
+      // #282 SEC-01: 転送ヘッダは loopback 前段（nginx / cloudflared）経由のときだけ読む
       ok("admin: X-Forwarded-For が配列でも壊れない（`.split()` で 500 にならない）",
-        adminLib.getClientIP({ headers: { "x-forwarded-for": ["1.2.3.4", "5.6.7.8"] }, socket: { remoteAddress: "9.9.9.9" } }) === "1.2.3.4");
+        adminLib.getClientIP({ headers: { "x-forwarded-for": ["1.2.3.4", "5.6.7.8"] }, socket: { remoteAddress: "127.0.0.1" } }) === "1.2.3.4");
       ok("admin: ヘッダが無いときは remoteAddress に倒す",
         adminLib.getClientIP({ headers: {}, socket: { remoteAddress: "9.9.9.9" } }) === "9.9.9.9");
 
