@@ -69,13 +69,19 @@ function register(app, db) {
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
     db.all("SELECT * FROM events WHERE start_time >= datetime('now', '-7 days') AND status != 'cancelled' ORDER BY start_time DESC LIMIT ?", [limit], (err, rows) => {
       if (err) return res.status(500).send("RSS generation failed");
-      const baseUrl = req.protocol + "://" + req.get("host");
+      // Host ヘッダーは任意文字列が入るため使わず、公開 URL を固定設定から組み立てる（#284 EDGE-05）
+      const baseUrl = String(process.env.PUBLIC_URL || "https://koinoyamai.love").replace(/\/+$/, "");
+      const safeBaseUrl = escapeXml(baseUrl);
       const now = new Date().toUTCString();
-      let rss = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n  <channel>\n    <title>まいちゃん予定表</title>\n    <link>${baseUrl}</link>\n    <description>まいちゃんの配信・動画投稿予定</description>\n    <language>ja</language>\n    <lastBuildDate>${now}</lastBuildDate>\n    <atom:link href="${baseUrl}/api/events/rss" rel="self" type="application/rss+xml" />\n`;
-      rows.forEach(event => {
-        rss += `    <item>\n      <title>${escapeXml(event.title)}</title>\n      <link>${event.url || `${baseUrl}/events/${event.id}`}</link>\n      <description>${escapeXml(event.description || "")}</description>\n      <pubDate>${new Date(event.start_time).toUTCString()}</pubDate>\n      <guid isPermaLink="false">event-${event.id}</guid>`;
+      let rss = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n  <channel>\n    <title>まいちゃん予定表</title>\n    <link>${safeBaseUrl}</link>\n    <description>まいちゃんの配信・動画投稿予定</description>\n    <language>ja</language>\n    <lastBuildDate>${now}</lastBuildDate>\n    <atom:link href="${safeBaseUrl}/api/events/rss" rel="self" type="application/rss+xml" />\n`;
+      (rows || []).forEach(event => {
+        const itemLink = safeHttpUrl(event.url) || `${baseUrl}/events/${encodeURIComponent(String(event.id))}`;
+        const startDate = new Date(event.start_time);
+        const pubDate = Number.isFinite(startDate.getTime()) ? startDate.toUTCString() : now;
+        const safeThumb = safeHttpUrl(event.thumbnail_url);
+        rss += `    <item>\n      <title>${escapeXml(event.title)}</title>\n      <link>${escapeXml(itemLink)}</link>\n      <description>${escapeXml(event.description || "")}</description>\n      <pubDate>${escapeXml(pubDate)}</pubDate>\n      <guid isPermaLink="false">event-${escapeXml(event.id)}</guid>`;
         if (event.platform) rss += `\n      <category>${escapeXml(event.platform)}</category>`;
-        if (event.thumbnail_url) rss += `\n      <enclosure url="${escapeXml(event.thumbnail_url)}" type="${event.thumbnail_url?.endsWith(".webp") ? "image/webp" : "image/jpeg"}" />`;
+        if (safeThumb) rss += `\n      <enclosure url="${escapeXml(safeThumb)}" type="${safeThumb.toLowerCase().endsWith(".webp") ? "image/webp" : "image/jpeg"}" />`;
         rss += `\n    </item>`;
       });
       rss += `\n  </channel>\n</rss>`;
@@ -87,6 +93,9 @@ function register(app, db) {
 
   app.get("/api/events/weekly", (req, res) => {
     const date = req.query.date || sched.toLocalDateString(new Date());
+    if (typeof date !== "string" || !Number.isFinite(new Date(date).getTime())) {
+      return res.status(400).json({ error: "Invalid date" });
+    }
     const snap = getCachedEventsSnapshot();
     const hit = buildWeeklyResponseFromSnapshot(snap, date);
     if (hit) {
@@ -96,15 +105,25 @@ function register(app, db) {
     const { sunday, from, to, weekStart } = sched.getWeekBoundsByDate(date);
     db.all("SELECT * FROM events WHERE start_time >= ? AND start_time < ? AND status != 'cancelled' ORDER BY start_time ASC", [from, to], (err, rows) => {
       if (err) return res.status(500).json({ error: "DB error", detail: err.message });
-      const weekData = Array(7).fill(null).map((_, i) => {
-        const d = new Date(sunday); d.setDate(sunday.getDate() + i);
-        return { date: sched.toLocalDateString(d), dayOfWeek: ["日", "月", "火", "水", "木", "金", "土"][i], events: [] };
-      });
-      rows.forEach(event => { if (event.start_time) weekData[new Date(event.start_time).getDay()].events.push(event); });
-      db.get("SELECT week_start, message, updated_at FROM weekly_messages WHERE week_start = ? LIMIT 1", [weekStart], (msgErr, msgRow) => {
-        if (msgErr) return res.status(500).json({ error: "DB error", detail: msgErr.message });
-        res.json({ week: weekData, from, to, weekMessage: msgRow ? { weekStart: msgRow.week_start, message: msgRow.message, updatedAt: msgRow.updated_at } : null });
-      });
+      try {
+        const weekData = Array(7).fill(null).map((_, i) => {
+          const d = new Date(sunday); d.setDate(sunday.getDate() + i);
+          return { date: sched.toLocalDateString(d), dayOfWeek: ["日", "月", "火", "水", "木", "金", "土"][i], events: [] };
+        });
+        (rows || []).forEach(event => {
+          if (!event.start_time) return;
+          const d = new Date(event.start_time);
+          if (!Number.isFinite(d.getTime())) return;
+          const idx = d.getDay();
+          if (idx >= 0 && idx < 7) weekData[idx].events.push(event);
+        });
+        db.get("SELECT week_start, message, updated_at FROM weekly_messages WHERE week_start = ? LIMIT 1", [weekStart], (msgErr, msgRow) => {
+          if (msgErr) return res.status(500).json({ error: "DB error", detail: msgErr.message });
+          res.json({ week: weekData, from, to, weekMessage: msgRow ? { weekStart: msgRow.week_start, message: msgRow.message, updatedAt: msgRow.updated_at } : null });
+        });
+      } catch (e) {
+        return res.status(500).json({ error: "weekly schedule error" });
+      }
     });
   });
 

@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
     private readonly AppWindow _appWindow;
     private TaskbarIcon? _trayIcon;
     private readonly SseNotificationService _sseService;
+    private CancellationTokenSource? _desktopLoginCts;
 
     private readonly Dictionary<TabViewItem, WebView2> _tabWebViews = new();
     private readonly Dictionary<TabViewItem, long> _tabCallbackTokens = new();
@@ -907,18 +908,41 @@ public sealed partial class MainWindow : Window
         "login.discord.com",
     };
 
-    // アプリ内ブラウザで開いてよい自サイトかどうか
-    private static bool IsOwnSiteHost(string? host)
+    private static bool IsOwnSiteHostName(string host)
     {
-        if (string.IsNullOrEmpty(host)) return false;
         var h = host.ToLowerInvariant();
-        return h == "koinoyamai.love" || h.EndsWith(".koinoyamai.love");
+        return h == "koinoyamai.love" || h.EndsWith(".koinoyamai.love", StringComparison.Ordinal);
     }
 
-    private static bool IsAuthHost(string? host)
+    // 制御文字・バックスラッシュを含む生文字列は、Uri の正規化で別のホストに化け得るため拒否する
+    private static bool HasUnsafeChars(string raw)
     {
-        if (string.IsNullOrEmpty(host)) return false;
-        var h = host.ToLowerInvariant();
+        foreach (var c in raw)
+            if (c < 0x20 || c == 0x7f || c == '\\') return true;
+        return false;
+    }
+
+    // https・userinfo 無し・既定ポートの絶対 URI として解析する
+    private static bool TryParseSafeHttpsUri(string? raw, out Uri uri)
+    {
+        uri = null!;
+        if (string.IsNullOrEmpty(raw) || HasUnsafeChars(raw)) return false;
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var parsed)) return false;
+        if (parsed.Scheme != Uri.UriSchemeHttps || parsed.UserInfo.Length != 0 ||
+            !parsed.IsDefaultPort || string.IsNullOrEmpty(parsed.Host)) return false;
+        uri = parsed;
+        return true;
+    }
+
+    /// <summary>アプリ内ブラウザで開いてよい自サイト（https://*.koinoyamai.love）かどうか</summary>
+    private static bool IsOwnSiteUrl(string? url) =>
+        TryParseSafeHttpsUri(url, out var uri) && IsOwnSiteHostName(uri.Host);
+
+    /// <summary>ログイン（OAuth）に必要な認証ホスト（https のみ）かどうか</summary>
+    private static bool IsAuthUrl(string? url)
+    {
+        if (!TryParseSafeHttpsUri(url, out var uri)) return false;
+        var h = uri.Host.ToLowerInvariant();
         foreach (var a in AuthHosts)
             if (h == a) return true;
         return false;
@@ -926,31 +950,36 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// WebView2 内（＝アプリ内）で読み込ませてよい URI かどうか。
-    /// 自サイト・認証ホストの http(s) と、data: / about: / blob: / javascript: / file: が該当。
-    /// それ以外（外部サイト・tel:・mailto: 等）は OpenExternal へ回す。
+    /// 自サイト・認証ホストの https と、data: / about: / blob: / javascript: が該当。
+    /// それ以外（外部サイト・http の自サイト等）は OpenExternal へ回す（http(s) 以外は開かない）。
     /// </summary>
     private static bool IsInternalUri(string? url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
         var scheme = uri.Scheme.ToLowerInvariant();
         if (scheme == "http" || scheme == "https")
-            return IsOwnSiteHost(uri.Host) || IsAuthHost(uri.Host);
-        return scheme is "data" or "about" or "blob" or "javascript" or "file";
+            return IsOwnSiteUrl(url) || IsAuthUrl(url);
+        return scheme is "data" or "about" or "blob" or "javascript";
     }
 
     /// <summary>
-    /// 外部リンクを開く。UseShellExecute=true で http(s) は既定ブラウザ、
-    /// tel: 等は登録済みアプリへ。開けなかった場合は無視する。
+    /// 外部リンクを開く。UseShellExecute=true で http(s) のみ既定ブラウザへ渡す
+    /// （tel: / mailto: 等の他スキームは OS に渡さない）。開けなかった場合は無視する。
+    /// #fragment は正当なアンカー・ハッシュルートに使われるため許容し、正規化済みの AbsoluteUri を渡す。
     /// </summary>
     private static void OpenExternal(string url)
     {
+        if (string.IsNullOrEmpty(url) || HasUnsafeChars(url) ||
+            !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            uri.UserInfo.Length != 0) return;
         try
         {
-            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+            Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[OpenExternal] {url}: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"[OpenExternal] {uri.AbsoluteUri}: {ex.Message}");
         }
     }
 
@@ -964,7 +993,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private bool TryStartDesktopOAuth(string url, WebView2 wv)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsOwnSiteHost(uri.Host)) return false;
+        if (!IsOwnSiteUrl(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
         if (uri.AbsolutePath != "/auth/google" && uri.AbsolutePath != "/auth/discord") return false;
         _ = RunDesktopOAuthAsync(uri, wv);
         return true;
@@ -972,9 +1001,13 @@ public sealed partial class MainWindow : Window
 
     private async Task RunDesktopOAuthAsync(Uri startUri, WebView2 wv)
     {
+        _desktopLoginCts?.Cancel();
+        _desktopLoginCts?.Dispose();
+        _desktopLoginCts = new CancellationTokenSource();
+        var loginCt = _desktopLoginCts.Token;
         try
         {
-            var waiter = DesktopLogin.StartWaiter();
+            var waiter = DesktopLogin.StartWaiter(loginCt);
 
             // returnTo をループバックに差し替える（client_id 等の既存クエリは残す）
             var pairs = startUri.Query.TrimStart('?')
@@ -987,6 +1020,8 @@ public sealed partial class MainWindow : Window
             OpenExternal(browserUrl);
 
             var code = await waiter.Code;
+            // 新しいログイン開始で置き換えられた（キャンセルされた）待機は黙って終える
+            if (loginCt.IsCancellationRequested) return;
             if (string.IsNullOrEmpty(code))
             {
                 Diagnostics.Log("DesktopLogin", "ブラウザでのログインが完了しませんでした（タイムアウト）");
@@ -994,7 +1029,8 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            var token = await DesktopLogin.ExchangeCodeAsync(code, CancellationToken.None);
+            var token = await DesktopLogin.ExchangeCodeAsync(code, loginCt);
+            if (loginCt.IsCancellationRequested) return;
             if (string.IsNullOrEmpty(token))
             {
                 Diagnostics.Log("DesktopLogin", "token-exchange に失敗しました");
@@ -1026,10 +1062,22 @@ public sealed partial class MainWindow : Window
             Diagnostics.Log("DesktopLogin", "セッションを注入しました（再読込します）");
             DispatcherQueue.TryEnqueue(() => { try { core.Resume(); core.Reload(); } catch { } });
         }
+        catch (OperationCanceledException) when (loginCt.IsCancellationRequested)
+        {
+            // 新しいログイン開始によるキャンセル。失敗トーストは出さない
+        }
         catch (Exception ex)
         {
             Diagnostics.Log("DesktopLogin", ex);
             FailToast("ログインに失敗しました", "もう一度お試しください");
+        }
+        finally
+        {
+            if (_desktopLoginCts?.Token == loginCt)
+            {
+                _desktopLoginCts.Dispose();
+                _desktopLoginCts = null;
+            }
         }
     }
 
@@ -1058,7 +1106,8 @@ public sealed partial class MainWindow : Window
         // Notification.requestPermission() を自動許可
         core.PermissionRequested += (_, e2) =>
         {
-            if (e2.PermissionKind == CoreWebView2PermissionKind.Notifications)
+            if (e2.PermissionKind == CoreWebView2PermissionKind.Notifications &&
+                IsOwnSiteUrl(e2.Uri))
                 e2.State = CoreWebView2PermissionState.Allow;
         };
 
@@ -1068,8 +1117,8 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                if (Uri.TryCreate(core.Source, UriKind.Absolute, out var u) &&
-                    !string.IsNullOrEmpty(u.Host))
+                if (IsOwnSiteUrl(core.Source) &&
+                    Uri.TryCreate(core.Source, UriKind.Absolute, out var u))
                     _ = core.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Notifications,
                         u.GetLeftPart(UriPartial.Authority), CoreWebView2PermissionState.Allow);
             }
@@ -1088,9 +1137,16 @@ public sealed partial class MainWindow : Window
 
         core.NotificationReceived += (_, e2) =>
         {
+            // 既定の通知 UI は出さない。自サイト（https）以外から来た通知は破棄する
             e2.Handled = true;
+            if (!IsOwnSiteUrl(e2.SenderOrigin))
+            {
+                Diagnostics.Log("Notification", "自サイト以外のオリジンからの通知を破棄しました");
+                return;
+            }
             var n = e2.Notification;
             var img = string.IsNullOrEmpty(n.BodyImageUri) ? n.IconUri : n.BodyImageUri;
+            if (!NotificationHelper.IsHttpUrl(img)) img = null;
             // ここに URL は無い（CoreWebView2Notification には data/AdditionalInfo が無い。
             //  moreover WinUI アプリには実 web push が届かない＝pushManager を webview2:// で
             // 偽装しており、サーバーは非 http エンドポイントを弾く（services/notification.js）。
@@ -1142,6 +1198,7 @@ public sealed partial class MainWindow : Window
 
         core.WebMessageReceived += (_, e2) =>
         {
+            if (!IsOwnSiteUrl(e2.Source)) return;
             var msg = e2.TryGetWebMessageAsString();
             switch (msg)
             {
@@ -1155,14 +1212,12 @@ public sealed partial class MainWindow : Window
                     });
                     break;
                 case "test-notify":
-                    if (Uri.TryCreate(e2.Source, UriKind.Absolute, out var srcUri) && IsOwnSiteHost(srcUri.Host))
-                    {
-                        EnqueueUi("TestNotify", () => NotificationHelper.ShowToast(
-                            "テスト通知",
-                            "ここをクリックしてURL飛べるか確認！",
-                            $"{AppUrl}/testnotify.webp",
-                            $"{AppUrl}/test/"));
-                    }
+                    // 送信元は上で自サイト（https）に限定済み
+                    EnqueueUi("TestNotify", () => NotificationHelper.ShowToast(
+                        "テスト通知",
+                        "ここをクリックしてURL飛べるか確認！",
+                        $"{AppUrl}/testnotify.webp",
+                        $"{AppUrl}/test/"));
                     break;
             }
         };
@@ -1393,8 +1448,18 @@ public sealed partial class MainWindow : Window
 
     // ---- 初期化スクリプト統合（WebView2 初期化時の IPC 往復削減）----
 
+    // 全ドキュメント（iframe 含む）へ注入されるため、冒頭で「トップフレーム かつ
+    // 自サイトの HTTPS オリジン」以外では何もしないようにガードする
+    //（外部ページ・iframe で fetch フック・通知権限偽装・postMessage を動かさない）。
     private const string CombinedInitScript = """
         (function () {
+            try {
+                if (window.top !== window.self) return;
+                const h = (location.hostname || '').toLowerCase();
+                if (location.protocol !== 'https:' || location.port !== '' ||
+                    !(h === 'koinoyamai.love' || h.endsWith('.koinoyamai.love'))) return;
+            } catch (e) { return; }
+
             // スクロールバー非表示（display:none はタッチパッドジェスチャーを壊すため width:0 指定）
             document.addEventListener('DOMContentLoaded', () => {
                 const s = document.createElement('style');

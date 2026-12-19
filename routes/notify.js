@@ -16,9 +16,9 @@ function register(app, db) {
   function requireNotifyToken(req, res, next) {
     const token = req.headers["x-notify-token"] || req.headers["x-local-api-token"];
     if (!ctx.NOTIFY_API_TOKEN) return res.status(503).json({ error: "Notification API is not configured" });
-    const provided = String(token || "");
-    const expected = String(ctx.NOTIFY_API_TOKEN);
-    const valid = provided.length === expected.length && crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+    const provided = Buffer.from(String(token || ""), "utf8");
+    const expected = Buffer.from(String(ctx.NOTIFY_API_TOKEN), "utf8");
+    const valid = provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
     if (valid) return next();
     return res.status(401).json({ error: "Unauthorized: invalid notify token" });
   }
@@ -38,7 +38,9 @@ function register(app, db) {
     if (age > HMAC_SKEW_SEC) return res.status(401).json({ error: "Expired timestamp" });
     const raw = typeof req.rawBody === "string" ? req.rawBody : JSON.stringify(req.body);
     const expected = crypto.createHmac("sha256", ctx.NOTIFY_HMAC_SECRET).update(ts + "." + raw).digest("hex");
-    const valid = hmac.length === expected.length && crypto.timingSafeEqual(Buffer.from(hmac), Buffer.from(expected));
+    const providedBuf = Buffer.from(hmac, "utf8");
+    const expectedBuf = Buffer.from(expected, "utf8");
+    const valid = providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);
     if (!valid) return res.status(401).json({ error: "Invalid HMAC signature" });
     next();
   }

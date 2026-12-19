@@ -95,37 +95,47 @@ function pickAdminQuery(req, keys) {
 }
 
 function register(app) {
-  app.get("/api/admin/archive/status", adminAuth.requireAuth, async (req, res) => {
+  // 上流 (.70) のタイムアウト・ネットワークエラーで未処理 Rejection にしない（#284 EDGE-05）
+  const withUpstreamErrors = (handler) => async (req, res) => {
+    try {
+      await handler(req, res);
+    } catch (e) {
+      console.error("[admin-archive] upstream request failed:", e && e.message ? e.message : e);
+      if (!res.headersSent) return res.status(502).json({ error: "archive upstream request failed" });
+    }
+  };
+
+  app.get("/api/admin/archive/status", adminAuth.requireAuth, withUpstreamErrors(async (req, res) => {
     if (!tokenEnabled()) return adminUnconfigured(res);
     const r = await adminFetch("/api/admin/status");
     return res.status(r.status).json({ ok: r.status === 200, upstream: r.data || null });
-  });
+  }));
 
-  app.get("/api/admin/archive/videos", adminAuth.requireAuth, async (req, res) => {
+  app.get("/api/admin/archive/videos", adminAuth.requireAuth, withUpstreamErrors(async (req, res) => {
     if (!tokenEnabled()) return adminUnconfigured(res);
     const qs = pickAdminQuery(req, ["category", "limit", "offset", "sort", "availability", "include_deleted"]);
     const r = await adminFetch(`/api/videos${qs}`);
     return res.status(r.status).json(r.data || {});
-  });
+  }));
 
   // タイトル検索（.70 /api/search の中継）
-  app.get("/api/admin/archive/search", adminAuth.requireAuth, async (req, res) => {
+  app.get("/api/admin/archive/search", adminAuth.requireAuth, withUpstreamErrors(async (req, res) => {
     if (!tokenEnabled()) return adminUnconfigured(res);
     const qs = pickAdminQuery(req, ["q", "kind", "limit", "offset", "include_deleted"]);
     const r = await adminFetch(`/api/search${qs}`);
     return res.status(r.status).json(r.data || {});
-  });
+  }));
 
-  app.get("/api/admin/archive/video/:id", adminAuth.requireAuth, async (req, res) => {
+  app.get("/api/admin/archive/video/:id", adminAuth.requireAuth, withUpstreamErrors(async (req, res) => {
     const id = String(req.params.id || "");
     if (!VIDEO_ID_RE.test(id)) return res.status(400).json({ error: "invalid video_id" });
     if (!tokenEnabled()) return adminUnconfigured(res);
     const r = await adminFetch(`/api/video/${id}`);
     return res.status(r.status).json(r.data || {});
-  });
+  }));
 
   // カテゴリ編集 / availability 変更 / 削除済み動画の新規登録（upsert）
-  app.patch("/api/admin/archive/video/:id", adminAuth.requireAuth, async (req, res) => {
+  app.patch("/api/admin/archive/video/:id", adminAuth.requireAuth, withUpstreamErrors(async (req, res) => {
     const id = String(req.params.id || "");
     if (!VIDEO_ID_RE.test(id)) return res.status(400).json({ error: "invalid video_id" });
     if (!tokenEnabled()) return adminUnconfigured(res);
@@ -134,29 +144,29 @@ function register(app) {
     const r = await adminFetch(`/api/admin/video/${id}`, { method: "PUT", body });
     if (r.status >= 200 && r.status < 300) scheduleArchiveSnapshotRefresh(1000, { includeBuzzwords: false });
     return res.status(r.status).json(r.data || { error: `upstream ${r.status}` });
-  });
+  }));
 
-  app.delete("/api/admin/archive/video/:id", adminAuth.requireAuth, async (req, res) => {
+  app.delete("/api/admin/archive/video/:id", adminAuth.requireAuth, withUpstreamErrors(async (req, res) => {
     const id = String(req.params.id || "");
     if (!VIDEO_ID_RE.test(id)) return res.status(400).json({ error: "invalid video_id" });
     if (!tokenEnabled()) return adminUnconfigured(res);
     const r = await adminFetch(`/api/admin/video/${id}`, { method: "DELETE" });
     if (r.status >= 200 && r.status < 300) scheduleArchiveSnapshotRefresh(1000, { includeBuzzwords: false });
     return res.status(r.status).json(r.data || { error: `upstream ${r.status}` });
-  });
+  }));
 
   // 管理画面からアーカイブスナップショット JSON を即時再生成する
-  app.post("/api/admin/archive/refresh", adminAuth.requireAuth, async (req, res) => {
+  app.post("/api/admin/archive/refresh", adminAuth.requireAuth, withUpstreamErrors(async (req, res) => {
     const snap = await refreshArchiveSnapshot({ includeBuzzwords: req.query.buzzwords !== "0" });
     return res.json({
       ok: !!snap,
       generatedAt: snap ? snap.generatedAt : null,
       videos: snap && Array.isArray(snap.videos) ? snap.videos.length : 0,
     });
-  });
+  }));
 
   // カテゴリのマスター一覧（.70 /api/categories 優先、未実装なら stats から合成）
-  app.get("/api/admin/archive/categories", adminAuth.requireAuth, async (req, res) => {
+  app.get("/api/admin/archive/categories", adminAuth.requireAuth, withUpstreamErrors(async (req, res) => {
     const raw = await adminFetch("/api/categories");
     if (raw.status === 200 && raw.data && Array.isArray(raw.data.categories)) {
       // .70 の実装では {category, count} を返すことがあるため、{name, count} に正規化する
@@ -172,7 +182,7 @@ function register(app) {
       .map((name) => ({ name, count: counts[name] }))
       .sort((a, b) => b.count - a.count);
     return res.json({ categories, fallback: true });
-  });
+  }));
 
   // 要約（video_minutes）の状態
   app.get("/api/admin/archive/minutes/:id", adminAuth.requireAuth, async (req, res) => {

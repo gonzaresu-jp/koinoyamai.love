@@ -50,40 +50,28 @@ const MAX_DAYS = 90;
 const MAX_GEO_IPS = 500;
 const GEO_BUDGET_MS = 3000;
 
-// 固定フィールドは UA より前にある。**先頭から固定順に**読むことで、
-// UA に `st=500` などを紛れ込ませたログでも騙されない（watcher と同じ考え方）。
-// `uri` は `$uri`（デコード済み）なので実空白を含み得る → ` bytes=` の手前までを取る。
-const PREFIX_RE = /^(\S+) ip=(\S+) cf=(\S+) xff="((?:[^"\\]|\\.)*)" st=(\d{3}) uri=(.+?) bytes=(\d+) /;
-const UA_RE = /\bua="((?:[^"\\]|\\.)*)"\s*$/;
-
-/**
- * nginx のログエスケープを戻す。
- * `escape=default` では `"` や制御文字が `\xHH` になる（`\"` 形式でも来る）。
- */
-function unescapeLogValue(s) {
-  return String(s || "")
-    .replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-    .replace(/\\"/g, "\"")
-    .replace(/\\\\/g, "\\");
-}
+// パースは services/honeyfmt.js（watcher と共有）。固定フィールドを**先頭から固定順に**
+// 読むので、UA や CF/XFF ヘッダに `st=500` などを紛れ込ませたログでも騙されない（#284 SEC-10）。
+const { parseHoneyLine } = require("./honeyfmt");
 
 /** honeyfmt の 1 行をパースする（パースできなければ null） */
 function parseLine(line) {
-  const m = PREFIX_RE.exec(line);
+  const m = parseHoneyLine(line);
   if (!m) return null;
-  const ua = UA_RE.exec(line);
-  let pathname = m[6];
-  try { pathname = decodeURIComponent(pathname); } catch (e) { /* 生のまま */ }
+  let pathname = m.uri;
+  if (m.format === "legacy") {
+    try { pathname = decodeURIComponent(pathname); } catch (e) { /* 生のまま */ }
+  }
   const clip = (s) => (s.length > MAX_UA_CHARS ? s.slice(0, MAX_UA_CHARS) + "…" : s);
   return {
-    time: m[1],
-    remote: m[2],
-    cf: m[3],
-    xff: unescapeLogValue(m[4]),
-    status: Number(m[5]),
+    time: m.time,
+    remote: m.remote,
+    cf: m.cf,
+    xff: m.xff,
+    status: m.status,
     path: pathname,
-    bytes: Number(m[7]),
-    ua: clip(unescapeLogValue(ua ? ua[1] : "")),
+    bytes: m.bytes,
+    ua: clip(m.ua || ""),
   };
 }
 

@@ -46,9 +46,9 @@ function parseLocalDate(dateStr) {
 }
 
 function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text == null ? '' : String(text);
-  return div.innerHTML;
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function formatDate(dateStr) {
@@ -325,7 +325,7 @@ function renderEventCard(event) {
               <span>${timeStr}</span>
             </div>
             
-            ${readonly ? '' : `<button class="schedule-edit-btn" type="button" data-schedule-edit="${event.schedule_id}"><i class="fa-regular fa-pen-to-square"></i></button>`}
+            ${readonly ? '' : `<button class="schedule-edit-btn" type="button" data-schedule-edit="${escapeHtml(event.schedule_id)}"><i class="fa-regular fa-pen-to-square"></i></button>`}
           </div>
           
           <div class="schedule-note">${escapeHtml(event.title || '')}</div>
@@ -604,7 +604,10 @@ function openEventPopup(card) {
 
   const rawAdmin = card.getAttribute('data-event-url');
   const rawUser = card.getAttribute('data-user-url');
-  const url = rawAdmin ? decodeURIComponent(rawAdmin) : rawUser ? decodeURIComponent(rawUser) : '';
+  let url = '';
+  try {
+    url = toSafeHttpUrl(rawAdmin ? decodeURIComponent(rawAdmin) : rawUser ? decodeURIComponent(rawUser) : '');
+  } catch { url = ''; }
 
   // カード内からデータを読み取る
   const thumbEl = card.querySelector('.event-thumb img');

@@ -40,9 +40,26 @@
       }
 
       function escapeHtml(text) {
-        const div = document.createElement('div');
-        div.textContent = text || '';
-        return div.innerHTML;
+        return String(text == null ? '' : text)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      }
+
+      function toSafeHttpUrl(raw) {
+        if (raw == null || raw === '') return '';
+        try {
+          const parsed = new URL(String(raw).trim(), window.location.origin);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+          return parsed.href;
+        } catch {
+          return '';
+        }
+      }
+
+      function toSafeCssUrl(raw) {
+        const safe = toSafeHttpUrl(raw);
+        if (!safe) return '';
+        return `url("${safe.replace(/[\\"]/g, '\\$&').replace(/[\r\n]/g, '')}")`;
       }
 
       function updateStats(stats) {
@@ -54,17 +71,22 @@
 
       function renderCard(item) {
         const isVideo = item.media_type === 'video';
+        const safeFileUrl = toSafeHttpUrl(item.file_url);
+        const safeTweetUrl = toSafeHttpUrl(item.tweet_url);
+        const altText = escapeHtml((item.tweet_text || '恋乃夜まい メディア').slice(0, 80));
         const card = document.createElement('div');
         card.className = 'media-card';
         card.dataset.id = item.id;
         card.dataset.type = item.media_type;
-        card.dataset.fileUrl = item.file_url;
-        card.dataset.tweetUrl = item.tweet_url;
+        card.dataset.fileUrl = safeFileUrl;
+        card.dataset.tweetUrl = safeTweetUrl;
 
-        const thumbHtml = isVideo
-          ? `<video src="${item.file_url}" preload="metadata" muted></video>
+        const thumbHtml = safeFileUrl
+          ? (isVideo
+              ? `<video src="${escapeHtml(safeFileUrl)}" preload="metadata" muted></video>
              <div class="video-badge"><i class="fa-solid fa-play"></i> 動画</div>`
-          : `<img src="${item.file_url}" alt="${escapeHtml((item.tweet_text || '恋乃夜まい メディア').slice(0, 80))}" loading="lazy">`;
+              : `<img src="${escapeHtml(safeFileUrl)}" alt="${altText}" loading="lazy">`)
+          : '';
 
         card.innerHTML = `
           <div class="media-card-thumb">${thumbHtml}</div>
@@ -78,7 +100,7 @@
         `;
 
         const thumbEl = card.querySelector('.media-card-thumb');
-        if (thumbEl && item.file_url) thumbEl.style.setProperty('--bg-url', `url('${item.file_url}')`);
+        if (thumbEl && safeFileUrl) thumbEl.style.setProperty('--bg-url', toSafeCssUrl(safeFileUrl));
         card.addEventListener('click', () => openLightbox(item));
         return card;
       }
@@ -360,6 +382,9 @@
 
       function openLightbox(item) {
         const isVideo = item.media_type === 'video';
+        const safeFileUrl = toSafeHttpUrl(item.file_url);
+        const safeTweetUrl = toSafeHttpUrl(item.tweet_url);
+        const altText = escapeHtml((item.tweet_text || '恋乃夜まい メディア').slice(0, 80));
         // Android WebViewでvh単位が0として計算される既知の不具合があるため、
         // window.innerHeight/innerWidthから直接pxを計算して指定する
         const maxW = Math.round(window.innerWidth * 0.9);
@@ -367,15 +392,19 @@
         lightboxContent.style.maxWidth = maxW + 'px';
         lightboxContent.style.maxHeight = maxH + 'px';
         let html = '';
-        if (isVideo) {
-          html = `<video src="${item.file_url}" controls autoplay></video>`;
+        if (safeFileUrl) {
+          if (isVideo) {
+            html = `<video src="${escapeHtml(safeFileUrl)}" controls autoplay></video>`;
+          } else {
+            html = `<img src="${escapeHtml(safeFileUrl)}" alt="${altText}">`;
+          }
         } else {
-          html = `<img src="${item.file_url}" alt="${escapeHtml((item.tweet_text || '恋乃夜まい メディア').slice(0, 80))}">`;
+          html = '<div class="lightbox-error">メディアを読み込めませんでした</div>';
         }
         html += `
           <div class="media-lightbox-actions">
-            <a href="${item.tweet_url}" target="_blank" rel="noopener"><i class="fa-brands fa-x-twitter"></i> ツイートを見る</a>
-            <a href="${item.file_url}" download><i class="fa-solid fa-download"></i> ダウンロード</a>
+            ${safeTweetUrl ? `<a href="${escapeHtml(safeTweetUrl)}" target="_blank" rel="noopener"><i class="fa-brands fa-x-twitter"></i> ツイートを見る</a>` : ''}
+            ${safeFileUrl ? `<a href="${escapeHtml(safeFileUrl)}" download><i class="fa-solid fa-download"></i> ダウンロード</a>` : ''}
           </div>
         `;
         lightboxContent.innerHTML = html;
@@ -385,11 +414,11 @@
           lbMediaEl.style.maxHeight = maxH + 'px';
           if (!isVideo) lbMediaEl.style.objectFit = 'contain';
         }
-        if (!isVideo) {
+        if (!isVideo && safeFileUrl) {
           const img = lightboxContent.querySelector('img');
           if (img) {
             img.addEventListener('error', () => {
-              lightboxContent.innerHTML = `<div class="lightbox-error">画像を読み込めませんでした<br><a href="${item.file_url}" target="_blank" rel="noopener">別タブで開く</a></div>`;
+              lightboxContent.innerHTML = `<div class="lightbox-error">画像を読み込めませんでした<br><a href="${escapeHtml(safeFileUrl)}" target="_blank" rel="noopener">別タブで開く</a></div>`;
             }, { once: true });
           }
         }

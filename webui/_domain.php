@@ -4,7 +4,16 @@
  * ドメイン移行時も本ファイルの修正不要 — Host / X-Forwarded-Proto に自動追従する。
  *  override したい場合のみ $domain を先に定義してから require すること。
  */
-$host = $_SERVER['HTTP_HOST'] ?? 'koinoyamai.love';
+// Host ヘッダーはクライアントが任意に送れるため、公開ドメイン等の許可リスト完全一致のみ採用する
+// （不一致なら既定ドメインへフォールバックし、canonical/OGP URL への任意文字列混入を防ぐ）。
+// 許可: 本番・staging・tailnet・LAN 直撃・ローカル確認用（ポート付きも可）。
+$host = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+if (!preg_match(
+    '/^(?:koinoyamai\.love|test\.koinoyamai\.love|elza\.poitou-mora\.ts\.net|elza|192\.168\.1\.72|localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/',
+    $host
+)) {
+    $host = 'koinoyamai.love';
+}
 
 if (!isset($domain)) {
     $fwd = strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '');

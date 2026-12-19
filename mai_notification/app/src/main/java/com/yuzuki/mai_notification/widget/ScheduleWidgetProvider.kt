@@ -80,7 +80,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             "MORNING" to "朝", "NOON" to "昼", "EVENING" to "夕方", "NIGHT" to "夜", "LATE_NIGHT" to "深夜"
         )
 
-        private val idCache = HashMap<String, Int>()
+        private val idCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
         fun requestUpdate(context: Context) =
             WidgetCommon.requestUpdate(context, ScheduleWidgetProvider::class.java)

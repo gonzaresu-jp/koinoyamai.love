@@ -558,6 +558,21 @@ async function checkPhp(opts) {
 }
 
 /**
+ * npm advisory の識別子（finding の key の一部）。
+ *   via（advisory URL・経由パッケージ名）に含まれる GHSA ID を**すべて**取り出し、重複を除いて並べる。
+ *   - URL の末尾 1 区切りだけを見る方式は、末尾スラッシュ・クエリ・フラグメント付きの URL で取りこぼし、
+ *     同じパッケージに advisory が増えても 1 件目しか key に入らず「新規」として通知されなかった
+ *   - GHSA が無い（経由パッケージ名だけ）なら従来どおり先頭の via、それも無ければ深刻度
+ */
+const GHSA_RE = /GHSA(?:-[0-9a-z]{4}){3}/gi;
+function npmAdvisoryId(a) {
+  const via = Array.isArray(a && a.via) ? a.via : [];
+  const ids = [...new Set(via.flatMap((u) => String(u).match(GHSA_RE) || []).map((x) => "GHSA" + x.slice(4).toLowerCase()))].sort();
+  if (ids.length) return ids.join("+");
+  return via[0] || (a && a.severity) || "unknown";
+}
+
+/**
  * npm 依存: npm audit で新しい advisory が出ていないか。
  * baseline（前回の検出集合）との差分を呼び出し側で判定する。
  */
@@ -601,8 +616,7 @@ async function checkNpmAudit(opts) {
   }
   const findings = parsed.advisories.map((a) => {
     // key に advisory 識別子を含める: 同じパッケージでも別の advisory が出たら別で通知する
-    const ghsa = (a.via || []).map((u) => String(u).split("/").pop().replace(/[^A-Za-z0-9-]/g, "")).find((x) => /^GHSA-/.test(x));
-    const id = ghsa || a.via?.[0] || a.severity;
+    const id = npmAdvisoryId(a);
     return finding(
       `npm:${a.name}:${id}`,
       // 深刻度のマッピング。npm の high を全部 critical 扱いすると
@@ -721,6 +735,7 @@ module.exports = {
   checkNode,
   checkPhp,
   checkNpmAudit,
+  npmAdvisoryId,
   checkOsPackages,
   runAllChecks,
   publicSummary,

@@ -113,7 +113,12 @@ function register(app, db) {
 
     try {
       const { external_id, scheduled_at, title, url } = req.query;
-      if (!scheduled_at) return res.status(400).json({ error: 'scheduled_at required' });
+      if (!scheduled_at || typeof scheduled_at !== 'string' || isNaN(new Date(scheduled_at).getTime())) {
+        return res.status(400).json({ error: 'valid scheduled_at required' });
+      }
+      // 4) のタイトル一致で使う。以前は未定義のまま参照しており、1)〜3) で
+      // 見つからないと ReferenceError で 500 になっていた（#284 EDGE-01）。
+      const normalizedTitle = typeof title === 'string' ? normalizeOptionalText(title, MAX_SCHEDULE_TITLE_LEN) : null;
 
       const isLiveRelated = str => /配信|ライブ|生放送|stream|live|🔴|asmr|ASMR|雑談|ごごまい|ホラゲー|游戏|歌枠/i.test(str);
 
