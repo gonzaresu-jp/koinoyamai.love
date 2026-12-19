@@ -75,6 +75,60 @@ function expandVersions(text) {
 }
 
 /**
+ * ページ元に書ける差し込み記法だけを許可する。
+ * 履歴・アーカイブ・更新ログなどの本文は外部データなので、これらを展開した
+ * 後に {{...}} を探すと本文中の文字列までテンプレートと誤認してしまう。
+ */
+function assertTemplateSkeleton(text, file, meta) {
+  const allowed = new Set(["{{logs}}"]);
+  if (meta.runtime === "history") allowed.add("{{history}}");
+  if (meta.runtime === "archive") allowed.add("{{archive}}");
+  if (meta.faq) allowed.add("{{faq}}");
+
+  const dlPlaceholder = /^\{\{dl:\w+\}\}$/;
+  const dlIfOpen = /^<!--dl-if:\w+-->$/;
+  const tokens = [...text.matchAll(/\{\{[^}]*\}\}|<!--dl-[^>]*-->/g)].map((m) => m[0]);
+  const seenPlaceholders = new Set();
+  let dlIfOpenCount = 0;
+  let dlElseInBlock = false;
+  const reject = (token) => {
+    throw new Error(`${file}: 未対応の差し込み ${token} が残っています`);
+  };
+
+  for (const token of tokens) {
+    const isDlPlaceholder = meta.download && dlPlaceholder.test(token);
+    if (allowed.has(token) || isDlPlaceholder) {
+      if (seenPlaceholders.has(token)) {
+        throw new Error(`${file}: 差し込み ${token} が重複しています`);
+      }
+      seenPlaceholders.add(token);
+      continue;
+    }
+    if (meta.download && dlIfOpen.test(token)) {
+      if (dlIfOpenCount > 0) throw new Error(`${file}: <!--dl-if:…--> は入れ子にできません`);
+      dlIfOpenCount = 1;
+      dlElseInBlock = false;
+      continue;
+    }
+    if (meta.download && token === "<!--dl-else-->") {
+      if (dlIfOpenCount === 0 || dlElseInBlock) reject(token);
+      dlElseInBlock = true;
+      continue;
+    }
+    if (meta.download && token === "<!--dl-end-->") {
+      if (dlIfOpenCount === 0) reject(token);
+      dlIfOpenCount = 0;
+      dlElseInBlock = false;
+      continue;
+    }
+    reject(token);
+  }
+  if (dlIfOpenCount > 0) {
+    throw new Error(`${file}: 閉じられていない <!--dl-if:…--> があります`);
+  }
+}
+
+/**
  * 更新履歴（webui/updatelogs.json）。新しい順の配列で、各要素は
  *   { "date": "YYYY-MM-DD", "lines"?: "59,112", "details": { "fix"|"add"|"change": [文字列…] } | [文字列…], "image"?: "/x.png",
  *     "evaluation"?: { "total": 3.9, "target": 4.0, "previous"?: 3.39, "summary"?: "…", "link"?: "https://…",
@@ -736,9 +790,11 @@ export function renderPage(file, { runtime = null } = {}) {
   let out = expandVersions(body);
   if (out.includes("{{header}}")) out = out.replace("{{header}}", () => renderPhpPartial("header.php").trimEnd());
   if (out.includes("{{footer}}")) out = out.replace("{{footer}}", () => renderPhpPartial("footer.php").trimEnd());
-  if (out.includes("{{logs}}")) out = out.replace("{{logs}}", () => renderLogsBody());
+  // 外部本文を差し込む前に、ページ元のテンプレート骨格だけ検証する。
+  assertTemplateSkeleton(out, file, meta);
   // 実行時ページ（meta.runtime）… Node が最新の JSON で書き出す。runtime が null ならデータ無しの控え（fallback）
   let runtimeHead = "";
+  if (out.includes("{{logs}}")) out = out.replace("{{logs}}", () => renderLogsBody());
   if (meta.runtime === "history") {
     out = out.replace("{{history}}", () => renderHistorySsr(runtime?.history ?? null));
   } else if (meta.runtime === "archive") {
@@ -783,9 +839,10 @@ export function renderPage(file, { runtime = null } = {}) {
       if (!(key in dl)) throw new Error(`${file}: 未知の差し込み dl:${key}`);
       return dl[key];
     });
+    const leftoverDl = out.match(/\{\{dl:[^}]*\}\}|<!--dl-[^>]*-->/);
+    if (leftoverDl) throw new Error(`${file}: 未展開の差し込み ${leftoverDl[0]} が残っています`);
     downloadHead = `<script type="application/ld+json">${dl.jsonLd}</script>\n`;
   }
-  if (/\{\{[^}]*\}\}|<!--dl-/.test(out)) throw new Error(`${file}: 未対応の差し込み {{…}} が残っています`);
   if (/<\?/.test(out)) throw new Error(`${file}: PHP 構文が残っています`);
   const head = (meta.rawHead != null ? expandVersions(meta.rawHead) + "\n" : renderHead(meta)) + faqHead + downloadHead + runtimeHead + expandVersions(meta.headTail ?? "");
   if (meta.bare) {

@@ -2,7 +2,7 @@
 
 import { PAGING, getClientId } from './config.js?v=20260403';
 import { initPush, unsubscribePush, sendTestToMe, sendSubscriptionToServer } from './pushService.js?v=20260312a';
-import { savePlatformSettings, getPlatformSettings } from './settingsService.js?v=20260312c';
+import { savePlatformSettings, getPlatformSettings, hasEnabledPlatformSetting } from './settingsService.js?v=20260312c';
 import { saveNameToServer, initSubscriberNameUI } from './subscriberService.js?v=20260312a';
 import { fetchHistory, fetchHistoryMore, clearJsonCache } from './historyService.js?v=20260407a';
 import { initLogFilterSettings } from './filterService.js?v=20260312a';
@@ -86,7 +86,7 @@ let $status = null;
  * ユーティリティ
  * ========================= */
 function areAllPlatformsDisabled(settings) {
-  return Object.values(settings).every(v => !v);
+  return !hasEnabledPlatformSetting(settings);
 }
 
 function areAllPlatformsDisabledSafe() {
@@ -197,7 +197,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const serverResult = await loadPlatformSettingsUIFromServer($toggleNotify);
   if (serverResult?.applied && serverResult.settings && $toggleNotify) {
-    const anyOn = Object.values(serverResult.settings).some(Boolean);
+    const anyOn = hasEnabledPlatformSetting(serverResult.settings);
     $toggleNotify.checked = anyOn;
     updatePlatformSettingsVisibility(anyOn);
     updateToggleImage();

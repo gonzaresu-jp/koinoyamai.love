@@ -402,6 +402,10 @@ header::before {
   background: #d93848;
 }
 
+.uptime-bar.is-maintenance {
+  background: #9b7ac4;
+}
+
 .uptime-bar.is-empty {
   background: #ece4ea;
   height: 12px;

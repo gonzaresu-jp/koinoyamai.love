@@ -78,12 +78,41 @@
   }
 
   function videoUrl(id) {
-    return 'https://www.youtube.com/watch?v=' + id;
+    return 'https://www.youtube.com/watch?v=' + encodeURIComponent(String(id == null ? '' : id));
+  }
+
+  function safeHttpUrl(raw, fallback) {
+    var candidate = String(raw == null ? '' : raw).trim();
+    if (!candidate) return fallback;
+    try {
+      var parsed = new URL(candidate, location.href);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return fallback;
+      return parsed.href;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function withQueryParam(raw, key, value, fallback) {
+    var safe = safeHttpUrl(raw, fallback);
+    try {
+      var parsed = new URL(safe);
+      parsed.searchParams.set(key, String(value));
+      return parsed.href;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function timeUrlFrom(raw, id, ms) {
+    var fallback = videoUrl(id);
+    var base = safeHttpUrl(raw, fallback);
+    if (typeof ms !== 'number' || !isFinite(ms) || ms <= 0) return base;
+    return withQueryParam(base, 't', Math.floor(ms / 1000) + 's', fallback);
   }
 
   function timeUrl(id, ms) {
-    if (typeof ms !== 'number' || ms <= 0) return videoUrl(id);
-    return videoUrl(id) + '&t=' + Math.floor(ms / 1000) + 's';
+    return timeUrlFrom(videoUrl(id), id, ms);
   }
 
   function timeLabel(ms) {
@@ -95,14 +124,15 @@
 
   function thumbHtml(video) {
     var id = video.video_id;
-    var url = video.url || videoUrl(id);
+    var url = safeHttpUrl(video.url, videoUrl(id));
+    var safeId = encodeURIComponent(String(id == null ? '' : id));
     var dur = formatDuration(video.duration_sec);
     // まず YouTube の CDN（ブラウザ/CFにキャッシュされる）、失敗したらローカルのアーカイブ画像
     return '<a class="ar-thumb" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer"'
       + ' aria-label="' + esc(video.title || id) + ' をYouTubeで開く">'
       + '<img loading="lazy" decoding="async" width="480" height="270"'
-      + ' src="https://i.ytimg.com/vi/' + esc(id) + '/mqdefault.jpg"'
-      + ' data-fallback="/api/archive/thumbnail/' + esc(id) + '"'
+       + ' src="https://i.ytimg.com/vi/' + esc(safeId) + '/mqdefault.jpg"'
+       + ' data-fallback="/api/archive/thumbnail/' + esc(safeId) + '"'
       + ' alt="" />'
       + '<span class="ar-veil" aria-hidden="true"></span>'
       + '<span class="ar-play" aria-hidden="true"><i class="fa-solid fa-play"></i></span>'
@@ -132,13 +162,15 @@
     var label;
     var safeHitUrl = (typeof hit.url === 'string' && /^https?:\/\//i.test(hit.url)) ? hit.url : '';
     if (hit.kind === 'transcript' || hit.kind === 'minutes') {
-      url = safeHitUrl || timeUrl(id, hit.start_ms);
+      url = timeUrlFrom(safeHitUrl, id, hit.start_ms);
       label = timeLabel(hit.start_ms);
     } else if (hit.kind === 'chat') {
-      url = timeUrl(id, hit.offset_ms);
+      url = timeUrlFrom(safeHitUrl, id, hit.offset_ms);
       label = timeLabel(hit.offset_ms);
     } else {
-      url = hit.comment_id ? videoUrl(id) + '&lc=' + encodeURIComponent(hit.comment_id) : videoUrl(id);
+      url = hit.comment_id
+        ? withQueryParam(videoUrl(id), 'lc', hit.comment_id, videoUrl(id))
+        : videoUrl(id);
       label = 'コメント';
     }
     var kindBadge = '<span class="ar-hit-kind ar-kind-' + esc(hit.kind) + '">' + esc(KIND_LABEL[hit.kind] || hit.kind) + '</span>';
@@ -191,7 +223,7 @@
   /** カード共通部分: サムネイル → 日付 → タイトル → URL（→ 該当箇所） */
   function cardHtml(video, opts) {
     opts = opts || {};
-    var url = video.url || videoUrl(video.video_id);
+    var url = safeHttpUrl(video.url, videoUrl(video.video_id));
     var titleHtml = opts.titleSnippet
       ? highlight(opts.titleSnippet)
       : esc(video.title || '(タイトル不明)');
@@ -334,7 +366,7 @@
         badgeObserver.unobserve(card);
         checkOneBadge(id);
       });
-    }, { root: el.results, rootMargin: '200px', threshold: 0.01 });
+    }, { root: null, rootMargin: '200px', threshold: 0.01 });
     pending.forEach(function (p) { badgeObserver.observe(p.card); });
   }
 
@@ -666,7 +698,7 @@
       トピック行は高さが伸びるため facts は既定で畳み、行全体はリンクにしない
       （行内に開閉可能な facts を置くため）。ジャンプは時刻とトピックの2箇所。 */
   function minItemHtml(vid, s, isChild) {
-    var href = esc(s.url || videoUrl(vid)) + '&t=' + Math.floor(s.start_ms / 1000) + 's';
+    var href = esc(timeUrlFrom(s.url, vid, s.start_ms));
     var facts = (s.facts || []).map(function (f) {
       return '<li>' + esc(f) + '</li>';
     }).join('');
@@ -729,7 +761,7 @@
         groups.forEach(function (g) {
           if (g.section) {
             var head = g.items[0];
-            var headHref = esc(head.url || videoUrl(vid)) + '&t=' + Math.floor(head.start_ms / 1000) + 's';
+            var headHref = esc(timeUrlFrom(head.url, vid, head.start_ms));
             html += '<div class="ar-min-group">'
               + '<div class="ar-min-section">'
               + '<a class="ar-min-time ar-min-section-time" href="' + headHref + '" target="_blank" rel="noopener noreferrer">' + esc(timeLabel(head.start_ms)) + '</a>'

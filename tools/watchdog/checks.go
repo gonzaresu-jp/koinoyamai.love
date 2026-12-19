@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -100,7 +102,7 @@ func TLSCheck(name string, client *http.Client, url string, minDays int, now fun
 	return Check{Name: name, Run: func(ctx context.Context) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
 		if err != nil {
-			return err
+			return shortErr(err)
 		}
 		req.Header.Set("User-Agent", "mai-watchdog/1")
 		res, err := client.Do(req)
@@ -147,6 +149,18 @@ func newClient(timeout time.Duration) *http.Client {
 }
 
 func shortErr(err error) error {
+	// http.Client.Do は URL を含む *url.Error でラップするため、Webhook や
+	// 設定値の URL が Discord 通知・ログへ露出しないよう内側のエラーだけを使う。
+	for err != nil {
+		var urlErr *url.Error
+		if !errors.As(err, &urlErr) || urlErr.Err == nil {
+			break
+		}
+		err = urlErr.Err
+	}
+	if err == nil {
+		return fmt.Errorf("不明なネットワークエラー")
+	}
 	return fmt.Errorf("%s", truncate(err.Error(), 160))
 }
 
