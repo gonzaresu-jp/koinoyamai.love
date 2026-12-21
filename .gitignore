@@ -12,6 +12,32 @@
 # 注意: コメントは「行全体」だけ有効（行末の # ... はパターンの一部になる）。
 # ============================================================
 
+# 秘密情報（範囲は docs/GUARD.md「秘密ファイル保護の対応表」。.cursorignore / .geminiignore と揃える）
+# トークンを含まない .npmrc 等をコミットするなら、その行を消すか !.npmrc で戻し、
+# scripts/ci/check.sh の検知は .secret-scan-ignore で除外する。
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+.npmrc
+.pypirc
+.netrc
+_netrc
+credentials.json
+service-account*.json
+
 # ---------- 拡張子ベース（階層を限定しない） ----------
 *.log
 *.env

@@ -1,0 +1,26 @@
+# Gemini CLI のツールから秘密情報を除外する（AGENTS.md §3, docs/GUARD.md）
+# .geminiignore に対応したツールだけが除外する（どのツールが対応するかは Gemini CLI のドキュメント参照）。
+# 読み取りツールの対象パスは scripts/guard/adapters/gemini.sh でも検査する。
+# 範囲は docs/GUARD.md「秘密ファイル保護の対応表」。.gitignore / .cursorignore と揃える。
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+.npmrc
+.pypirc
+.netrc
+_netrc
+credentials.json
+service-account*.json

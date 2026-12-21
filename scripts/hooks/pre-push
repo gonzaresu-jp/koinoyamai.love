@@ -3,38 +3,49 @@
 #   有効化: bash scripts/setup.sh（core.hooksPath = scripts/hooks）
 #
 # 1. main / staging への直接 push を拒否する（PR 経由で変更する）
-# 2. scripts/ci/check.sh（CI と同じ検査）を実行する
+# 2. 送信するコミットの追加行から秘密値を探す（scripts/ci/secret-scan.sh）
+# 3. scripts/ci/check.sh（CI と同じ検査）を「送信するコミットの内容」に対して実行する
+#    2・3 とも、検査スクリプトと除外指定（.secret-scan-ignore）は「送信するコミットに入っているもの」を使う
+#    （作業ツリーの未コミットの書き換えで検査を痕跡なく無効にさせないため。B-2）
 #
 # 回避:
 #   SKIP_PREPUSH=1        … フック全体をスキップ（自動化の定型データ更新専用。手作業では使わない）
-#   SKIP_PREPUSH_TESTS=1  … check.sh にテストを飛ばさせる（構文チェックは実行）
+#   SKIP_PREPUSH_TESTS=1  … check.sh にテストを飛ばさせる（構文チェック・秘密検査・ガードテストは実行）
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-PROTECTED_BRANCHES="${PROTECTED_BRANCHES:-main staging}"
+# 保護ブランチはここで固定する。環境変数では変えられない（AT-01: 環境変数での上書きは
+# エージェントが 1 行で保護を外せる抜け道になるため廃止した）。プロジェクトで増減するときは
+# このファイルを PR で変更する（感度の高い変更。AGENTS.md §13）。
+PROTECTED_BRANCHES="main staging"
 
 # push 先の ref を見て判定する（作業中ブランチ名ではなく、実際に更新される側）
 ZERO="0000000000000000000000000000000000000000"
 blocked=0
-ranges=()
+tips=()
+scan_args=()
 # 最終行に改行が無くても読む（|| [ -n ... ]）
 while read -r _local_ref local_sha remote_ref remote_sha || [ -n "${remote_ref:-}" ]; do
   [ -z "${remote_ref:-}" ] && continue
   target="${remote_ref#refs/heads/}"
+  # 大文字小文字違い（Main 等）も保護対象とみなす（大文字小文字を区別しない環境で同じ ref になるため）
+  target_lc="$(printf '%s' "$target" | tr '[:upper:]' '[:lower:]')"
   for b in $PROTECTED_BRANCHES; do
-    if [ "$target" = "$b" ]; then blocked=1; fi
+    if [ "$target_lc" = "$b" ]; then blocked=1; fi
   done
   # 秘密値の検査対象（この push で新しく送るコミット）。削除 push は対象外。
-  # 要素は secret-scan.sh の引数（"--range A..B" / "--new TIP"。SHA なので空白で分けてよい）
+  # tips[i] と scan_args[i] は対になる。scan_args の要素は secret-scan.sh の引数
+  # （"--range A..B" / "--new TIP"。SHA なので空白で分けてよい）
   if [ "$local_sha" != "$ZERO" ]; then
+    tips+=("$local_sha")
     if [ "$remote_sha" != "$ZERO" ] && git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
-      ranges+=("--range $remote_sha..$local_sha")
+      scan_args+=("--range $remote_sha..$local_sha")
     else
       # 新規 ref・リモートの sha が手元に無い強制 push: リモートに無いコミットをすべて見る
       # （merge-base..tip だと起点自身を含まず、共通祖先が無いと最初のコミットが漏れる）
-      ranges+=("--new $local_sha")
+      scan_args+=("--new $local_sha")
     fi
   fi
   remote_ref=""
@@ -50,21 +61,98 @@ if [ "$blocked" -eq 1 ]; then
   exit 1
 fi
 
-# 途中のコミットに入って後で消した秘密値も、push すれば履歴に残るため追加行を検査する
-for r in "${ranges[@]+"${ranges[@]}"}"; do
-  # shellcheck disable=SC2086  # "--range A..B" / "--new SHA" を引数に分ける
-  if ! bash scripts/ci/secret-scan.sh $r; then
-    echo "[pre-push] 送信するコミットに秘密値らしき文字列があるため push を中止しました" >&2
+if [ "${#tips[@]}" -eq 0 ]; then
+  echo "[pre-push] 送信するコミットが無い（削除のみ）ため検査は省略"
+  exit 0
+fi
+
+# 秘密値の検査と check.sh は「送信するコミットの内容」に対して実行する（AT-04・B-2）。
+#   - 送信するコミットが HEAD で、追跡ファイルに未コミットの変更が無く、検査の基準ファイル
+#     （下の CHECK_FILES）の内容も送信するコミットと一致する → この作業ツリーで実行
+#     （依存パッケージ等がそろっている作業ツリーでテストを動かせる）
+#   - それ以外（HEAD 以外のブランチを push / コミット後に作業ツリーを変更 / 検査の基準ファイルが違う）→
+#     作業ツリーの内容は送信内容と一致しないため、送信するコミットを一時 worktree（detached）に展開して実行する。
+#     作業ツリーの secret-scan.sh や .secret-scan-ignore を未コミットのまま書き換えても、
+#     送信するコミットに入っている版で検査されるので、検査を外すには改変をコミットして送る（＝痕跡が残る）しかない。
+#     一時 worktree には node_modules や .env が無いので、プロジェクトのテストが依存を要するなら
+#     SKIP_PREPUSH_TESTS=1 を付けて push し、テストは PR の CI で通す。
+CHECK_FILES="scripts/ci/secret-scan.sh scripts/ci/check.sh .secret-scan-ignore"
+head_sha="$(git rev-parse --verify --quiet HEAD || true)"
+tracked_clean=1
+git diff --quiet HEAD -- 2>/dev/null || tracked_clean=0
+
+# 検査の基準ファイルが、送信するコミットの内容と一致するか。git diff は assume-unchanged /
+# skip-worktree の印が付いたファイルの変更を見ないため、内容のハッシュで直接比べる
+# （コミットに無いファイルが作業ツリーにあるだけでも不一致とする）。
+check_files_match() { # sha
+  local f want have
+  for f in $CHECK_FILES; do
+    want="$(git rev-parse --verify --quiet "$1:$f" 2>/dev/null || true)"
+    if [ -e "$f" ]; then
+      have="$(git hash-object -- "$f" 2>/dev/null)" || return 1
+    else
+      have=""
+    fi
+    [ "$want" = "$have" ] || return 1
+  done
+  return 0
+}
+
+tmp_root=""
+cleanup() {
+  if [ -n "$tmp_root" ]; then
+    git worktree remove --force "$tmp_root/tree" >/dev/null 2>&1 || true
+    rm -rf "$tmp_root"
+    git worktree prune >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+run_checks() { # 検査するツリーのルート 送信するコミット
+  local root="$1" sha="$2" i
+  # 途中のコミットに入って後で消した秘密値も、push すれば履歴に残るため追加行を検査する
+  for ((i = 0; i < ${#tips[@]}; i++)); do
+    [ "${tips[$i]}" = "$sha" ] || continue
+    # shellcheck disable=SC2086  # "--range A..B" / "--new SHA" を引数に分ける
+    if ! (cd "$root" && bash scripts/ci/secret-scan.sh ${scan_args[$i]}); then
+      echo "[pre-push] 送信するコミットに秘密値らしき文字列がある、または秘密値を検査できないため push を中止しました" >&2
+      exit 1
+    fi
+  done
+  if [ ! -f "$root/scripts/ci/check.sh" ]; then
+    echo "[pre-push] scripts/ci/check.sh が無いため check.sh の検査を省略"
+    return 0
+  fi
+  # 送信コミットの追加行は直前で検査済みのため、push 時は全ファイル再スキャンを省く（CI では全スキャンを実行）
+  if ! (cd "$root" && SKIP_FULL_SECRET_SCAN=1 bash scripts/ci/check.sh); then
+    echo "[pre-push] 検査に失敗したため push を中止しました（一時 worktree での実行でテストが依存パッケージを要するなら SKIP_PREPUSH_TESTS=1 を検討。docs/agents/06-automation.md §6.1）" >&2
     exit 1
+  fi
+}
+
+checked=" "
+for sha in "${tips[@]}"; do
+  case "$checked" in *" $sha "*) continue ;; esac
+  checked="$checked$sha "
+  if [ "$sha" = "$head_sha" ] && [ "$tracked_clean" -eq 1 ] && check_files_match "$sha"; then
+    echo "[pre-push] 作業ツリー = 送信するコミット ${sha:0:12} のため、この作業ツリーで検査（秘密値・check.sh）"
+    run_checks "$ROOT" "$sha"
+  else
+    if [ "$sha" != "$head_sha" ]; then
+      why="送信するコミットが HEAD ではない"
+    elif [ "$tracked_clean" -ne 1 ]; then
+      why="作業ツリーに未コミットの変更がある"
+    else
+      why="検査の基準ファイル（${CHECK_FILES// / / }）が送信するコミットの内容と一致しない"
+    fi
+    echo "[pre-push] ${why}ため、送信するコミット ${sha:0:12} を一時 worktree に展開して検査（秘密値・check.sh）"
+    cleanup
+    tmp_root="$(mktemp -d)" || { echo "[pre-push] 一時ディレクトリを作れないため push を中止しました" >&2; exit 1; }
+    if ! git worktree add --detach --quiet "$tmp_root/tree" "$sha" >/dev/null 2>&1; then
+      echo "[pre-push] 一時 worktree を作れないため検査できません。push を中止しました" >&2
+      exit 1
+    fi
+    run_checks "$tmp_root/tree" "$sha"
   fi
 done
-
-if [ -x scripts/ci/check.sh ] || [ -f scripts/ci/check.sh ]; then
-  echo "[pre-push] scripts/ci/check.sh を実行"
-  # 送信コミットの追加行は直前で検査済みのため、push 時は全ファイル再スキャンを省く（CI では全スキャンを実行）
-  if ! SKIP_FULL_SECRET_SCAN=1 bash scripts/ci/check.sh; then
-    echo "[pre-push] 検査に失敗したため push を中止しました" >&2
-    exit 1
-  fi
-fi
 exit 0

@@ -16,13 +16,49 @@ while IFS= read -r -d '' f; do
 done < <(git ls-files -z -- '*.sh' 'scripts/hooks/*')
 
 echo "[check] 秘密情報らしきファイルが追跡されていないか"
+# 対象の一覧は docs/GUARD.md「秘密ファイル保護の対応表」と揃える（.gitignore / .cursorignore /
+# .geminiignore / .claude/settings.json / guard-rules.txt の read-deny も同じ範囲）。
+# 大文字小文字は区別しない（Windows / macOS では .ENV も .env と同じファイルになるため）。
 secret_files="$(git ls-files \
-  | grep -E '(^|/)\.env(\.[^/]+)?$|\.pem$|id_rsa|\.key$' \
-  | grep -vE '(^|/)\.env\.example$' || true)"
+  | grep -iE '(^|/)\.env(rc|\.[^/]+)?$|\.(pem|key|p12|pfx|jks|keystore)$|(^|/)id_(rsa|dsa|ecdsa|ed25519)[^/]*$|(^|/)(\.npmrc|\.pypirc|\.netrc|_netrc|credentials\.json|service-account[^/]*\.json)$' \
+  | grep -viE '(^|/)\.env\.(example|sample|template)$|(^|/)id_[^/]*\.pub$' || true)"
+# 秘密を含まないと確認できたファイル（トークン無しの .npmrc 等）は .secret-scan-ignore に
+# パス（grep -E の正規表現）を書いて除外する。.secret-scan-ignore は CODEOWNERS の保護対象。
+if [ -n "$secret_files" ] && [ -f .secret-scan-ignore ]; then
+  # CRLF で保存された場合の \r を除く（行末に \r が残ると正規表現の照合が崩れる）
+  ignore_re="$(tr -d '\r' < .secret-scan-ignore | grep -vE '^[[:space:]]*(#|$)' | paste -sd'|' - || true)"
+  if [ -n "$ignore_re" ]; then
+    # grep -v の終了コード: 0 = 残りあり / 1 = すべて除外 / 2 以上 = 正規表現の誤り等。
+    # 2 以上を握りつぶすと出力が空になり、追跡された秘密ファイルをすべて見逃す（fail-open）ため、
+    # 除外せずに失敗として扱う（fail-closed）。
+    ignore_rc=0
+    filtered="$(printf '%s\n' "$secret_files" | grep -vE -- "$ignore_re")" || ignore_rc=$?
+    case "$ignore_rc" in
+      0|1) secret_files="$filtered" ;;
+      *)
+        echo "  NG: .secret-scan-ignore の正規表現を解釈できません（grep の終了コード $ignore_rc）。除外を適用せずに判定します"
+        fail=1
+        ;;
+    esac
+  fi
+fi
 if [ -n "$secret_files" ]; then
   echo "  NG: 秘密情報らしきファイルが Git 管理されています:"
   printf '%s\n' "$secret_files" | sed 's/^/    /'
   fail=1
+fi
+
+echo "[check] GitHub Actions のアクションがコミット SHA で固定されているか"
+# タグ（@v4 等）は付け替えられるため、外部アクションはフル SHA で固定する（AT-06）。
+# ローカルのアクション（./）と docker:// は対象外。
+if ls .github/workflows/*.yml .github/workflows/*.yaml >/dev/null 2>&1; then
+  unpinned="$(grep -nE '^[[:space:]-]*uses:' .github/workflows/*.y*ml 2>/dev/null \
+    | grep -vE 'uses:[[:space:]]*["'"'"']?(\./|docker://|[^@[:space:]"'"'"']+@[0-9a-f]{40}(["'"'"']|[[:space:]]|$))' || true)"
+  if [ -n "$unpinned" ]; then
+    echo "  NG: SHA で固定されていないアクションがあります（例: uses: owner/action@<40 桁の SHA> # vX.Y.Z）:"
+    printf '%s\n' "$unpinned" | sed 's/^/    /'
+    fail=1
+  fi
 fi
 
 if [ "${SKIP_FULL_SECRET_SCAN:-0}" = "1" ]; then
@@ -42,6 +78,12 @@ fi
 if [ "${IN_PREPUSH_TEST:-0}" != "1" ]; then
   echo "[check] pre-push の保護ブランチ判定テスト"
   bash scripts/ci/test-pre-push.sh || fail=1
+fi
+
+# test-check は一時リポジトリでこの check.sh を実行するため、その中では再度走らせない
+if [ "${IN_CHECK_TEST:-0}" != "1" ]; then
+  echo "[check] check.sh 自体の判定テスト（追跡された秘密ファイルの検知・除外指定）"
+  bash scripts/ci/test-check.sh || fail=1
 fi
 
 # ---- プロジェクト固有の検査 ----

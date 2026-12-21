@@ -5,11 +5,20 @@
 #                                                  途中で追加して後で消したものも見つける）
 #   bash scripts/ci/secret-scan.sh --new TIP    … TIP から辿れてリモートに無いコミットをすべて検査
 #                                                  （新規ブランチの push 用。ルートコミットも含む）
+#   bash scripts/ci/secret-scan.sh --file PATH  … Git 管理外の任意のファイル（PR コメントの下書き等）を検査
+#                                                  （docs/REVIEW-GUIDE.md「投稿前のチェック」。除外指定は効かない）
 #
 # 見つけた値そのものは表示しない（先頭 4 文字だけ）。誤検出は次のどちらかで除外する:
 #   - 行に `secret-scan: allow` と書く（ダミー値の行など）
 #   - .secret-scan-ignore にパス（grep -E の正規表現・1 行 1 つ）を書く
 set -euo pipefail
+# --file の相対パスは呼び出し元の作業ディレクトリ基準なので、リポジトリ直下へ移る前に絶対パスにする
+if [ "${1:-}" = "--file" ] && [ -n "${2:-}" ]; then
+  case "$2" in
+    /*|[A-Za-z]:[/\\]*) ;;
+    *) set -- "$1" "$PWD/$2" "${@:3}" ;;
+  esac
+fi
 cd "$(dirname "$0")/../.."
 
 # 名前|正規表現（ERE）
@@ -33,7 +42,8 @@ ignored_path() {
   local p="$1"
   [ "$p" = "$SELF" ] && return 0
   [ -f "$IGNORE_FILE" ] || return 1
-  grep -vE '^\s*(#|$)' "$IGNORE_FILE" | while IFS= read -r re; do
+  # CRLF で保存された場合の \r を除く。不正な正規表現は grep が rc=2 を返し「除外しない」側に倒れる
+  tr -d '\r' < "$IGNORE_FILE" | grep -vE '^\s*(#|$)' | while IFS= read -r re; do
     if printf '%s\n' "$p" | grep -Eq -- "$re"; then echo hit; break; fi
   done | grep -q hit
 }
@@ -59,7 +69,24 @@ check_line() { # path lineno text
 
 all_re="$(printf '%s\n' "${PATTERNS[@]}" | sed 's/^[^|]*|//' | paste -sd'|' -)"
 
-if [ "${1:-}" = "--range" ] || [ "${1:-}" = "--new" ]; then
+if [ "${1:-}" = "--file" ]; then
+  file="${2:?--file にはファイルを指定してください}"
+  if [ ! -f "$file" ] || [ ! -r "$file" ]; then
+    echo "[secret-scan] ファイルを読めません（$file）。検査できないため止めます" >&2
+    exit 2
+  fi
+  echo "[secret-scan] ファイルを検査: $file"
+  while IFS= read -r hit; do
+    ln="${hit%%:*}"; text="${hit#*:}"
+    # 投稿前の検査では行内の除外指定（secret-scan: allow）も信用しない
+    for entry in "${PATTERNS[@]}"; do
+      name="${entry%%|*}"; re="${entry#*|}"
+      if m="$(printf '%s\n' "$text" | grep -Eo -- "$re" | head -n1)" && [ -n "$m" ]; then
+        report "$file" "$ln" "$name" "$m"
+      fi
+    done
+  done < <(grep -nE -- "$all_re" "$file" || true)
+elif [ "${1:-}" = "--range" ] || [ "${1:-}" = "--new" ]; then
   # 範囲が解決できないと git log が何も出さず「OK」になってしまう（fail-open）ので先に確かめる
   verify_rev() {
     if ! git rev-parse --verify --quiet "${1}^{commit}" >/dev/null; then

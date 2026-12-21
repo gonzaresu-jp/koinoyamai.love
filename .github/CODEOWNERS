@@ -1,0 +1,25 @@
+# コードオーナー（AGENTS.md §13・docs/DEVELOPMENT-WORKFLOW.md）
+# ガード・フック・CI・エージェント設定・規約の変更に、ここで指定した人（またはチーム）のレビューを必須にする。
+# PR 側で検査スクリプトや .secret-scan-ignore を書き換えると CI も緑にできてしまうため、
+# 「検査の基準そのもの」の変更は人間のオーナーが必ず見る（AT-04）。
+#
+# 有効にするには:
+#   1. 下の各行の「@」に続くコードオーナーのプレースホルダを、GitHub のユーザー名またはチーム名に置き換える
+#      （先頭の @ は残す。リポジトリへの write 権限が必要。プレースホルダの書式をこのコメントに書くと
+#      scripts/check-placeholders.sh が置換漏れと誤検知するため、ここには書かない）
+#   2. ブランチ保護（またはルールセット）で「Require review from Code Owners」を ON にする
+#      （個人開発で自分しかオーナーがいない場合の注意は docs/DEVELOPMENT-WORKFLOW.md）
+
+/.github/                  @gonzaresu-jp
+/scripts/guard/            @gonzaresu-jp
+/scripts/hooks/            @gonzaresu-jp
+/scripts/ci/               @gonzaresu-jp
+/.secret-scan-ignore       @gonzaresu-jp
+/AGENTS.md                 @gonzaresu-jp
+/docs/agents/              @gonzaresu-jp
+/.claude/                  @gonzaresu-jp
+/.agents/                  @gonzaresu-jp
+/.codex/                   @gonzaresu-jp
+/.cursor/                  @gonzaresu-jp
+/.gemini/                  @gonzaresu-jp
+/.opencode/                @gonzaresu-jp
