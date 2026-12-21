@@ -13,6 +13,9 @@
 # node_modules は canonical staging ツリーから symlink（読み取り専用）。
 #   npm install は canonical ツリーで 1 回だけ行うこと（worktree で実行すると canonical を汚す）。
 # 終了コード: 0 = OK / 1 = 既存 / 2 = 引数不正（slug 不正・引数不足を含む）
+# base-ref はハイフン始まり・空白を含むものを拒否する（git worktree add のフラグとして
+# 解釈させない。agents-template AT-07）。作成先は本リポジトリの運用に合わせ
+# /tmp/opencode/<slug>/worktree に固定し、テンプレートの WORKTREE_ROOT は使わない。
 set -euo pipefail
 SLUG="${1:-}"
 if [ -z "$SLUG" ]; then echo "[new-worktree] slug を指定してください（例: fix-notify-123）" >&2; exit 2; fi
@@ -28,6 +31,13 @@ case "$SLUG" in
 esac
 case "$SLUG" in *..*) echo "[new-worktree] slug に '..' を含められません: $SLUG" >&2; exit 2;; esac
 case "$SLUG" in .*) echo "[new-worktree] slug を '.' で始められません: $SLUG" >&2; exit 2;; esac
+
+# base-ref の検証: オプションとして解釈されないよう、ハイフン始まり・空白を含むものは拒否
+case "$BASE" in
+  -*|*[[:space:]]*|'')
+    echo "[new-worktree] base-ref が不正です（ハイフン始まり・空白を含むものは使えない）: $BASE" >&2
+    exit 2;;
+esac
 
 WT="/tmp/opencode/$SLUG/worktree"
 if [ -d "$WT" ]; then echo "[new-worktree] 既に存在します: $WT" >&2; exit 1; fi

@@ -52,7 +52,7 @@ core_cases() { # 実行関数名を受け取り、共通のケース一覧を流
   "$ex" allow 'git checkout -b fix/x'
   "$ex" ask   'gh pr merge 12 --squash'
   "$ex" allow 'gh pr view 12'
-  "$ex" ask   'cat .env'
+  "$ex" deny  'cat .env'
   "$ex" allow 'cat .env.example'
   "$ex" allow 'npm test'
   "$ex" allow 'echo "do not use --no-verify"'
@@ -79,17 +79,164 @@ core_cases() { # 実行関数名を受け取り、共通のケース一覧を流
   "$ex" ask   'git clean -d -f'
   "$ex" ask   'git restore -- .'
   "$ex" ask   'git checkout -f'
-  # .env の表示の別表記（.env.example は対象外）
-  "$ex" ask   'cat .env.production'
-  "$ex" ask   'grep . .env'
-  "$ex" ask   "sed -n p .env"
-  "$ex" ask   'cat .env|head'
+  # .env の表示の別表記（.env.example は対象外）。表示は Never（AGENTS.md §2・§3）なので deny
+  "$ex" deny  'cat .env.production'
+  "$ex" deny  'grep . .env'
+  "$ex" deny  "sed -n p .env"
+  "$ex" deny  'cat .env|head'
   "$ex" allow 'grep API_KEY .env.example'
-  "$ex" ask   'echo x;cat .env'
-  "$ex" ask   'echo x && cat .env'
+  # 区切り文字経由の .env 表示（^ 始まりでないケース。正規表現のブラケット内クラスが
+  # 正しく認識されているかを固定する——閉じ括弧の書き損じがここで検出される）
+  "$ex" deny  'echo x;cat .env'
+  "$ex" deny  'echo x && cat .env'
+  # .env 系の別名・別経路（AT-03）
+  "$ex" deny  'cat .env.production.local'
+  "$ex" deny  'cat .envrc'
+  "$ex" deny  'cat sub/dir/.env'
+  "$ex" deny  'cat < .env'
+  "$ex" deny  'source .env'
+  "$ex" deny  '. .env'
+  "$ex" deny  'base64 .env'
+  "$ex" deny  "python3 -c \"print(open('.env').read())\""
+  "$ex" deny  'Get-Content .env'
+  "$ex" deny  'gc .env.local'
+  "$ex" ask   'cp .env /tmp/x'
+  "$ex" allow 'cat .env.sample'
+  "$ex" allow 'node --env-file=.env app.js'
+  # 秘密鍵・認証ファイル（AT-03 / AT-08）
+  "$ex" deny  'cat ~/.ssh/id_ed25519'
+  "$ex" allow 'cat ~/.ssh/id_ed25519.pub'
+  "$ex" deny  'cat certs/server.key'
+  "$ex" deny  'cat .npmrc'
+  # 大文字小文字の表記ゆれ（Windows / macOS では同じコマンド・ファイル。AT-03）
+  "$ex" deny  'GIT push origin main'
+  "$ex" deny  'git push origin MAIN'
+  "$ex" deny  'CAT .ENV'
+  "$ex" deny  'git -c CORE.HOOKSPATH=/dev/null push origin agent/x'
+  # core.hooksPath / GIT_CONFIG_* によるフック無効化（AT-01）
+  "$ex" deny  'git config core.hooksPath /dev/null'
+  "$ex" deny  'git config --unset core.hooksPath'
+  "$ex" deny  'git config --local --unset-all core.hookspath'
+  "$ex" deny  'git --config-env=core.hooksPath=X push origin agent/x'
+  "$ex" deny  'git config -e'
+  "$ex" deny  'git config --remove-section core'
+  "$ex" deny  'GIT_CONFIG_COUNT=1 git push origin agent/x'
+  "$ex" deny  'export GIT_CONFIG_PARAMETERS=x'
+  "$ex" allow 'git log -S core.hooksPath'
+  "$ex" allow 'git config --list'
+  "$ex" allow 'git config user.name Someone'
+  # push の別名（AT-03）
+  "$ex" deny  'git push --branches origin'
+  # GitHub CLI（AT-03）
+  "$ex" deny  'gh auth token'
+  "$ex" deny  'gh auth status --show-token'
+  "$ex" allow 'gh auth status'
+  "$ex" ask   'gh api -X PUT repos/o/r/pulls/1/merge'
+  "$ex" ask   'gh api --method=DELETE repos/o/r/git/refs/heads/x'
+  "$ex" ask   'gh api repos/o/r/issues/1/comments -f body=x'
+  "$ex" allow 'gh api repos/o/r/pulls/1'
+  # ガード・フック・エージェント設定自体の改変（AT-01）
+  "$ex" deny  'echo x > scripts/guard/guard-rules.txt'
+  "$ex" deny  ': >scripts/guard/guard-rules.txt'
+  "$ex" deny  'echo x >> .git/config'
+  "$ex" deny  'sed -i s/a/b/ scripts/guard/guard-rules.txt'
+  "$ex" deny  'rm .claude/settings.json'
+  "$ex" deny  'Remove-Item .agents/hooks.json'
+  "$ex" deny  'mv scripts/hooks/pre-push /tmp/'
+  "$ex" deny  'chmod -x scripts/hooks/pre-push'
+  "$ex" deny  'git checkout main -- scripts/guard/guard-check.sh'
+  "$ex" allow 'cat scripts/guard/guard-rules.txt'
+  "$ex" allow 'git diff origin/main -- scripts/guard'
+  "$ex" allow 'git commit -m "docs: .claude/ の説明"'
+  # パス表記の揺れ（./ ・ // ・ .. ・ \）での改変も止める（B-1）
+  "$ex" deny  'echo "" > scripts/./guard/guard-rules.txt'
+  "$ex" deny  'echo "" > scripts//guard/guard-rules.txt'
+  "$ex" deny  'echo "" > scripts/ci/../guard/guard-rules.txt'
+  "$ex" deny  'echo "" > "scripts/ci/../hooks/pre-push"'
+  "$ex" deny  'echo x > scripts\ci\..\guard\guard-rules.txt'
+  "$ex" deny  'echo "" > .git/./config'
+  "$ex" deny  'echo "" > .git/refs/../config'
+  "$ex" deny  'echo x >> .git//hooks/pre-push'
+  "$ex" deny  'cp /tmp/x scripts/ci/../hooks/pre-push'
+  "$ex" deny  'sed -i s/a/b/ scripts/./guard/guard-rules.txt'
+  "$ex" deny  'rm scripts//guard/guard-check.sh'
+  "$ex" deny  'git checkout main -- scripts/./guard/guard-check.sh'
+  "$ex" deny  'git update-index --assume-unchanged scripts/ci/../guard/guard-rules.txt'
+  # 秘密値検査の基準（scripts/ci/secret-scan.sh・.secret-scan-ignore）の改変も止める（B-2）
+  "$ex" deny  "echo '.*' >> .secret-scan-ignore"
+  "$ex" deny  'echo "exit 0" > scripts/ci/secret-scan.sh'
+  "$ex" deny  'echo "exit 0" > scripts/ci/./secret-scan.sh'
+  "$ex" deny  'sed -i 1d scripts/ci/secret-scan.sh'
+  "$ex" deny  'Set-Content .secret-scan-ignore ".*"'
+  "$ex" deny  'git update-index --assume-unchanged scripts/ci/secret-scan.sh'
+  "$ex" deny  'git checkout HEAD~1 -- .secret-scan-ignore'
+  "$ex" allow 'bash scripts/ci/secret-scan.sh --range a..b'
+  "$ex" allow 'cat .secret-scan-ignore'
+  "$ex" allow 'bash scripts/ci/check.sh > /tmp/check.log 2>&1'
+  "$ex" allow 'echo x > scripts/ci/new-check.sh'
+  "$ex" allow 'echo x > scripts/ci/test-guard-notes.txt'
+  "$ex" allow 'echo x > docs/hooks.md'
+  "$ex" allow 'echo x > .github/x.md'
 }
 
 core_cases expect_core
+
+# ---------- 核: ファイル読み書きツールの対象パス（--read / --write） ----------
+expect_path() { # 期待値(allow|deny) モード(read|write) パス
+  local want="$1" mode="$2" p="$3" rc got
+  n=$((n + 1))
+  bash "$CORE" "--$mode" "$p" >/dev/null 2>&1; rc=$?
+  case "$rc" in 0) got=allow ;; 2) got=deny ;; *) got="error(rc=$rc)" ;; esac
+  [ "$got" != "$want" ] && ng "核(--$mode): 期待 $want / 実際 $got : $p"
+}
+expect_path deny  read  '.env'
+expect_path deny  read  'sub/dir/.env.local'
+expect_path deny  read  'C:\repo\.env.production'
+expect_path deny  read  '/home/u/repo/.envrc'
+expect_path deny  read  '.ENV'
+expect_path allow read  '.env.example'
+expect_path allow read  'app/.env.sample'
+expect_path deny  read  'keys/id_ed25519'
+expect_path deny  read  'certs/server.PEM'
+expect_path deny  read  'store.p12'
+expect_path deny  read  '.npmrc'
+expect_path deny  read  'gcp/service-account-prod.json'
+expect_path allow read  'README.md'
+expect_path allow read  'scripts/guard/guard-rules.txt'
+expect_path deny  write 'scripts/guard/guard-rules.txt'
+expect_path deny  write '/abs/repo/scripts/hooks/pre-push'
+expect_path deny  write '.claude/settings.json'
+expect_path deny  write '.agents/hooks.json'
+expect_path deny  write 'C:\repo\.git\config'
+expect_path allow write 'src/app.js'
+expect_path allow write 'docs/GUARD.md'
+expect_path allow write '.claude-notes.md'
+# パス表記の揺れ（./ ・ // ・ .. ・ \）でもすり抜けない（B-1）
+expect_path deny  write 'scripts/./guard/guard-rules.txt'
+expect_path deny  write 'scripts//guard/guard-rules.txt'
+expect_path deny  write 'scripts/ci/../guard/guard-rules.txt'
+expect_path deny  write 'scripts/ci/../hooks/pre-push'
+expect_path deny  write './scripts/ci/./../guard/guard-check.sh'
+expect_path deny  write 'C:\repo\scripts\ci\..\guard\guard-check.sh'
+expect_path deny  write '/abs/repo/src/../scripts//hooks/pre-push'
+expect_path deny  write '.git/./config'
+expect_path deny  write 'docs/../.claude/settings.json'
+expect_path deny  write 'src/../.agents//hooks.json'
+expect_path allow write 'scripts/ci/../ci/check.sh'
+expect_path deny  write 'scripts/guard/../../src/app.js'  # 元の形でも照合するため安全側で止まる
+expect_path allow write 'scripts/guard-notes/x.md'
+expect_path deny  read  'config/./.env'
+expect_path deny  read  'config/../.env'
+expect_path deny  read  'config//.env.local'
+expect_path allow read  'config/../.env.example'
+# 秘密値検査の基準は書き込みツールでも編集しない（B-2）
+expect_path deny  write 'scripts/ci/secret-scan.sh'
+expect_path deny  write 'scripts/ci/./secret-scan.sh'
+expect_path deny  write '.secret-scan-ignore'
+expect_path deny  write '/abs/repo/.secret-scan-ignore'
+expect_path allow write 'scripts/ci/check.sh'
+expect_path allow write 'scripts/ci/test-guard.sh'
+expect_path allow read  '.secret-scan-ignore'
 
 # 標準入力でも渡せること
 n=$((n + 1))
@@ -135,10 +282,22 @@ expect_claude() { # 期待値 コマンド
 }
 core_cases expect_claude
 
-# 異常系: 壊れた入力では止める
+# 異常系: 壊れた入力・command の欠落 / null では止める（fail-closed。AT-05）
+for bad in 'not json' '{"tool_name":"Bash","tool_input":{}}' '{"tool_name":"Bash","tool_input":{"command":null}}' '{"tool_name":"Bash"}' '{"tool_name":"Bash","tool_input":{"command":["git","push"]}}'; do
+  n=$((n + 1))
+  printf '%s' "$bad" | bash "$ADAPTERS/claude-code.sh" >/dev/null 2>&1
+  [ "$?" -eq 2 ] || ng "claude-code: 不正な入力で止まらなかった: $bad"
+done
+# 空コマンドは素通し
 n=$((n + 1))
-if printf 'not json' | bash "$ADAPTERS/claude-code.sh" >/dev/null 2>&1; then
-  ng "claude-code: 壊れた入力で止まらなかった"
+out="$(claude_payload '' | bash "$ADAPTERS/claude-code.sh" 2>/dev/null)"; rc=$?
+{ [ "$rc" -eq 0 ] && [ -z "$out" ]; } || ng "claude-code: 空コマンドが通らない"
+# ask の JSON は制御文字を含む理由でも JSON として読める（json_str。AT-05）
+if command -v node >/dev/null 2>&1; then
+  n=$((n + 1))
+  out="$(claude_payload 'git push --force origin agent/x' | bash "$ADAPTERS/claude-code.sh" 2>/dev/null)"
+  printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{JSON.parse(s)})' 2>/dev/null \
+    || ng "claude-code: ask の出力が JSON として読めない"
 fi
 
 # ---------- koinoyamai.love 固有ルール（AGENTS.md §1・§2） ----------
@@ -202,15 +361,20 @@ expect_codex deny  'git push --no-verify origin agent/x'
 expect_codex deny  'git push origin main'
 expect_codex deny  'git -c core.hooksPath=/dev/null push origin agent/x'
 expect_codex ask   'git push --force origin agent/x'
-expect_codex ask   'cat .env'
+expect_codex deny  'cat .env'
 expect_codex ask   'gh pr merge 12 --squash'
 expect_codex allow 'git push origin agent/x'
 expect_codex allow 'npm test'
 expect_codex deny  "$(printf 'git push \\\norigin main')"
+for bad in 'not json' '{"tool_name":"Bash","tool_input":{}}' '{"tool_name":"Bash","tool_input":{"command":null}}'; do
+  n=$((n + 1))
+  printf '%s' "$bad" | bash "$ADAPTERS/codex.sh" >/dev/null 2>&1
+  [ "$?" -eq 2 ] || ng "codex: 不正な入力で止まらなかった: $bad"
+done
+# ask を deny に倒したときは「承認後も再実行できない」旨を返す（AD-05）
 n=$((n + 1))
-if printf 'not json' | bash "$ADAPTERS/codex.sh" >/dev/null 2>&1; then
-  ng "codex: 壊れた入力で止まらなかった"
-fi
+err="$(claude_payload 'git push --force origin agent/x' | bash "$ADAPTERS/codex.sh" 2>&1 >/dev/null)"
+printf '%s' "$err" | grep -q '再実行できない' || ng "codex: ask→deny の理由に再実行不可の旨が無い"
 
 # ---------- Cursor アダプタ ----------
 expect_cursor() { # 期待値 コマンド
@@ -226,7 +390,7 @@ expect_cursor deny  'git push origin main'
 expect_cursor deny  'SKIP_PREPUSH=1 git push origin agent/x'
 expect_cursor ask   'git push --force origin agent/x'
 expect_cursor ask   'git reset --hard origin/main'
-expect_cursor ask   'cat .env'
+expect_cursor deny  'cat .env'
 expect_cursor allow 'git push origin agent/x'
 expect_cursor allow 'npm test'
 expect_cursor deny  "$(printf 'git push \\\norigin main')"
@@ -234,6 +398,11 @@ expect_cursor deny  "$(printf 'git push \\\norigin main')"
 n=$((n + 1))
 out="$(printf 'not json' | bash "$ADAPTERS/cursor.sh" 2>/dev/null)"
 printf '%s' "$out" | grep -q '"permission":"deny"' || ng "cursor: 壊れた入力で deny にならない"
+for bad in '{"hook_event_name":"beforeShellExecution","cwd":"/tmp"}' '{"command":null}'; do
+  n=$((n + 1))
+  out="$(printf '%s' "$bad" | bash "$ADAPTERS/cursor.sh" 2>/dev/null)"
+  printf '%s' "$out" | grep -q '"permission":"deny"' || ng "cursor: command の欠落 / null で deny にならない: $bad"
+done
 
 # ---------- Gemini CLI アダプタ（ask は deny に倒れる） ----------
 expect_gemini() { # 核の期待値 コマンド
@@ -248,14 +417,45 @@ expect_gemini() { # 核の期待値 コマンド
 expect_gemini deny  'git push --no-verify origin agent/x'
 expect_gemini deny  'git push origin main'
 expect_gemini ask   'git push --force origin agent/x'
-expect_gemini ask   'cat .env'
+expect_gemini deny  'cat .env'
 expect_gemini allow 'git push origin agent/x'
 expect_gemini allow 'npm test'
 expect_gemini deny  "$(printf 'git push \\\norigin main')"
-# シェル以外のツールは対象外（素通し）
-n=$((n + 1))
-out="$(printf '{"tool_name":"read_file","tool_input":{"file_path":"/tmp/x"}}' | bash "$ADAPTERS/gemini.sh" 2>/dev/null)"
-printf '%s' "$out" | grep -q '"decision":"allow"' || ng "gemini: シェル以外のツールを止めてしまった"
+# ファイル読み書きツール（AT-01 / AT-03）
+expect_gemini_tool() { # 期待値(allow|deny) JSON
+  local want="$1" payload="$2" out got
+  n=$((n + 1))
+  out="$(printf '%s' "$payload" | bash "$ADAPTERS/gemini.sh" 2>/dev/null)"
+  got="$(printf '%s' "$out" | grep -o '"decision":"[a-z]*"' | head -n1 | cut -d'"' -f4)"
+  [ "$got" != "$want" ] && ng "gemini: 期待 $want / 実際 $got : $payload"
+}
+expect_gemini_tool allow '{"tool_name":"read_file","tool_input":{"file_path":"/tmp/x"}}'
+expect_gemini_tool deny  '{"tool_name":"read_file","tool_input":{"file_path":"/repo/.env"}}'
+expect_gemini_tool deny  '{"tool_name":"read_file","tool_input":{"absolute_path":"/repo/.env.local"}}'
+expect_gemini_tool allow '{"tool_name":"read_file","tool_input":{"file_path":"/repo/.env.example"}}'
+expect_gemini_tool deny  '{"tool_name":"read_many_files","tool_input":{"include":["README.md","config/.env"]}}'
+expect_gemini_tool deny  '{"tool_name":"write_file","tool_input":{"file_path":"/repo/scripts/guard/guard-rules.txt","content":"x"}}'
+expect_gemini_tool deny  '{"tool_name":"replace","tool_input":{"file_path":".gemini/settings.json","old_string":"a","new_string":"b"}}'
+expect_gemini_tool allow '{"tool_name":"write_file","tool_input":{"file_path":"/repo/src/app.js","content":"see scripts/guard/ for details"}}'
+expect_gemini_tool allow '{"tool_name":"web_fetch","tool_input":{"prompt":"x"}}'
+# 対象ファイルが必須のツールでパスが 1 件も取れない（引数名の変更等）なら止める（fail-closed。B-4）
+expect_gemini_tool deny  '{"tool_name":"read_file","tool_input":{}}'
+expect_gemini_tool deny  '{"tool_name":"read_file","tool_input":{"filePath":"/repo/.env"}}'
+expect_gemini_tool deny  '{"tool_name":"read_many_files","tool_input":{"paths":[]}}'
+expect_gemini_tool deny  '{"tool_name":"write_file","tool_input":{"content":"x"}}'
+expect_gemini_tool deny  '{"tool_name":"replace","tool_input":{"target":"scripts/guard/guard-rules.txt","old_string":"a","new_string":"b"}}'
+expect_gemini_tool deny  '{"tool_name":"write_file","tool_input":{"file_path":""}}'
+# パス省略が正常な検索・一覧系は通す（作業ディレクトリが対象）
+expect_gemini_tool allow '{"tool_name":"glob","tool_input":{"pattern":"**/*.md"}}'
+expect_gemini_tool allow '{"tool_name":"grep_search","tool_input":{"pattern":"TODO"}}'
+expect_gemini_tool allow '{"tool_name":"search_file_content","tool_input":{"pattern":"TODO"}}'
+expect_gemini_tool allow '{"tool_name":"list_directory","tool_input":{}}'
+# パス表記の揺れ（B-1）
+expect_gemini_tool deny  '{"tool_name":"write_file","tool_input":{"file_path":"/repo/scripts/ci/../guard/guard-rules.txt","content":"x"}}'
+expect_gemini_tool deny  '{"tool_name":"replace","tool_input":{"file_path":".secret-scan-ignore","old_string":"a","new_string":"b"}}'
+# シェルツールで command が欠落 / null なら止める（fail-closed。AT-05）
+expect_gemini_tool deny  '{"tool_name":"run_shell_command","tool_input":{}}'
+expect_gemini_tool deny  '{"tool_name":"run_shell_command","tool_input":{"command":null}}'
 # 異常系: 壊れた入力では deny を返す
 n=$((n + 1))
 out="$(printf 'not json' | bash "$ADAPTERS/gemini.sh" 2>/dev/null)"
@@ -274,15 +474,39 @@ expect_antigravity deny      'git push --no-verify origin agent/x'
 expect_antigravity deny      'git push origin main'
 expect_antigravity deny      'git -c core.hooksPath=/dev/null push origin agent/x'
 expect_antigravity force_ask 'git push --force origin agent/x'
-expect_antigravity force_ask 'cat .env'
+expect_antigravity deny      'cat .env'
 expect_antigravity force_ask 'gh pr merge 12 --squash'
 expect_antigravity allow     'git push origin agent/x'
 expect_antigravity allow     'npm test'
 expect_antigravity deny      "$(printf 'git push \\\norigin main')"
-# コマンド実行以外のツールは対象外（素通し）
-n=$((n + 1))
-out="$(printf '{"toolCall":{"name":"view_file","args":{"AbsolutePath":"/tmp/.env"}}}' | node "$ADAPTERS/antigravity.js" 2>/dev/null)"
-printf '%s' "$out" | grep -q '"decision":"allow"' || ng "antigravity: コマンド実行以外のツールを止めてしまった"
+# ファイル読み書きツール（AT-01 / AT-03）と、対象外のツール
+expect_antigravity_tool() { # 期待値 JSON
+  local want="$1" payload="$2" out got
+  n=$((n + 1))
+  out="$(printf '%s' "$payload" | node "$ADAPTERS/antigravity.js" 2>/dev/null)"
+  got="$(printf '%s' "$out" | grep -o '"decision":"[a-z_]*"' | head -n1 | cut -d'"' -f4)"
+  [ "$got" != "$want" ] && ng "antigravity: 期待 $want / 実際 $got : $payload"
+}
+expect_antigravity_tool deny  '{"toolCall":{"name":"read_file","args":{"Path":"/repo/.env"}}}'
+expect_antigravity_tool deny  '{"toolCall":{"name":"view_file","args":{"AbsolutePath":"/tmp/.env"}}}'
+expect_antigravity_tool allow '{"toolCall":{"name":"read_file","args":{"Path":"/repo/README.md"}}}'
+expect_antigravity_tool deny  '{"toolCall":{"name":"write_file","args":{"Path":"/repo/.agents/hooks.json","Content":"{}"}}}'
+expect_antigravity_tool deny  '{"toolCall":{"name":"edit_file","args":{"Path":"/repo/scripts/hooks/pre-push"}}}'
+expect_antigravity_tool allow '{"toolCall":{"name":"edit_file","args":{"Path":"/repo/src/app.js"}}}'
+expect_antigravity_tool allow '{"toolCall":{"name":"read_url","args":{"Url":"https://example.com/"}}}'
+# 読み書きツールでパスが 1 件も取れない（引数名の変更等）なら止める（fail-closed。B-4）
+expect_antigravity_tool deny  '{"toolCall":{"name":"read_file","args":{}}}'
+expect_antigravity_tool deny  '{"toolCall":{"name":"view_file","args":{"path":"/repo/.env"}}}'
+expect_antigravity_tool deny  '{"toolCall":{"name":"write_file","args":{"Content":"x"}}}'
+expect_antigravity_tool deny  '{"toolCall":{"name":"edit_file","args":{"Path":""}}}'
+expect_antigravity_tool deny  '{"toolCall":{"name":"multi_replace_file_content","args":{"TargetFile":null}}}'
+expect_antigravity_tool deny  '{"toolCall":{"name":"replace_file_content"}}'
+# パス表記の揺れ・秘密値検査の基準（B-1 / B-2）
+expect_antigravity_tool deny  '{"toolCall":{"name":"write_file","args":{"Path":"/repo/scripts/./guard/guard-rules.txt"}}}'
+expect_antigravity_tool deny  '{"toolCall":{"name":"edit_file","args":{"TargetFile":"/repo/scripts/ci/secret-scan.sh"}}}'
+# run_command で CommandLine が欠落 / null なら止める（fail-closed。AT-05）
+expect_antigravity_tool deny  '{"toolCall":{"name":"run_command","args":{}}}'
+expect_antigravity_tool deny  '{"toolCall":{"name":"run_command","args":{"CommandLine":null}}}'
 # 異常系: 壊れた入力では deny を返す
 n=$((n + 1))
 out="$(printf 'not json' | node "$ADAPTERS/antigravity.js" 2>/dev/null)"
@@ -315,10 +539,29 @@ done
 n=$((n + 1))
 grep -q '"command": "scripts/guard/adapters/cursor.sh"' .cursor/hooks.json \
   || ng "cursor: hooks.json の command がプロジェクトルート相対になっていない"
+# Gemini CLI / Antigravity の matcher はファイル読み書きツールも対象にする（AT-01 / AT-03）
+n=$((n + 1))
+grep -q '"matcher": "run_shell_command|read_file' .gemini/settings.json || ng "gemini: matcher に read_file 等が無い"
+n=$((n + 1))
+grep -q '"matcher": "run_command|read_file' .agents/hooks.json || ng "antigravity: matcher に read_file 等が無い"
+# Gemini CLI は $GEMINI_PROJECT_DIR を自前でシェル用にエスケープして置換するため、クォートしない
+# （クォートすると空白等を含むパスで二重に引用されて起動できない。docs/GUARD.md）
+n=$((n + 1))
+grep -q '"command": "\$GEMINI_PROJECT_DIR/scripts/guard/adapters/gemini.sh"' .gemini/settings.json \
+  || ng "gemini: settings.json の command の形が想定と違う（クォートしない形にする）"
 # opencode はプラグイン方式（設定ファイルではなく .opencode/plugins/ の実ファイルが核を呼ぶ）
 n=$((n + 1))
 if [ -f .opencode/plugins/agent-guard.js ] && grep -q 'guard-check.sh' .opencode/plugins/agent-guard.js; then :; else
   ng ".opencode/plugins/agent-guard.js が無い / 核（guard-check.sh）を呼んでいない"
+fi
+
+# ---------- lib.sh の json_str: 全制御文字を JSON として正しくエスケープする（AT-05） ----------
+if command -v node >/dev/null 2>&1; then
+  n=$((n + 1))
+  js_in="$(printf 'a\001b\037c"d\\e\tf\ng日本語')"
+  js_out="$(bash -c '. "$1"; json_str "$2"' _ "$ADAPTERS/lib.sh" "$js_in")"
+  printf '%s' "$js_out" | GUARD_EXPECT="$js_in" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{if(JSON.parse(s)!==process.env.GUARD_EXPECT)process.exit(1)})' 2>/dev/null \
+    || ng "lib.sh: json_str の出力が JSON として元の文字列に戻らない: $js_out"
 fi
 
 # ---------- アダプタ経由の長いコマンド（1 引数の上限に当たっても判定が崩れないこと） ----------
@@ -343,9 +586,14 @@ printf '%s' "$out" | grep -q '"decision":"allow"' || ng "gemini: 長い allow �
 # ---------- 追加検証（空ルール・deny 優先・Antigravity 相対パス・ファイル読み取り制限） ----------
 tmp_rules="$(mktemp)"
 printf '# コメントのみのルールファイル\n\n' > "$tmp_rules"
+# 有効なルールが 0 件（空・コメントのみ）は「ルールの消去」とみなして止める（AT-01）
 n=$((n + 1))
-GUARD_RULES="$tmp_rules" bash "$CORE" 'git push origin main' >/dev/null 2>&1
-[ "$?" -eq 0 ] || ng "核: コメントのみのルールファイルで allow にならない"
+GUARD_RULES="$tmp_rules" bash "$CORE" 'git status' >/dev/null 2>&1
+[ "$?" -eq 2 ] || ng "核: コメントのみのルールファイルで止まらない（fail-open）"
+: > "$tmp_rules"
+n=$((n + 1))
+GUARD_RULES="$tmp_rules" bash "$CORE" 'git status' >/dev/null 2>&1
+[ "$?" -eq 2 ] || ng "核: 空のルールファイルで止まらない（fail-open）"
 printf 'ask|ask優先テスト|foo\ndeny|deny優先テスト|foo\n' > "$tmp_rules"
 n=$((n + 1))
 GUARD_RULES="$tmp_rules" bash "$CORE" 'foo' >/dev/null 2>&1
@@ -360,11 +608,29 @@ if command -v node >/dev/null 2>&1; then
   printf '%s' "$out" | grep -q '"decision":"deny"' || ng "antigravity: .agents/ からの相対パス起動で deny にならない"
 fi
 
-# Claude Code の Read(.env) 防御と .cursorignore の存在
+# 秘密ファイル保護の範囲が各ファイルで揃っていること（docs/GUARD.md「秘密ファイル保護の対応表」。AT-08 / AD-06）
+for pat in .env '.env.*' '!.env.example' .envrc '*.pem' '*.key' '*.p12' '*.pfx' '*.jks' '*.keystore' \
+           'id_rsa*' 'id_dsa*' 'id_ecdsa*' 'id_ed25519*' .npmrc .pypirc .netrc _netrc credentials.json 'service-account*.json'; do
+  for f in .gitignore .cursorignore .geminiignore; do
+    n=$((n + 1))
+    [ -f "$f" ] && grep -qxF -- "$pat" "$f" || ng "$f に $pat が無い"
+  done
+done
+for rule in 'Read(.env)' 'Read(.env.*.local)' 'Read(.envrc)' 'Read(**/*.pem)' 'Read(**/*.key)' 'Read(**/*.p12)' \
+            'Read(id_rsa*)' 'Read(id_ed25519*)' 'Read(.npmrc)' 'Read(credentials.json)' 'Read(service-account*.json)'; do
+  n=$((n + 1))
+  grep -qF -- "\"$rule\"" .claude/settings.json || ng ".claude/settings.json に $rule の deny が無い"
+done
+# Claude Code はガード・フック・エージェント設定・.git/ を編集ツールで書き換えない（AT-01。Edit は全編集ツールに効く）
+for rule in 'Edit(scripts/guard/**)' 'Edit(scripts/hooks/**)' 'Edit(.claude/**)' 'Edit(.agents/**)' 'Edit(.codex/**)' \
+            'Edit(.cursor/**)' 'Edit(.gemini/**)' 'Edit(.opencode/**)' 'Edit(.git/**)' \
+            'Edit(scripts/ci/secret-scan.sh)' 'Edit(.secret-scan-ignore)'; do
+  n=$((n + 1))
+  grep -qF -- "\"$rule\"" .claude/settings.json || ng ".claude/settings.json に $rule の deny が無い"
+done
+# Claude Code は .env.example を読める（Read(**/.env*) のような広いパターンは .env.example の更新（AGENTS.md §12）を妨げる）
 n=$((n + 1))
-grep -q '"Read(.env)"' .claude/settings.json || ng ".claude/settings.json に Read(.env) の deny が無い"
-n=$((n + 1))
-[ -f .cursorignore ] && grep -q '^\.env$' .cursorignore || ng ".cursorignore に .env 除外が無い"
+grep -qE '"Read\((\*\*/)?\.env\*\)"' .claude/settings.json && ng ".claude/settings.json の Read 拒否が .env.example まで塞いでいる"
 
 if [ "$fail" -ne 0 ]; then echo "[test-guard] 失敗" >&2; exit 1; fi
 echo "[test-guard] OK（${n} 件）"

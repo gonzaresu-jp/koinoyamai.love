@@ -58,13 +58,43 @@ await expectOpencode("deny", "git push --no-verify origin agent/x")
 await expectOpencode("deny", "git push origin main")
 await expectOpencode("deny", "git -c core.hooksPath=/dev/null push origin agent/x")
 await expectOpencode("ask", "git push --force origin agent/x")
-await expectOpencode("ask", "cat .env")
+await expectOpencode("deny", "cat .env")
 await expectOpencode("ask", "gh pr merge 12 --squash")
 await expectOpencode("allow", "git push origin agent/x")
 await expectOpencode("allow", "npm test")
 await expectOpencode("deny", "git push \\\norigin main")
-// bash 以外のツールは対象外（対象外の引数でも素通しする）
-await expectOpencode("allow", "", "read", { filePath: ".env" })
+// V2 のシェルツール名（shell）も同じく検査する
+await expectOpencode("deny", "git push origin main", "shell")
+// シェルツールで command が欠落 / null なら止める（fail-closed。AT-05）
+await expectOpencode("deny", "(command なし)", "bash", {})
+await expectOpencode("deny", "(command null)", "bash", { command: null })
+// ファイル読み書きツール（AT-01 / AT-03）
+await expectOpencode("deny", "read .env", "read", { filePath: ".env" })
+await expectOpencode("deny", "read sub/.env.local", "read", { path: "sub/.env.local" })
+await expectOpencode("allow", "read README.md", "read", { filePath: "README.md" })
+await expectOpencode("allow", "read .env.example", "read", { filePath: ".env.example" })
+await expectOpencode("deny", "write guard-rules", "write", { filePath: "scripts/guard/guard-rules.txt", content: "" })
+await expectOpencode("deny", "edit .opencode", "edit", { filePath: ".opencode/plugins/agent-guard.js", oldString: "a", newString: "b" })
+await expectOpencode("deny", "patch pre-push", "patch", { patchText: "*** Begin Patch\n*** Update File: scripts/hooks/pre-push\n@@\n-a\n+b\n*** End Patch" })
+await expectOpencode("allow", "write src", "write", { filePath: "src/app.js", content: "see scripts/guard/" })
+// 対象ファイルが必須のツールでパスが 1 件も取れない（引数名の変更等）なら止める（fail-closed。B-4）
+await expectOpencode("deny", "read (パスなし)", "read", {})
+await expectOpencode("deny", "read (未知の引数名)", "read", { target: ".env" })
+await expectOpencode("deny", "write (パスなし)", "write", { content: "x" })
+await expectOpencode("deny", "edit (空パス)", "edit", { filePath: "", oldString: "a", newString: "b" })
+await expectOpencode("deny", "apply_patch (対象行なし)", "apply_patch", { patchText: "*** Begin Patch\n*** End Patch" })
+await expectOpencode("deny", "multiedit (edits[] の中のパス)", "multiedit", { edits: [{ filePath: "scripts/guard/guard-rules.txt", oldString: "a", newString: "b" }] })
+await expectOpencode("allow", "multiedit (edits[] の中のパス・対象外)", "multiedit", { edits: [{ filePath: "src/app.js", oldString: "a", newString: "b" }] })
+// パス省略が正常な検索・一覧系は通す（作業ディレクトリが対象）
+await expectOpencode("allow", "grep (パスなし)", "grep", { pattern: "TODO" })
+await expectOpencode("allow", "glob (パスなし)", "glob", { pattern: "**/*.md" })
+await expectOpencode("allow", "list (パスなし)", "list", {})
+// パス表記の揺れ・秘密値検査の基準（B-1 / B-2）
+await expectOpencode("deny", "write scripts//hooks", "write", { filePath: "scripts//hooks/pre-push", content: "" })
+await expectOpencode("deny", "edit scripts/ci/../guard", "edit", { filePath: "scripts/ci/../guard/guard-rules.txt", oldString: "a", newString: "b" })
+await expectOpencode("deny", "write .secret-scan-ignore", "write", { filePath: ".secret-scan-ignore", content: ".*" })
+// 対象外のツールは素通し
+await expectOpencode("allow", "webfetch", "webfetch", { url: "https://example.com/" })
 // 空コマンドは素通し
 await expectOpencode("allow", "")
 // サブディレクトリから起動した場合も、核は worktree ルート基準で解決される
