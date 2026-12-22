@@ -7,6 +7,11 @@ const API_SAVE_SETTINGS = '/api/save-platform-settings';
 
 let autoTimer = null;
 
+// 回線切り替えお知らせは窓終了後に自動で隠す
+if (Date.now() >= Date.parse('2026-12-28T13:00:00+09:00')) {
+    document.getElementById('maintenance-notice')?.remove();
+}
+
 // --- UI制御ユーティリティ ---
 const $body = document.getElementById('app-body');
 

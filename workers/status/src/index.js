@@ -33,7 +33,13 @@ export function resetSummaryCacheForTest() {
 }
 // 計画メンテナンス（事前告知＋実施中表示＋稼働率への不算入）
 // 次回メンテ時に { start, end, message }（ISO8601 +09:00）を追加し、Worker を再デプロイする
-export const MAINTENANCE_WINDOWS = Object.freeze([]);
+export const MAINTENANCE_WINDOWS = Object.freeze([
+  {
+    start: "2026-12-28T06:00:00+09:00",
+    end: "2026-12-28T13:00:00+09:00",
+    message: "回線切り替えのため、サイト・通知・アーカイブ検索を含む全サービスを停止しています。",
+  },
+]);
 
 export function maintenanceState(nowMs = Date.now(), windows = MAINTENANCE_WINDOWS) {
   for (const w of windows) {
