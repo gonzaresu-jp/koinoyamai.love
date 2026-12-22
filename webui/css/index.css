@@ -119,3 +119,16 @@
 .link-settings-actions { margin-top: 8px; text-align: right; }
 .link-settings-save-btn { margin: 0; padding: 6px 16px; font-size: 0.85rem; width: 100%; }
 
+
+.maintenance-notice {
+  margin: 12px auto;
+  max-width: 720px;
+  padding: 12px 16px;
+  border: 1px solid #B11E7C;
+  border-radius: 12px;
+  background: #B11E7C1A;
+  text-align: center;
+  line-height: 1.6;
+}
+.maintenance-notice strong { display: block; }
+.maintenance-notice span { display: block; font-size: 0.9rem; }
