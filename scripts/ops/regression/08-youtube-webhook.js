@@ -57,6 +57,32 @@ module.exports = {
         req.end();
     });
     ok("トークン未設定 -> 403（fail-closed）", code2 === 403);
+    // --- DL 通知（nassy :1700）の X-Download-Token ヘッダ ---
+    // 設定時はヘッダに載り、未設定・空白のみでは載らず警告が出ること。
+    // 実送信（sendInternalUrl）は本番 nassy へ飛ぶためここでは呼ばない。
+    const savedDlToken = process.env.DOWNLOAD_WEBHOOK_TOKEN;
+    const warns = [];
+    const origWarn = console.warn;
+    console.warn = (...a) => warns.push(a.join(" "));
+    try {
+      process.env.DOWNLOAD_WEBHOOK_TOKEN = "reg-download-token";
+      const h1 = webhookMod.buildInternalNotifyHeaders();
+      ok("DL通知: トークン設定時は X-Download-Token を送る",
+        h1["X-Download-Token"] === "reg-download-token" && h1["Content-Type"] === "application/json");
+      ok("DL通知: トークン設定時は警告なし", warns.length === 0);
+      delete process.env.DOWNLOAD_WEBHOOK_TOKEN;
+      const h2 = webhookMod.buildInternalNotifyHeaders();
+      ok("DL通知: トークン未設定時はヘッダを送らない", !("X-Download-Token" in h2));
+      ok("DL通知: トークン未設定時は警告する", warns.some((w) => w.includes("DOWNLOAD_WEBHOOK_TOKEN")));
+      const h3 = webhookMod.buildInternalNotifyHeaders("   ");
+      ok("DL通知: 空白のみのトークンは送らない", !("X-Download-Token" in h3));
+      const h4 = webhookMod.buildInternalNotifyHeaders("bad token with spaces");
+      ok("DL通知: 空白を含む不正トークンは送らない", !("X-Download-Token" in h4));
+    } finally {
+      console.warn = origWarn;
+      if (savedDlToken === undefined) delete process.env.DOWNLOAD_WEBHOOK_TOKEN;
+      else process.env.DOWNLOAD_WEBHOOK_TOKEN = savedDlToken;
+    }
     server.close();
     server2.close();
     try { fs.unlinkSync(tmpRawLog); } catch (_) {}

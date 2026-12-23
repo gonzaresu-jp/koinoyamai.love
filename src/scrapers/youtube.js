@@ -252,6 +252,31 @@ function warnStatusReportOnce(key, message) {
     console.warn(`[YouTube Status] ${message}`);
 }
 
+/**
+ * nassy アーカイブ受信側（:1700）への DL 通知ヘッダを組み立てる。
+ * DOWNLOAD_WEBHOOK_TOKEN が設定されていれば X-Download-Token として送る
+ * （受信側は同一トークンで検証する。旧受信側は未知ヘッダを無視するため、
+ * 送信側を先に反映しても壊れない）。
+ * 未設定・空・不正（空白や制御文字を含む）な場合はヘッダを送らず警告する。
+ * この場合も通知自体は送る（旧受信側では通るが、受信側がトークン必須化
+ * された後は 401 になるため、警告が出たら .env 設定を確認すること）。
+ * トークン値はログに出さない。
+ */
+function buildInternalNotifyHeaders(token = process.env.DOWNLOAD_WEBHOOK_TOKEN) {
+    const headers = { 'Content-Type': 'application/json' };
+    const value = typeof token === 'string' ? token.trim() : '';
+    if (!value) {
+        console.warn('[sendInternalUrl] DOWNLOAD_WEBHOOK_TOKEN 未設定のため X-Download-Token ヘッダを送りません');
+        return headers;
+    }
+    if (!/^[!-~]+$/.test(value)) {
+        console.warn('[sendInternalUrl] DOWNLOAD_WEBHOOK_TOKEN が不正な形式のため X-Download-Token ヘッダを送りません');
+        return headers;
+    }
+    headers['X-Download-Token'] = value;
+    return headers;
+}
+
 /** 指定の内部エンドポイントに URL を送りつける（新規動画用）。
  *  extraPayload で { source: 'collab', title } 等を付加できる（nassy側は未知キーを無視するため後方互換）。 */
 async function sendInternalUrl(urlToSend, extraPayload = {}) {
@@ -261,7 +286,7 @@ async function sendInternalUrl(urlToSend, extraPayload = {}) {
     }
     try {
         await axios.post('http://192.168.1.70:1700/', { url: urlToSend, ...extraPayload }, {
-            headers: { 'Content-Type': 'application/json' },
+            headers: buildInternalNotifyHeaders(),
             timeout: 8000
         });
         return true;
@@ -1306,6 +1331,9 @@ module.exports = {
     // 回帰テスト用（sent_records の videoId 単位更新）
     getSentRecord,
     updateSentRecord,
+    // 回帰テスト用（nassy DL 通知の X-Download-Token ヘッダ組み立て）
+    buildInternalNotifyHeaders,
+    sendInternalUrl,
     init,
     startWebhook,
     subscribeAllChannels,
