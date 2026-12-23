@@ -27,7 +27,6 @@
     "axios": "^1.13.2",
     "bcrypt": "^6.0.0",
     "bilibili-live-ws": "^6.3.1",
-    "cheerio": "^1.1.2",
     "cookie-parser": "^1.4.7",
     "discord.js": "^14.26.3",
     "dotenv": "^17.2.3",
@@ -40,6 +39,7 @@
     "jsonwebtoken": "^9.0.3",
     "kuromoji": "^0.1.2",
     "node-cron": "^4.2.1",
+    "parse5": "^8.1.1",
     "puppeteer": "^25.16.0",
     "sharp": "^0.35.4",
     "web-push": "^3.6.7",
@@ -57,7 +57,6 @@
     "puppeteer@25.16.0": true
   },
   "overrides": {
-    "css-what": "^8.1.0",
     "parse5": "^8.1.1"
   }
 }

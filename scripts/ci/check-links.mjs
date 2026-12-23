@@ -4,7 +4,8 @@
 // 対象: scripts/build/render-pages.mjs が書き出す webui/*.html（実行時ページは *.fallback.html と、
 //       scripts/ci/fixtures/ の固定データで組み立てた版の両方）と、その JSON-LD の URL。
 //       /api/ へのリンクは routes/*.js・server.js の app.get と照らして、存在する GET の口かを見る。
-// 依存の追加なし（HTML の解析は既存の cheerio、HTTP は Node 標準の fetch）。
+// 依存の追加なし（HTML の解析は既存の parse5、HTTP は Node 標準の fetch）。
+// cheerio は domutils の脆弱性（修正版が cheerio の依存範囲外）で外した（2026-12-23）。
 //
 // 内部リンク（/〜 と https://koinoyamai.love/〜）:
 //   nginx（scripts/nginx/templates/mai-test.conf.tmpl）と同じ規則でファイルに解決できるかを見る。
@@ -32,7 +33,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import * as cheerio from "cheerio";
+import * as parse5 from "parse5";
 import { buildOutputName, isRuntimePage, listPages, renderRuntimePage, SITE } from "../build/render-pages.mjs";
 
 // 実行時ページ（index / archive）は本番では Node が最新の JSON で組み立てる。控え（*.fallback.html）は
@@ -58,19 +59,30 @@ const GH = !!process.env.GITHUB_ACTIONS;
 
 // ---- リンクの収集 ----------------------------------------------------------
 // 対象属性。<link rel="preconnect|dns-prefetch"> はオリジンだけの指定で、ページとして存在しないので除外。
-const SELECTORS = [
-  ["a[href]", "href"],
-  ["link[href]", "href"],
-  ["script[src]", "src"],
-  ["img[src]", "src"],
-  ["source[src]", "src"],
-  ["iframe[src]", "src"],
-  ["video[src]", "src"],
-  ["audio[src]", "src"],
-  ["img[srcset]", "srcset"],
-  ["source[srcset]", "srcset"],
-];
+const LINK_ATTRS = {
+  a: ["href"],
+  link: ["href"],
+  script: ["src"],
+  img: ["src", "srcset"],
+  source: ["src", "srcset"],
+  iframe: ["src"],
+  video: ["src"],
+  audio: ["src"],
+};
 const SKIP_REL = /\b(preconnect|dns-prefetch)\b/i;
+
+// parse5 の木を辿る。<template> の中身は content（document-fragment）配下にある
+function* walk(node) {
+  yield node;
+  if (node.content) yield* walk(node.content);
+  for (const child of node.childNodes || []) yield* walk(child);
+}
+const attrOf = (node, name) => (node.attrs || []).find((a) => a.name === name)?.value;
+function textOf(node) {
+  let out = "";
+  for (const n of walk(node)) if (n.nodeName === "#text") out += n.value;
+  return out;
+}
 
 /** @returns {Map<string, {page: string, base: string}[]>} href の値（ページの URL で解決済み） → 出現したページ */
 function collect() {
@@ -84,28 +96,32 @@ function collect() {
     found.get(key).add(page);
   };
   const scan = (html, page) => {
-    const $ = cheerio.load(html);
-    const base = new URL($('link[rel="canonical"]').attr("href") || "/", `${SITE}/`).href;
-    for (const [sel, attr] of SELECTORS) {
-      $(sel).each((_, el) => {
-        if (el.tagName === "link" && SKIP_REL.test($(el).attr("rel") || "")) return;
-        const raw = ($(el).attr(attr) || "").trim();
+    const elements = [...walk(parse5.parse(html))].filter((n) => n.tagName);
+    const canonical = elements.find((el) => el.tagName === "link" && (attrOf(el, "rel") || "").toLowerCase() === "canonical");
+    const base = new URL((canonical && attrOf(canonical, "href")) || "/", `${SITE}/`).href;
+    for (const el of elements) {
+      const attrs = LINK_ATTRS[el.tagName];
+      if (!attrs) continue;
+      if (el.tagName === "link" && SKIP_REL.test(attrOf(el, "rel") || "")) continue;
+      for (const attr of attrs) {
+        const raw = (attrOf(el, attr) || "").trim();
         const values = attr === "srcset" ? raw.split(",").map((s) => s.trim().split(/\s+/)[0]) : [raw];
         for (const v of values) if (v) add(v, page, base);
-      });
+      }
     }
     // JSON-LD の URL（url / thumbnailUrl / image など）。検索エンジンが辿るので同じ規則で見る
-    $('script[type="application/ld+json"]').each((_, el) => {
+    for (const el of elements) {
+      if (el.tagName !== "script" || (attrOf(el, "type") || "").toLowerCase() !== "application/ld+json") continue;
       let data;
-      try { data = JSON.parse($(el).text()); } catch { return; }
-      const walk = (v, key) => {
+      try { data = JSON.parse(textOf(el)); } catch { continue; }
+      const walkJson = (v, key) => {
         if (typeof v === "string") {
           if (/(^|[a-z])(url|image|logo)$/i.test(key || "") && /^(https?:\/\/|\/)/i.test(v)) add(v, `${page}（JSON-LD）`, base);
-        } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
-        else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
+        } else if (Array.isArray(v)) v.forEach((x) => walkJson(x, key));
+        else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walkJson(x, k);
       };
-      walk(data, "");
-    });
+      walkJson(data, "");
+    }
   };
   for (const src of listPages()) {
     const page = buildOutputName(src);
