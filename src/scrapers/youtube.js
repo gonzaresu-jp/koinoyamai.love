@@ -287,6 +287,9 @@ async function sendInternalUrl(urlToSend, extraPayload = {}) {
     try {
         await axios.post('http://192.168.1.70:1700/', { url: urlToSend, ...extraPayload }, {
             headers: buildInternalNotifyHeaders(),
+            // リダイレクトを追従すると X-Download-Token が転送先ホストへ漏れるため追従しない
+            // （受信側は直接 200 を返す前提。3xx は失敗として記録される）
+            maxRedirects: 0,
             timeout: 8000
         });
         return true;

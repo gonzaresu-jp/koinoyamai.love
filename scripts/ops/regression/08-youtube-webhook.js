@@ -59,7 +59,7 @@ module.exports = {
     ok("トークン未設定 -> 403（fail-closed）", code2 === 403);
     // --- DL 通知（nassy :1700）の X-Download-Token ヘッダ ---
     // 設定時はヘッダに載り、未設定・空白のみでは載らず警告が出ること。
-    // 実送信（sendInternalUrl）は本番 nassy へ飛ぶためここでは呼ばない。
+    // sendInternalUrl の配線は axios.post を差し替えて確認する（本番 nassy へは送らない）。
     const savedDlToken = process.env.DOWNLOAD_WEBHOOK_TOKEN;
     const warns = [];
     const origWarn = console.warn;
@@ -78,6 +78,26 @@ module.exports = {
       ok("DL通知: 空白のみのトークンは送らない", !("X-Download-Token" in h3));
       const h4 = webhookMod.buildInternalNotifyHeaders("bad token with spaces");
       ok("DL通知: 空白を含む不正トークンは送らない", !("X-Download-Token" in h4));
+      const h5 = webhookMod.buildInternalNotifyHeaders("  reg-download-token\n");
+      ok("DL通知: 前後の空白・改行は trim して送る", h5["X-Download-Token"] === "reg-download-token");
+      const h6 = webhookMod.buildInternalNotifyHeaders("bad\r\ntoken");
+      ok("DL通知: CRLF を含む不正トークンは送らない", !("X-Download-Token" in h6));
+      // 配線確認: sendInternalUrl が組み立てたヘッダを実際に axios.post へ渡すこと。
+      // リダイレクト追従でトークンを別ホストへ転送しない maxRedirects: 0 も固定する。
+      const axios = require("axios");
+      const origPost = axios.post;
+      let captured = null;
+      axios.post = async (url, body, config) => { captured = { url, body, config }; return { status: 200 }; };
+      try {
+        process.env.DOWNLOAD_WEBHOOK_TOKEN = "reg-download-token";
+        const sent = await webhookMod.sendInternalUrl("https://www.youtube.com/watch?v=REGTEST0000");
+        ok("DL通知: sendInternalUrl が X-Download-Token を実際に渡す",
+          sent === true && !!captured && captured.config.headers["X-Download-Token"] === "reg-download-token");
+        ok("DL通知: リダイレクトを追従しない（トークン転送防止）",
+          !!captured && captured.config.maxRedirects === 0);
+      } finally {
+        axios.post = origPost;
+      }
     } finally {
       console.warn = origWarn;
       if (savedDlToken === undefined) delete process.env.DOWNLOAD_WEBHOOK_TOKEN;

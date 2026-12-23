@@ -97,7 +97,7 @@ function collect() {
   };
   const scan = (html, page) => {
     const elements = [...walk(parse5.parse(html))].filter((n) => n.tagName);
-    const canonical = elements.find((el) => el.tagName === "link" && attrOf(el, "rel") === "canonical");
+    const canonical = elements.find((el) => el.tagName === "link" && (attrOf(el, "rel") || "").toLowerCase() === "canonical");
     const base = new URL((canonical && attrOf(canonical, "href")) || "/", `${SITE}/`).href;
     for (const el of elements) {
       const attrs = LINK_ATTRS[el.tagName];
@@ -111,7 +111,7 @@ function collect() {
     }
     // JSON-LD の URL（url / thumbnailUrl / image など）。検索エンジンが辿るので同じ規則で見る
     for (const el of elements) {
-      if (el.tagName !== "script" || attrOf(el, "type") !== "application/ld+json") continue;
+      if (el.tagName !== "script" || (attrOf(el, "type") || "").toLowerCase() !== "application/ld+json") continue;
       let data;
       try { data = JSON.parse(textOf(el)); } catch { continue; }
       const walkJson = (v, key) => {
