@@ -2,7 +2,6 @@ const { getSharedBrowser, closeSharedBrowser } = require('../core/browser');
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
-const cheerio = require('cheerio');
 const { signNotifyPayload } = require('../core/notify-sign');
 
 const DISABLE_NOTIFICATIONS = process.env.DISABLE_NOTIFICATIONS === '1' || process.env.DISABLE_NOTIFICATIONS === 'true';

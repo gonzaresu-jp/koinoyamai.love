@@ -137,7 +137,7 @@ jobs:
           cache: npm
 
       - name: 依存インストール
-        # HTML の解析に既存依存の cheerio を使うだけなので install スクリプトは不要
+        # HTML の解析に既存依存の parse5 を使うだけなので install スクリプトは不要
         run: npm ci --ignore-scripts
 
       - name: 静的ページを生成
