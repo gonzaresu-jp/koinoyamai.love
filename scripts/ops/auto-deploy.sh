@@ -253,6 +253,23 @@ prod_ok() {
     bot_ok
 }
 
+# 変更が webui/data/ 配下だけか（登録者数の日次コミット等）。データは静的配信・都度読み取りで
+# 反映されるため、プロセス再起動は不要。判定できない（差分取得失敗・空・想定外のパス）ときは
+# 1 を返し、従来どおり再起動する（安全側）。引数: 変更前コミット 変更後コミット（現在のツリーで判定）
+data_only_change() {
+    local from="$1" to="$2" files f
+    [ -n "$from" ] && [ -n "$to" ] || return 1
+    files="$(git -c core.quotepath=false diff --name-only "$from" "$to" 2>/dev/null)" || return 1
+    [ -n "$files" ] || return 1
+    while IFS= read -r f; do
+        case "$f" in
+            webui/data/*) ;;
+            *) return 1 ;;
+        esac
+    done <<< "$files"
+    return 0
+}
+
 restart_prod() {
     pm2 restart mai-push-api --update-env >/dev/null 2>&1
     pm2 restart mai-push-worker --update-env >/dev/null 2>&1
@@ -526,6 +543,7 @@ if ! git fetch origin "$REMOTE_HEAD" --quiet 2>&1; then
     block_commit "staging-fetch-failed" "Auto-Deploy: staging のコミット取得に失敗" "$REMOTE_HEAD を staging に取得できませんでした"
 fi
 STG_PREV="$(git rev-parse --abbrev-ref HEAD 2>/dev/null) @ $(git rev-parse --short HEAD 2>/dev/null)"
+STG_PREV_HEAD="$(git rev-parse HEAD 2>/dev/null)"
 # deploy-staging.sh と同じく、ローカルの staging ブランチに配置する（§14。今いるブランチを上書きしない）。
 # umask 002: 書き換わる webui/*.php が php-fpm から読めなくなる事故を防ぐ（§6.1）
 ( umask 002; git checkout -q -B staging "$REMOTE_HEAD" ) 2>&1 | tail -1
@@ -536,8 +554,12 @@ log "staging: $STG_PREV → staging @ $(git rev-parse --short HEAD)"
 if ! "$NODE_BIN" scripts/deploy/check-node-modules-drift.js >/dev/null 2>&1; then
     log "WARNING: staging の node_modules に乖離あり"
 fi
-pm2 restart mai-push-api-test --update-env >/dev/null 2>&1
-sleep 3
+if data_only_change "$STG_PREV_HEAD" "$REMOTE_HEAD"; then
+    log "staging: webui/data のみの変更のため mai-push-api-test の再起動を省略"
+else
+    pm2 restart mai-push-api-test --update-env >/dev/null 2>&1
+    sleep 3
+fi
 
 # --- Step 2: staging で smoke test ---
 log "Step 2: staging smoke test"
@@ -604,8 +626,13 @@ if ! "$NODE_BIN" scripts/deploy/check-node-modules-drift.js >/dev/null 2>&1; the
     fi
 fi
 
-# 本番 API・ワーカー・discord-bot を再起動（各プロセスのコード変更をここで反映する）
-restart_prod
+# 本番 API・ワーカー・discord-bot を再起動（各プロセスのコード変更をここで反映する）。
+# webui/data のみの変更（登録者数の日次コミット等）は再起動なしで反映されるため省略する
+if data_only_change "$PREV_COMMIT" "$REMOTE_HEAD"; then
+    log "本番: webui/data のみの変更のため API・ワーカー・discord-bot の再起動を省略"
+else
+    restart_prod
+fi
 
 # --- Step 4: 本番で smoke test（API + ワーカー + discord-bot）---
 log "Step 4: 本番 smoke test"

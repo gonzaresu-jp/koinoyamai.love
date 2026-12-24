@@ -498,6 +498,37 @@ CI_STATE=success run
 check "worktree の staging でも古い index.lock を除去して配置" "$(t test "$(prod_head)" = "$B")"
 check "worktree の index.lock の残骸は除去される" "$(t test ! -e "$STG_LOCK")"
 
+# 32. webui/data のみの変更（登録者数の日次コミット）→ 本番・staging とも再起動しない
+setup; CI_STATE=success run
+mkdir -p "$W/dev/webui/data"; echo 10 > "$W/dev/webui/data/count.txt"
+g -C "$W/dev" add webui/data/count.txt; g -C "$W/dev" commit -q -m data-only; g -C "$W/dev" push -q origin HEAD:main
+DATA_C="$(g -C "$W/dev" rev-parse HEAD)"; : > "$TEST_LOG"
+CI_STATE=success run
+check "データのみの変更でも本番は配置される" "$(t test "$(prod_head)" = "$DATA_C")"
+check "データのみの変更は success" "$(t test "$(state status)" = "success")"
+check "データのみの変更では本番 API を再起動しない" "$(t bash -c "! grep -q 'pm2 restart mai-push-api --update-env' '$TEST_LOG'")"
+check "データのみの変更ではワーカーを再起動しない" "$(t bash -c "! grep -q 'pm2 restart mai-push-worker' '$TEST_LOG'")"
+check "データのみの変更では discord-bot を再起動しない" "$(t bash -c "! grep -q 'pm2 restart discord-bot' '$TEST_LOG'")"
+check "データのみの変更では staging を再起動しない" "$(t bash -c "! grep -q 'pm2 restart mai-push-api-test' '$TEST_LOG'")"
+check "再起動省略をログに残す" "$(t grep -q 'webui/data のみの変更のため' "$W/out")"
+
+# 33. webui/data とコードの混在 → 従来どおり再起動する
+echo 11 > "$W/dev/webui/data/count.txt"; echo B2 > "$W/dev/app.txt"
+g -C "$W/dev" commit -q -am mixed; g -C "$W/dev" push -q origin HEAD:main
+MIX_C="$(g -C "$W/dev" rev-parse HEAD)"; : > "$TEST_LOG"
+CI_STATE=success run
+check "混在変更は本番に配置される" "$(t test "$(prod_head)" = "$MIX_C")"
+check "混在変更では本番 API を再起動する" "$(t grep -q 'pm2 restart mai-push-api --update-env' "$TEST_LOG")"
+check "混在変更では staging を再起動する" "$(t grep -q 'pm2 restart mai-push-api-test' "$TEST_LOG")"
+
+# 34. データのみでも本番 smoke が失敗 → ロールバック経路では再起動する（省略しない）
+echo 12 > "$W/dev/webui/data/count.txt"
+g -C "$W/dev" commit -q -am data-only-2; g -C "$W/dev" push -q origin HEAD:main
+: > "$TEST_LOG"
+CI_STATE=success PROD_CODE=500 run
+check "データのみでも smoke 失敗はロールバックする" "$(t test "$(prod_head)" = "$MIX_C")"
+check "ロールバック経路では本番 API を再起動する" "$(t grep -q 'pm2 restart mai-push-api --update-env' "$TEST_LOG")"
+
 if [ "$fail" -ne 0 ]; then
   echo "[test-auto-deploy] 失敗（出力の末尾）:" >&2; tail -20 "$W/out" >&2
   exit 1
