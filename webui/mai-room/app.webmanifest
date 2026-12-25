@@ -2,7 +2,7 @@
   "name": "まいちゃんのお部屋",
   "short_name": "まいの部屋",
   "lang": "ja",
-  "id": "./",
+  "id": "/mai-room/",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
