@@ -241,6 +241,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `service-worker.js` | 実SW（PWA・push 受信。v3.72） |
 | `firebase-messaging-sw.js` | FCM バックグラウンド通知用SW（サイトルート `/firebase-messaging-sw.js` に置く）。**現在 apps 側は `/service-worker.js` を登録しており、この SW は未登録・未使用**（2026-10-20 追跡漏れの発見時に git 追跡対象へ） |
 | `manifest.json` | PWA manifest |
+| `mai-room/` | **まいちゃんのお部屋**（`/mai-room/`。ブラウザで歩ける 3D の部屋。three.js）。別リポジトリ `koinoyamai-web`（非公開）で組み立てた**生成物**なので直接編集しない（写し方と権利は `webui/mai-room/README.md`）。静的ファイルのみで API は使わず、nginx の専用 location も無い（`location` 共通の `index index.html` で配信）。本番 CSP のまま動く。3Dデータ（`models/`）は Git に入れず（`.gitignore`）、サーバーへ直接置く。無いとお部屋は開けない。モデル等のデータは MIT License の対象外。専用の `app.webmanifest`（scope は `/mai-room/`）を持つ |
 | `llms.txt` | AI エージェント向け案内板（公開 API・主要ページ一覧。Wiki は仮公開のため除外） |
 
 - **静的ページ生成（脱 PHP、2026-11-29 完了）**: php-fpm を止めるため、PHP ページをビルド時の静的 HTML へ移した。
