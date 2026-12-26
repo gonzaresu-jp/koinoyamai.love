@@ -223,7 +223,29 @@
     {
       "year": 2026,
       "month": 10,
-      "html": "登録者約29.8万人<a class=\"wk-cite\" href=\"#src-30\">[30]</a>、収録アーカイブ約820本に到達（10月時点）<a class=\"wk-cite\" href=\"#src-32\">[32]</a>。23日、昼の定期配信「ごごまい」の固定曜日枠を終了し、不定期開催へ移行することを発表した<a class=\"wk-cite\" href=\"#src-35\">[35]</a>。"
+      "html": "登録者約29.8万人<a class=\"wk-cite\" href=\"#src-30\">[30]</a>、収録アーカイブ約820本に到達（10月時点）<a class=\"wk-cite\" href=\"#src-32\">[32]</a>。23日、昼の定期配信「ごごまい」の固定曜日枠を終了し、不定期開催へ移行することを発表した<a class=\"wk-cite\" href=\"#src-35\">[35]</a>。",
+      "entries": [
+        {
+          "day": 31,
+          "text": "学園祭ボイスを発売",
+          "cites": [
+            "src-36"
+          ]
+        }
+      ]
+    },
+    {
+      "year": 2026,
+      "month": 11,
+      "entries": [
+        {
+          "day": 12,
+          "text": "祖母と母の療養を支えるため配信活動を休止していることをXで報告（活動再開時期は改めて告知）",
+          "cites": [
+            "src-37"
+          ]
+        }
+      ]
     }
   ],
   "sources": [
@@ -312,15 +334,11 @@
     },
     {
       "id": "src-18",
-      "html": "<a href=\"https://www.youtube.com/watch?v=0uc7vSzGwkM\" target=\"_blank\" rel=\"noopener\">YouTube「【ASMR/KU100】💗酔って甘えるお姉さん💗29万人大感謝💗【恋乃夜まい/VTuber】」（2024年9月18日）</a> — 「昔からADHDで文章読むの苦手だけど100点とか取ってた」過去・「文章の読解力がない」という診断結果（小学校の頃から）・耳コピと「ADHDのフル活用」で脳が覚醒し眠れないエピソード"
+      "html": "<a href=\"https://www.youtube.com/watch?v=0uc7vSzGwkM\" target=\"_blank\" rel=\"noopener\">YouTube「【ASMR/KU100】💗酔って甘えるお姉さん💗29万人大感謝💗【恋乃夜まい/VTuber】」（2024年9月18日）</a> — チャンネル登録者29万人突破の感謝配信"
     },
     {
       "id": "src-19",
-      "html": "<a href=\"https://www.youtube.com/watch?v=QRtpQKK5NhU\" target=\"_blank\" rel=\"noopener\">YouTube「【#あましお】いーーっぱい食べさせてほしい！！💗【澄白レイ×恋乃夜まい】」（2025年9月1日）</a> — 精神的な検査がオールクリアで、ADHDと診断されたことを明かす"
-    },
-    {
-      "id": "src-20",
-      "html": "<a href=\"https://www.youtube.com/watch?v=sCMCNiXpgtQ\" target=\"_blank\" rel=\"noopener\">YouTube「【ごごまい！】お昼だから一緒にのびのびしようーーー！！！！！💗【恋乃夜まい/ぶいカノ】雑談 VTuber マシュマロ」（2026年4月14日）</a> — 薬を飲まないという選択・ADHDによる短期記憶の困難さ"
+      "html": "<a href=\"https://www.youtube.com/watch?v=QRtpQKK5NhU\" target=\"_blank\" rel=\"noopener\">YouTube「【#あましお】いーーっぱい食べさせてほしい！！💗【澄白レイ×恋乃夜まい】」（2025年9月1日）</a> — 澄白レイとのコラボ配信「#あましお」（真面目さやメンバーへの配慮、率直な一面についてのトーク）"
     },
     {
       "id": "src-21",
@@ -369,6 +387,18 @@
     {
       "id": "src-29",
       "html": "<a href=\"https://www.youtube.com/watch?v=hwrXnwKtHDw\" target=\"_blank\" rel=\"noopener\">YouTube「【ごごまい！】久しぶりになっちゃった；；；；💗マシュマロ/雑談/VTuber【恋乃夜まい/ぶいカノ】」（2026年9月1日）</a> — 「まいの血液型知っている？」の問いかけに視聴者の「同じO」へ「あ、同じ。うん。Oなんだけどさ」と肯定（字幕では「王」と誤変換）"
+    },
+    {
+      "id": "src-36",
+      "title": "本人X 学園祭ボイス発売告知（2026年10月31日）",
+      "url": "https://x.com/koinoya_mai/status/2116466877463670884",
+      "note": "学園祭ボイスの発売告知"
+    },
+    {
+      "id": "src-37",
+      "title": "本人X 配信活動休止のお知らせ（2026年11月12日）",
+      "url": "https://x.com/koinoya_mai/status/2120834143122796734",
+      "note": "祖母と母の療養を支えるための配信活動休止報告（再開時期は改めて告知）"
     }
   ]
 }

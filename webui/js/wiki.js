@@ -465,24 +465,112 @@
   }
 
   // ---- 読み上げボタン（.wk-say）：Web Speech API で発音を再生
-  // data-text / data-lang を読み上げ。Google翻訳への外部依存なし。
+  // data-text / data-lang を読み上げ。対象言語の音声が無い環境（Windows 標準等）では
+  // data-fallback-text（ja-JP）へフォールバックし、ピンイン等の発音ガイドも表示する。
   function setupSayButtons() {
-    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+    const hasSpeech = "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
+    let cachedVoices = [];
+    let activeUtterance = null;
+    let statusTimer = 0;
+
+    function refreshVoices() {
+      if (!hasSpeech || !window.speechSynthesis.getVoices) return;
+      const list = window.speechSynthesis.getVoices();
+      if (list && list.length) cachedVoices = list;
+    }
+
+    if (hasSpeech) {
+      refreshVoices();
+      try {
+        window.speechSynthesis.addEventListener("voiceschanged", refreshVoices);
+      } catch (err) {}
+    }
+
+    function showStatus(btn, text) {
+      let badge = btn.nextElementSibling;
+      if (!badge || !badge.classList.contains("wk-say-status")) {
+        badge = document.createElement("span");
+        badge.className = "wk-say-status";
+        badge.setAttribute("role", "status");
+        badge.setAttribute("aria-live", "polite");
+        btn.insertAdjacentElement("afterend", badge);
+      }
+      badge.textContent = text;
+      badge.classList.add("is-visible");
+      if (statusTimer) clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => {
+        badge.classList.remove("is-visible");
+      }, 3500);
+    }
+
+    function pickVoice(lang) {
+      refreshVoices();
+      const target = String(lang || "").toLowerCase();
+      const prefix = target.slice(0, 2);
+      return (
+        cachedVoices.find((v) => String(v.lang || "").toLowerCase() === target) ||
+        cachedVoices.find((v) => String(v.lang || "").toLowerCase().startsWith(prefix)) ||
+        null
+      );
+    }
+
     document.addEventListener("click", (e) => {
       if (!e.target || typeof e.target.closest !== "function") return;
       const btn = e.target.closest(".wk-say");
       if (!btn) return;
       e.preventDefault();
+
+      const text = btn.getAttribute("data-text") || "";
+      const lang = btn.getAttribute("data-lang") || "zh-CN";
+      const phonetic = btn.getAttribute("data-phonetic") || "";
+      const fallbackText = btn.getAttribute("data-fallback-text") || "";
+
+      if (!hasSpeech) {
+        showStatus(btn, phonetic ? `発音: ${phonetic}${fallbackText ? `（${fallbackText}）` : ""}` : "このブラウザは音声再生に非対応です");
+        return;
+      }
+
+      const nativeVoice = pickVoice(lang);
+      const jaVoice = !nativeVoice && fallbackText ? pickVoice("ja-JP") : null;
+      const useFallback = !nativeVoice && !!fallbackText;
+
+      const u = new SpeechSynthesisUtterance(useFallback ? fallbackText : text);
+      u.lang = useFallback ? "ja-JP" : lang;
+      u.rate = useFallback ? 0.9 : 0.85;
+      if (nativeVoice) u.voice = nativeVoice;
+      else if (jaVoice) u.voice = jaVoice;
+
+      activeUtterance = u;
+      btn.classList.add("is-playing");
+      if (phonetic) {
+        showStatus(btn, useFallback ? `${phonetic}（${fallbackText}）` : phonetic);
+      }
+
+      const finish = () => {
+        btn.classList.remove("is-playing");
+        if (activeUtterance === u) activeUtterance = null;
+      };
+      u.onend = finish;
+      u.onerror = () => {
+        finish();
+        if (phonetic) showStatus(btn, `発音: ${phonetic}${fallbackText ? `（${fallbackText}）` : ""}`);
+      };
+
       try {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(btn.getAttribute("data-text") || "");
-        u.lang = btn.getAttribute("data-lang") || "zh-CN";
-        u.rate = 0.85;
-        const vs = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-        const v = vs.find((vv) => (vv.lang || "").toLowerCase().indexOf(u.lang.toLowerCase().slice(0, 2)) === 0);
-        if (v) u.voice = v;
-        window.speechSynthesis.speak(u);
-      } catch (err) {}
+        const ss = window.speechSynthesis;
+        const doSpeak = () => {
+          try { ss.speak(u); } catch (err) { finish(); }
+        };
+        // Chrome は speaking 中の cancel() 直後に同期 speak() すると無音になる既知挙動がある
+        if (ss.speaking || ss.pending) {
+          ss.cancel();
+          setTimeout(doSpeak, 40);
+        } else {
+          doSpeak();
+        }
+      } catch (err) {
+        finish();
+      }
     });
   }
 

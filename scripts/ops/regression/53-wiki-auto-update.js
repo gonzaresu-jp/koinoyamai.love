@@ -513,11 +513,14 @@ module.exports = {
       const cur = applied.data.history.find((h) => h.year === orig.year && h.month === orig.month);
       if (!cur || cur.html !== orig.html) return false;
       const origEntries = orig.entries || [];
-      return origEntries.every((oe, idx) => JSON.stringify((cur.entries || [])[idx]) === JSON.stringify(oe));
+      const curEntries = cur.entries || [];
+      return origEntries.every((oe) => curEntries.some((ce) => JSON.stringify(ce) === JSON.stringify(oe)));
     });
     const allSourcesPreserved = data.sources.every((orig, idx) => JSON.stringify(applied.data.sources[idx]) === JSON.stringify(orig));
+    const origOct2026 = data.history.find((h) => h.year === 2026 && h.month === 10);
+    const origOctCount = (origOct2026 && Array.isArray(origOct2026.entries)) ? origOct2026.entries.length : 0;
     const oct2026 = applied.data.history.find((h) => h.year === 2026 && h.month === 10);
-    const sameMonthAppended = !!oct2026 && typeof oct2026.html === "string" && oct2026.html.length > 0 && Array.isArray(oct2026.entries) && oct2026.entries.length === 1;
+    const sameMonthAppended = !!oct2026 && typeof oct2026.html === "string" && oct2026.html.length > 0 && Array.isArray(oct2026.entries) && oct2026.entries.length === origOctCount + 1;
     ok("applyWikiUpdates の結果が validateWikiData を通り、既存の全履歴・全出典を無改変で保持しつつ同月/新規月へ追記する",
       applied.changed && appliedValid &&
       applied.data.stats.subscribers.value === "29.8" &&

@@ -34,15 +34,84 @@ body#app-body::after {
     background-color: rgba(255, 255, 255, 0.96);
 }
 
-/* フッターは共通の白文字のままでは白地に溶けるので反転（薄い地・ピンクのリンク） */
-footer {
-    color: var(--wk-muted);
+/* フッターは白基調の Wiki ページに合わせて明るいサーフェス＋高コントラスト配色に統一
+   （style.min.css の暗い帯背景 rgba(52,28,60,0.66) と暗い文字色が重なり読めなくなるのを防ぐ） */
+footer#siteFooter {
+    background: var(--wk-bg);
+    color: var(--wk-text);
     border-top: 1px solid var(--wk-border);
+    box-shadow: none;
+    padding: 24px 16px 28px;
 }
 
-footer a,
-footer p a {
+footer#siteFooter > p {
+    background: var(--wk-soft-2);
+    color: var(--wk-secondary);
+    border: 1px solid var(--wk-border);
+    padding: 4px 16px;
+}
+
+footer#siteFooter > p a {
     color: var(--wk-primary);
+    font-weight: 700;
+}
+
+footer#siteFooter > p a:hover,
+footer#siteFooter > p a:focus-visible {
+    text-decoration: underline;
+}
+
+footer#siteFooter .footer-links {
+    gap: 10px;
+    margin-top: 12px;
+}
+
+footer#siteFooter .footer-links .icon-link {
+    background: #fff;
+    border: 1px solid var(--wk-border);
+    border-radius: 10px;
+    padding: 6px;
+    box-shadow: 0 1px 4px rgba(177, 30, 124, 0.06);
+}
+
+footer#siteFooter .footer-links .icon-link:hover,
+footer#siteFooter .footer-links .icon-link:focus-visible {
+    background: var(--wk-soft-2);
+    border-color: var(--wk-primary);
+}
+
+/* twitter.svg は白塗りのため、白背景上で視認できるよう反転 */
+footer#siteFooter .footer-links .icon-link img[src$="twitter.svg"] {
+    filter: invert(1);
+}
+
+footer#siteFooter .footer-site-nav {
+    background: #fff;
+    border: 1px solid var(--wk-border);
+    box-shadow: 0 2px 10px rgba(177, 30, 124, 0.05);
+}
+
+footer#siteFooter .footer-nav-heading {
+    color: var(--wk-secondary);
+    border-bottom: 1px solid var(--wk-border);
+}
+
+footer#siteFooter .footer-nav-heading i {
+    color: var(--wk-primary);
+}
+
+footer#siteFooter .footer-nav-list a {
+    color: var(--wk-text);
+}
+
+footer#siteFooter .footer-nav-list a i {
+    color: var(--wk-primary);
+}
+
+footer#siteFooter .footer-nav-list a:hover,
+footer#siteFooter .footer-nav-list a:focus-visible {
+    color: var(--wk-primary);
+    background-color: var(--wk-soft-2);
 }
 
 .wk-main {
@@ -765,7 +834,33 @@ body.lightbox-open {
     background: #fdf0f6;
 }
 
+.wk-say.is-playing {
+    background: var(--wk-primary);
+    border-color: var(--wk-primary);
+    color: #fff;
+}
+
 .wk-say svg {
     width: 0.95em;
     height: 0.95em;
+}
+
+.wk-say-status {
+    display: inline-block;
+    margin-left: 0.35em;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--wk-soft-2);
+    border: 1px solid var(--wk-border);
+    color: var(--wk-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.5;
+    opacity: 0;
+    transition: opacity 0.16s ease;
+    vertical-align: baseline;
+}
+
+.wk-say-status.is-visible {
+    opacity: 1;
 }
