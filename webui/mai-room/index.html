@@ -12,8 +12,8 @@
 <link rel="manifest" href="./app.webmanifest">
 <link rel="apple-touch-icon" href="./img/icon-180.png?v=479007a7b8">
 <link rel="icon" type="image/png" href="./img/icon-192.png?v=64df86eb78">
-  <script type="module" crossorigin src="./assets/index-BmGhHS36.min.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BtX58z2V.min.css">
+  <script type="module" crossorigin src="./assets/index--hL_m_Aa.min.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-i7vtNpOc.min.css">
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="まいちゃんのお部屋。押すとマウスで見回せます。WASDキーで歩き、QとEで向きを変えます"></canvas>
@@ -56,6 +56,16 @@
     <button type="button" id="up">高く</button>
     <button type="button" id="down">低く</button>
   </div>
+</div>
+<div id="turn" hidden>
+  <p><b>スマホを横向きにしてください</b></p>
+  <p><span>画面が回らない時は、</span><span>「画面の向きのロック」を</span><span>外してください</span></p>
+  <button type="button" id="stay">このまま見る</button>
+</div>
+<div id="photo" role="group" aria-label="撮った写真" hidden>
+  <img alt="" width="64" height="44">
+  <button type="button" id="keep" class="main">保存</button>
+  <button type="button" id="drop">消す</button>
 </div>
 <div id="flash"></div>
 <p id="status" role="status"></p>
