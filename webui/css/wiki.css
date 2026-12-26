@@ -834,7 +834,33 @@ body.lightbox-open {
     background: #fdf0f6;
 }
 
+.wk-say.is-playing {
+    background: var(--wk-primary);
+    border-color: var(--wk-primary);
+    color: #fff;
+}
+
 .wk-say svg {
     width: 0.95em;
     height: 0.95em;
+}
+
+.wk-say-status {
+    display: inline-block;
+    margin-left: 0.35em;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--wk-soft-2);
+    border: 1px solid var(--wk-border);
+    color: var(--wk-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.5;
+    opacity: 0;
+    transition: opacity 0.16s ease;
+    vertical-align: baseline;
+}
+
+.wk-say-status.is-visible {
+    opacity: 1;
 }
