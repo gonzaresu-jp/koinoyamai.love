@@ -464,12 +464,14 @@
     window.addEventListener("resize", hidePop, { passive: true });
   }
 
-  // ---- 読み上げボタン（.wk-say）：Web Speech API で発音を再生
-  // data-text / data-lang を読み上げ。対象言語の音声が無い環境（Windows 標準等）では
-  // data-fallback-text（ja-JP）へフォールバックし、ピンイン等の発音ガイドも表示する。
+  // ---- 読み上げボタン（.wk-say）：同梱音声（data-audio）を優先再生し、無ければ Web Speech API で再生
+  // OS に中国語音声パックが無い環境でも常に正確な普通話「鱼（yú）」が鳴るように、
+  // 同一オリジンの軽量 MP3（data-audio）を最優先で再生する。
   function setupSayButtons() {
     const hasSpeech = "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
+    const audioCache = Object.create(null);
     let cachedVoices = [];
+    let activeAudio = null;
     let activeUtterance = null;
     let statusTimer = 0;
 
@@ -514,17 +516,7 @@
       );
     }
 
-    document.addEventListener("click", (e) => {
-      if (!e.target || typeof e.target.closest !== "function") return;
-      const btn = e.target.closest(".wk-say");
-      if (!btn) return;
-      e.preventDefault();
-
-      const text = btn.getAttribute("data-text") || "";
-      const lang = btn.getAttribute("data-lang") || "zh-CN";
-      const phonetic = btn.getAttribute("data-phonetic") || "";
-      const fallbackText = btn.getAttribute("data-fallback-text") || "";
-
+    function speakFallback(btn, text, lang, phonetic, fallbackText) {
       if (!hasSpeech) {
         showStatus(btn, phonetic ? `発音: ${phonetic}${fallbackText ? `（${fallbackText}）` : ""}` : "このブラウザは音声再生に非対応です");
         return;
@@ -561,7 +553,6 @@
         const doSpeak = () => {
           try { ss.speak(u); } catch (err) { finish(); }
         };
-        // Chrome は speaking 中の cancel() 直後に同期 speak() すると無音になる既知挙動がある
         if (ss.speaking || ss.pending) {
           ss.cancel();
           setTimeout(doSpeak, 40);
@@ -571,6 +562,59 @@
       } catch (err) {
         finish();
       }
+    }
+
+    document.addEventListener("click", (e) => {
+      if (!e.target || typeof e.target.closest !== "function") return;
+      const btn = e.target.closest(".wk-say");
+      if (!btn) return;
+      e.preventDefault();
+
+      const audioSrc = btn.getAttribute("data-audio") || "";
+      const text = btn.getAttribute("data-text") || "";
+      const lang = btn.getAttribute("data-lang") || "zh-CN";
+      const phonetic = btn.getAttribute("data-phonetic") || "";
+      const fallbackText = btn.getAttribute("data-fallback-text") || "";
+
+      if (audioSrc && /^\/(?!\/)/.test(audioSrc) && typeof Audio === "function") {
+        if (activeAudio) {
+          try { activeAudio.pause(); activeAudio.currentTime = 0; } catch (err) {}
+        }
+        let audio = audioCache[audioSrc];
+        if (!audio) {
+          audio = new Audio(audioSrc);
+          audio.preload = "auto";
+          audioCache[audioSrc] = audio;
+        }
+        activeAudio = audio;
+        btn.classList.add("is-playing");
+        if (phonetic) showStatus(btn, phonetic);
+
+        const finishAudio = () => {
+          btn.classList.remove("is-playing");
+          if (activeAudio === audio) activeAudio = null;
+        };
+        audio.onended = finishAudio;
+        audio.onerror = () => {
+          finishAudio();
+          speakFallback(btn, text, lang, phonetic, fallbackText);
+        };
+        try {
+          audio.currentTime = 0;
+          const p = audio.play();
+          if (p && typeof p.catch === "function") {
+            p.catch(() => {
+              finishAudio();
+              speakFallback(btn, text, lang, phonetic, fallbackText);
+            });
+          }
+          return;
+        } catch (err) {
+          finishAudio();
+        }
+      }
+
+      speakFallback(btn, text, lang, phonetic, fallbackText);
     });
   }
 
