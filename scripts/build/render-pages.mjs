@@ -87,6 +87,8 @@ function assertTemplateSkeleton(text, file, meta) {
 
   const dlPlaceholder = /^\{\{dl:\w+\}\}$/;
   const dlIfOpen = /^<!--dl-if:\w+-->$/;
+  const wikiPlaceholder = /^\{\{wiki:\w+\}\}$/;
+  const wikiSingleUse = new Set(["{{wiki:history}}", "{{wiki:sources}}"]);
   const tokens = [...text.matchAll(/\{\{[^}]*\}\}|<!--dl-[^>]*-->/g)].map((m) => m[0]);
   const seenPlaceholders = new Set();
   let dlIfOpenCount = 0;
@@ -97,8 +99,16 @@ function assertTemplateSkeleton(text, file, meta) {
 
   for (const token of tokens) {
     const isDlPlaceholder = meta.download && dlPlaceholder.test(token);
+    const isWikiPlaceholder = meta.wiki && wikiPlaceholder.test(token);
     if (allowed.has(token) || isDlPlaceholder) {
       if (seenPlaceholders.has(token)) {
+        throw new Error(`${file}: 差し込み ${token} が重複しています`);
+      }
+      seenPlaceholders.add(token);
+      continue;
+    }
+    if (isWikiPlaceholder) {
+      if (wikiSingleUse.has(token) && seenPlaceholders.has(token)) {
         throw new Error(`${file}: 差し込み ${token} が重複しています`);
       }
       seenPlaceholders.add(token);
@@ -215,6 +225,232 @@ export function loadUpdateLogs() {
 /** 更新履歴の最新日付（footer.php の $lastUpdatedDate と同じ規則：文字列比較の最大値） */
 export function lastUpdatedDate() {
   return loadUpdateLogs().map((l) => l.date).sort().at(-1);
+}
+
+const SAFE_WIKI_URL_RE = /^(?:https:\/\/|\/(?!\/))/;
+const SRC_ID_RE = /^src-(\d+)$/;
+
+function isValidIsoDate(s) {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s;
+}
+
+function formatJaDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${y}年${m}月${d}日`;
+}
+
+/** Wiki 構造化データ（webui/pages/wiki-data.json）を検証する */
+export function validateWikiData(data) {
+  if (!data || typeof data !== "object") throw new Error("wiki-data.json: オブジェクトであること");
+  if (!isValidIsoDate(data.lastUpdated)) {
+    throw new Error(`wiki-data.json.lastUpdated: 実在する YYYY-MM-DD であること（値: ${data.lastUpdated}）`);
+  }
+  const sub = data.stats?.subscribers;
+  if (!sub || typeof sub.value !== "string" || !/^\d+(?:\.\d+)?$/.test(sub.value)) {
+    throw new Error("wiki-data.json.stats.subscribers.value: 正の数値文字列であること");
+  }
+  if (typeof sub.unit !== "string" || !sub.unit) throw new Error("wiki-data.json.stats.subscribers.unit: 非空文字列であること");
+  if (typeof sub.asOf !== "string" || !sub.asOf) throw new Error("wiki-data.json.stats.subscribers.asOf: 非空文字列であること");
+  if (!Array.isArray(sub.milestones) || !sub.milestones.every((x) => typeof x === "string" && x)) {
+    throw new Error("wiki-data.json.stats.subscribers.milestones: 文字列配列であること");
+  }
+  const arch = data.stats?.archive;
+  for (const k of ["videoCountText", "totalHoursText", "asmrRatioText"]) {
+    if (!arch || typeof arch[k] !== "string" || !arch[k]) {
+      throw new Error(`wiki-data.json.stats.archive.${k}: 非空文字列であること`);
+    }
+  }
+  const prof = data.profile;
+  if (!prof || !Array.isArray(prof.tags) || !prof.tags.length) {
+    throw new Error("wiki-data.json.profile.tags: 非空配列であること");
+  }
+  prof.tags.forEach((t, i) => {
+    if (!t || typeof t.tag !== "string" || !t.tag || typeof t.label !== "string" || !t.label) {
+      throw new Error(`wiki-data.json.profile.tags[${i}]: { tag, label } の文字列であること`);
+    }
+  });
+  if (typeof prof.tagsAsOf !== "string" || !prof.tagsAsOf) {
+    throw new Error("wiki-data.json.profile.tagsAsOf: 非空文字列であること");
+  }
+  if (!Array.isArray(data.history) || !data.history.length) {
+    throw new Error("wiki-data.json.history: 非空配列であること");
+  }
+  let prevYm = -1;
+  data.history.forEach((item, i) => {
+    const w = `wiki-data.json.history[${i}]`;
+    if (!item || !Number.isInteger(item.year) || item.year < 2020 || item.year > 2100) {
+      throw new Error(`${w}.year: 2020〜2100 の整数であること`);
+    }
+    if (!Number.isInteger(item.month) || item.month < 1 || item.month > 12) {
+      throw new Error(`${w}.month: 1〜12 の整数であること`);
+    }
+    const ym = item.year * 100 + item.month;
+    if (ym <= prevYm) {
+      throw new Error(`${w}: 年月が昇順かつ重複なしであること（${item.year}-${item.month}）`);
+    }
+    prevYm = ym;
+    const hasHtml = typeof item.html === "string" && item.html.trim().length > 0;
+    const hasEntries = Array.isArray(item.entries) && item.entries.length > 0;
+    if (!hasHtml && !hasEntries) {
+      throw new Error(`${w}: html または entries のいずれかが必要`);
+    }
+    if (item.entries != null) {
+      if (!Array.isArray(item.entries)) throw new Error(`${w}.entries: 配列であること`);
+      item.entries.forEach((e, j) => {
+        const ew = `${w}.entries[${j}]`;
+        if (!e || typeof e.text !== "string" || !e.text.trim()) {
+          throw new Error(`${ew}.text: 非空文字列であること`);
+        }
+        if (e.day != null && (!Number.isInteger(e.day) || e.day < 1 || e.day > 31)) {
+          throw new Error(`${ew}.day: 1〜31 の整数であること`);
+        }
+        if (e.links != null) {
+          if (!Array.isArray(e.links)) throw new Error(`${ew}.links: 配列であること`);
+          e.links.forEach((lnk, k) => {
+            if (!lnk || typeof lnk.label !== "string" || !lnk.label || typeof lnk.url !== "string" || !SAFE_WIKI_URL_RE.test(lnk.url)) {
+              throw new Error(`${ew}.links[${k}]: { label, url }（https:// または / 始まり）であること`);
+            }
+          });
+        }
+        if (e.cites != null) {
+          if (!Array.isArray(e.cites) || !e.cites.every((c) => typeof c === "string" && SRC_ID_RE.test(c))) {
+            throw new Error(`${ew}.cites: src-N 形式の文字列配列であること`);
+          }
+        }
+      });
+    }
+  });
+  if (!Array.isArray(data.sources) || !data.sources.length) {
+    throw new Error("wiki-data.json.sources: 非空配列であること");
+  }
+  const seenSrcIds = new Set();
+  data.sources.forEach((src, i) => {
+    const w = `wiki-data.json.sources[${i}]`;
+    if (!src || typeof src.id !== "string" || !SRC_ID_RE.test(src.id)) {
+      throw new Error(`${w}.id: src-N 形式であること`);
+    }
+    if (seenSrcIds.has(src.id)) throw new Error(`${w}.id: 重複しています（${src.id}）`);
+    seenSrcIds.add(src.id);
+    const hasRaw = typeof src.html === "string" && src.html.trim().length > 0;
+    const hasTpl = typeof src.htmlTemplate === "string" && src.htmlTemplate.trim().length > 0;
+    const hasStructured = typeof src.title === "string" && src.title.trim().length > 0;
+    if (!hasRaw && !hasTpl && !hasStructured) {
+      throw new Error(`${w}: html / htmlTemplate / title のいずれかが必要`);
+    }
+    if (hasStructured && src.url != null) {
+      if (typeof src.url !== "string" || !SAFE_WIKI_URL_RE.test(src.url)) {
+        throw new Error(`${w}.url: https:// または / 始まりであること`);
+      }
+    }
+    if (src.note != null && typeof src.note !== "string") {
+      throw new Error(`${w}.note: 文字列であること`);
+    }
+  });
+  return data;
+}
+
+export function loadWikiData(filePath = join(PAGES, "wiki-data.json")) {
+  return validateWikiData(JSON.parse(readFileSync(filePath, "utf8")));
+}
+
+function renderWikiCite(id) {
+  const num = id.replace(/^src-/, "");
+  return `<a class="wk-cite" href="#${h(id)}">[${h(num)}]</a>`;
+}
+
+function renderWikiEntry(entry) {
+  const dayPrefix = entry.day != null ? `${entry.day}日、` : "";
+  const rawText = entry.text.trim();
+  const hasEndPunct = /[。！？!?.]$/.test(rawText);
+  const linksHtml = Array.isArray(entry.links) && entry.links.length
+    ? `（${entry.links.map((l) => `<a href="${h(l.url)}" target="_blank" rel="noopener">${h(l.label)}</a>`).join("・")}）`
+    : "";
+  const citesHtml = Array.isArray(entry.cites) && entry.cites.length
+    ? entry.cites.map(renderWikiCite).join("")
+    : "";
+  if (hasEndPunct) {
+    return `${dayPrefix}${h(rawText.slice(0, -1))}${linksHtml}${citesHtml}${h(rawText.slice(-1))}`;
+  }
+  return `${dayPrefix}${h(rawText)}${linksHtml}${citesHtml}。`;
+}
+
+export function renderWikiValues(data) {
+  validateWikiData(data);
+  const sub = data.stats.subscribers;
+  const arch = data.stats.archive;
+  const prof = data.profile;
+  const scalarVars = {
+    milestones: sub.milestones.join("/"),
+    subscribersValue: sub.value,
+    subscribersUnit: sub.unit,
+    subscribersAsOf: sub.asOf,
+    asmrRatioText: arch.asmrRatioText,
+    videoCountText: arch.videoCountText,
+    totalHoursText: arch.totalHoursText,
+    tagsInline: prof.tags.map((t) => t.tag).join(" ／ "),
+    tagsAsOf: prof.tagsAsOf,
+  };
+  let prevYear = null;
+  const historyHtml = data.history.map((item) => {
+    const label = item.label || (item.year !== prevYear ? `${item.year}年${item.month}月` : `${item.month}月`);
+    prevYear = item.year;
+    const parts = [];
+    if (typeof item.html === "string" && item.html.trim()) parts.push(item.html.trim());
+    if (Array.isArray(item.entries) && item.entries.length) {
+      parts.push(...item.entries.map(renderWikiEntry));
+    }
+    return `                        <li><b>${h(label)}</b> — ${parts.join("")}</li>`;
+  }).join("\n");
+
+  const sourcesHtml = data.sources.map((src) => {
+    let inner = "";
+    if (typeof src.htmlTemplate === "string" && src.htmlTemplate.trim()) {
+      inner = src.htmlTemplate.replace(/\{\{(\w+)\}\}/g, (_, k) => {
+        if (!(k in scalarVars)) throw new Error(`wiki-data.json: 未知のソース変数 {{${k}}} (${src.id})`);
+        return h(scalarVars[k]);
+      });
+    } else if (typeof src.html === "string" && src.html.trim()) {
+      inner = src.html.trim();
+    } else {
+      const titleHtml = src.url
+        ? `<a href="${h(src.url)}" target="_blank" rel="noopener">${h(src.title)}</a>`
+        : h(src.title);
+      inner = src.note ? `${titleHtml} — ${h(src.note)}` : titleHtml;
+    }
+    return `                            <li id="${h(src.id)}">${inner}</li>`;
+  }).join("\n");
+
+  return {
+    lastUpdatedJa: h(formatJaDate(data.lastUpdated)),
+    subscribersApprox: h(`約${sub.value}${sub.unit}`),
+    subscribersAsOf: h(sub.asOf),
+    archiveCount: h(arch.videoCountText),
+    archiveHours: h(arch.totalHoursText),
+    asmrRatio: h(arch.asmrRatioText),
+    tagsHtml: prof.tags.map((t) => `${h(t.tag)}（${h(t.label)}）`).join("<br>"),
+    history: historyHtml,
+    sources: sourcesHtml,
+  };
+}
+
+export function expandWiki(text, data, file = "wiki.html") {
+  const vals = renderWikiValues(data);
+  const out = text.replace(/\{\{wiki:(\w+)\}\}/g, (_, key) => {
+    if (!(key in vals)) throw new Error(`${file}: 未知の差し込み wiki:${key}`);
+    return vals[key];
+  });
+  const leftover = out.match(/\{\{wiki:[^}]*\}\}/);
+  if (leftover) throw new Error(`${file}: 未展開の差し込み ${leftover[0]} が残っています`);
+  // 本文・経歴中の全 #src-N 参照が出典一覧に存在することを保証する
+  const definedIds = new Set(data.sources.map((s) => s.id));
+  for (const m of out.matchAll(/href="#(src-\d+)"/g)) {
+    if (!definedIds.has(m[1])) {
+      throw new Error(`${file}: 未定義の出典参照 #${m[1]} があります（wiki-data.json.sources に追加すること）`);
+    }
+  }
+  return out;
 }
 
 /** PHP の number_format()（小数なし・3 桁カンマ） */
@@ -842,6 +1078,10 @@ export function renderPage(file, { runtime = null } = {}) {
     const leftoverDl = out.match(/\{\{dl:[^}]*\}\}|<!--dl-[^>]*-->/);
     if (leftoverDl) throw new Error(`${file}: 未展開の差し込み ${leftoverDl[0]} が残っています`);
     downloadHead = `<script type="application/ld+json">${dl.jsonLd}</script>\n`;
+  }
+  // Wiki ページ（meta.wiki）… webui/pages/wiki-data.json から数値・経歴・出典を差し込み、出典 ID 整合性を検証する
+  if (meta.wiki) {
+    out = expandWiki(out, loadWikiData(), file);
   }
   if (/<\?/.test(out)) throw new Error(`${file}: PHP 構文が残っています`);
   const head = (meta.rawHead != null ? expandVersions(meta.rawHead) + "\n" : renderHead(meta)) + faqHead + downloadHead + runtimeHead + expandVersions(meta.headTail ?? "");

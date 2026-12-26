@@ -17,6 +17,7 @@ koinoyamai.love のアーカイブ AI 処理の全体像。2026-12-12 棚卸し�
 | ハイブリッド検索 | `services/hybrid-search.js` | API/MCP | nassy 全文検索 × ベクトル検索（RRF） | – |
 | 回答生成（まいAI） | `routes/rag.js` | `/api/ask` 等 | Gemini `gemini-3.5-flash-lite` | R18 モードは `RAG_R18_*`（未設定時 `MINUTES_*` 流用） |
 | ツイート解析 | `src/scrapers/tweet-analyzer.js` | twitter.js 等 | Gemini `gemini-3.5-flash-lite` | Groq `qwen/qwen3.8-27b` |
+| Wiki 更新提案（Draft PR） | `scripts/ops/wiki-update.js` / `wiki-update-pr.sh` | cron 週次（任意）・手動 | Gemini `gemini-3.5-flash-lite`（`WIKI_AI_*` 上書き可） | Cloudflare / Groq |
 | 使用量記録 | `services/ai-quota.js` | 全呼び出し | `tmp/ai_quota_state.json` | – |
 | 字幕・全文検索 | nassy `archive.db` + api.py | nassy 側 | FTS5 trigram | – |
 
