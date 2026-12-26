@@ -87,6 +87,50 @@ function isValidIsoDate(s) {
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s;
 }
 
+/** HTML タグを状態機械で除去してプレーンテキストにする（正規表現の部分除去を避ける） */
+function stripHtmlToText(input, separator = "") {
+  const s = String(input || "");
+  let out = "";
+  let inTag = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "<") {
+      inTag = true;
+      if (separator) out += separator;
+    } else if (ch === ">") {
+      inTag = false;
+    } else if (!inTag) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/** モデルの思考ブロック（<think>...</think>）をループで除去する */
+function stripThinkBlocks(input) {
+  let s = String(input || "");
+  while (true) {
+    const lower = s.toLowerCase();
+    const start = lower.indexOf("<think>");
+    if (start === -1) break;
+    const end = lower.indexOf("</think>", start + 7);
+    if (end === -1) {
+      s = s.slice(0, start);
+      break;
+    }
+    s = s.slice(0, start) + s.slice(end + 8);
+  }
+  return s;
+}
+
+/** Markdown テーブルセル用にバックスラッシュ・パイプ・改行を安全にエスケープする */
+function escapeMarkdownCell(input) {
+  return String(input || "")
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/\r?\n/g, " ");
+}
+
 /** YouTube URL から 11 桁の video_id を抽出する（該当しなければ null） */
 function extractYoutubeVideoId(url) {
   if (typeof url !== "string") return null;
@@ -291,16 +335,20 @@ function parseVkanoNewsHtml(html, baseUrl = VKANO_NEWS_URL) {
   const anchorRe = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
   let m;
   while ((m = anchorRe.exec(text))) {
-    let href = m[1].trim();
-    if (!href || href.startsWith("#") || href.startsWith("javascript:")) continue;
-    let absUrl;
+    const href = m[1].trim();
+    if (!href || href.startsWith("#")) continue;
+    let parsedUrl;
     try {
-      absUrl = new URL(href, baseUrl).toString();
+      parsedUrl = new URL(href, baseUrl);
     } catch (_) {
       continue;
     }
-    if (!/^https:\/\/vkano\.jp\/news\/.+/i.test(absUrl)) continue;
-    const plain = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    // 許可リスト方式: https://vkano.jp/news/<slug> のみ受理（javascript: / data: / vbscript: 等を全排除）
+    if (parsedUrl.protocol !== "https:") continue;
+    if (parsedUrl.hostname.toLowerCase() !== "vkano.jp") continue;
+    if (!parsedUrl.pathname.startsWith("/news/") || parsedUrl.pathname.length <= "/news/".length) continue;
+    const absUrl = parsedUrl.toString();
+    const plain = stripHtmlToText(m[2], " ").replace(/\s+/g, " ").trim();
     if (!plain || plain.length < 4) continue;
     const dm = plain.match(/(20\d{2})[.\-/年](\d{1,2})[.\-/月](\d{1,2})/);
     const date = dm
@@ -613,7 +661,7 @@ async function askAiForProposals(wikiData, signals) {
 
   const recentHistorySummary = (wikiData.history || [])
     .slice(-8)
-    .map((h) => `- ${h.year}年${h.month}月: ${String(h.html || (h.entries || []).map((e) => e.text).join(" / ")).replace(/<[^>]+>/g, "").slice(0, 200)}`)
+    .map((h) => `- ${h.year}年${h.month}月: ${stripHtmlToText(h.html || (h.entries || []).map((e) => e.text).join(" / ")).slice(0, 200)}`)
     .join("\n");
 
   const payload = {
@@ -681,8 +729,7 @@ async function askAiForProposals(wikiData, signals) {
     maxTokens: 1600,
     timeoutMs: 90000,
   });
-  const cleaned = String(r.content || "")
-    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+  const cleaned = stripThinkBlocks(r.content || "")
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/```\s*$/, "")
@@ -830,10 +877,10 @@ function buildPrBody({ todayIso, changes, manualNotes = [], rejected = [], aiMet
   lines.push("| 種別 | 内容 | 根拠 |");
   lines.push("|---|---|---|");
   for (const c of changes) {
-    const safeSummary = String(c.summary || "").replace(/\|/g, "\\|");
-    const safeEvidence = String(c.evidence || "").replace(/\|/g, "\\|");
-    const quote = c.evidenceQuote ? `<br>抜粋: ${String(c.evidenceQuote).replace(/\|/g, "\\|").slice(0, 120)}` : "";
-    lines.push(`| ${c.kind} | ${safeSummary} | ${safeEvidence}${quote} |`);
+    const safeSummary = escapeMarkdownCell(c.summary);
+    const safeEvidence = escapeMarkdownCell(c.evidence);
+    const quote = c.evidenceQuote ? `<br>抜粋: ${escapeMarkdownCell(String(c.evidenceQuote).slice(0, 120))}` : "";
+    lines.push(`| ${escapeMarkdownCell(c.kind)} | ${safeSummary} | ${safeEvidence}${quote} |`);
   }
   lines.push("");
 
@@ -1034,6 +1081,9 @@ if (require.main === module) {
 module.exports = {
   todayJstIso,
   isoToYearMonthJa,
+  stripHtmlToText,
+  stripThinkBlocks,
+  escapeMarkdownCell,
   extractYoutubeVideoId,
   canonicalizeUrl,
   parseSubscribersText,

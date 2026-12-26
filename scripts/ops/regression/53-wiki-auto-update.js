@@ -212,5 +212,21 @@ module.exports = {
       acceptedAi: [],
     });
     ok("変化がないときは changed=false になりノイズ PR を作らない", !noChange.changed);
+
+    // 8. CodeQL 対応のサニタイズ・URL 許可リスト・Markdown エスケープ検証
+    ok("stripHtmlToText が入れ子タグから <script> を残さない",
+      !wikiUpdate.stripHtmlToText("<scr<script>ipt>alert(1)</script>").includes("<"));
+    const newsItems = wikiUpdate.parseVkanoNewsHtml(
+      '<a href="javascript:alert(1)">2026.12.26 悪性1</a>' +
+      '<a href="data:text/html,foo">2026.12.26 悪性2</a>' +
+      '<a href="vbscript:msgbox(1)">2026.12.26 悪性3</a>' +
+      '<a href="https://evil.example/news/1">2026.12.26 外部</a>' +
+      '<a href="/news/20261226-test">2026.12.26 <span>公式ニュース</span></a>'
+    );
+    ok("parseVkanoNewsHtml が https://vkano.jp/news/* のみ受理する",
+      newsItems.length === 1 && newsItems[0].url === "https://vkano.jp/news/20261226-test" && newsItems[0].date === "2026-12-26",
+      JSON.stringify(newsItems));
+    ok("escapeMarkdownCell がバックスラッシュとパイプを両方エスケープする",
+      wikiUpdate.escapeMarkdownCell("a\\b|c\nd") === "a\\\\b\\|c d");
   },
 };
