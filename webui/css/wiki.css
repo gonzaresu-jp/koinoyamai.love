@@ -426,14 +426,21 @@ footer p a {
     cursor: zoom-in;
 }
 
-.wk-costume-gallery img {
+.wk-costume-gallery img,
+.wk-costume-gallery video {
     height: 240px;
     width: auto;
+    max-width: 100%;
     border-radius: 10px;
     border: 1px solid var(--wk-border);
     background: #fff;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
     transition: transform 0.12s, border-color 0.12s;
+}
+
+.wk-costume-gallery video {
+    display: block;
+    background: #000;
 }
 
 .wk-costume-item a:hover img {
@@ -599,7 +606,8 @@ body.lightbox-open {
         height: 104px;
     }
 
-    .wk-costume-gallery img {
+    .wk-costume-gallery img,
+    .wk-costume-gallery video {
         height: 170px;
     }
 
