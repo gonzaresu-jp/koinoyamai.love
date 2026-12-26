@@ -25,6 +25,7 @@ module.exports = {
         .filter((f) => f.endsWith(".php") || f.endsWith(".html"))
         .sort()
         .map((f) => ({ label: "webui/" + f, fullPath: path.join(webuiDir, f) })),
+      { label: "webui/mai-room/index.html", fullPath: path.join(webuiDir, "mai-room", "index.html") },
       { label: "admin/login.html", fullPath: path.join(projectDir, "admin", "login.html") },
     ].filter((x) => fs.existsSync(x.fullPath));
 

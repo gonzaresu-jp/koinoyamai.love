@@ -11,7 +11,7 @@ module.exports = {
     const { ok, projectDir } = ctx;
     console.log("\n[52] まいちゃんのお部屋の3Dデータの鍵（/api/mai-room/*）");
     const { createVault, seal, open } = require(path.join(projectDir, "services", "mai-room-vault.js"));
-    const { sameSite } = require(path.join(projectDir, "routes", "mai-room.js"));
+    const { sameSite, note } = require(path.join(projectDir, "routes", "mai-room.js"));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mai-room-"));
     try {
       let t = 1000;
@@ -20,15 +20,22 @@ module.exports = {
 
       const key = randomBytes(32);
       const body = Buffer.from("model-data-for-test");
-      fs.writeFileSync(path.join(dir, "x.bin"), seal(key, body));
+      fs.writeFileSync(path.join(dir, "x.bin"), seal(key, "a", body));
       fs.writeFileSync(path.join(dir, "vault.json"), JSON.stringify({ key: key.toString("hex"), private: { a: "x.bin" }, roomKey: "00", room: {} }));
 
       const one = vault.enter();
       const two = vault.enter();
       ok("保管用の鍵は渡さず、鍵と呼び名は入室ごとに違う", one.k !== key.toString("hex") && one.k !== two.k && one.p.a !== two.p.a && one.t !== two.t);
       const got = vault.take(one.t, one.p.a);
-      ok("受け取った鍵で元に戻る", !got.includes(body) && open(Buffer.from(one.k, "hex"), got).equals(body));
+      ok("受け取った鍵で元に戻る", !got.includes(body) && open(Buffer.from(one.k, "hex"), one.p.a, got).equals(body));
       ok("ほかの人の鍵・呼び名では受け取れない", vault.take(one.t, two.p.a) === null && vault.take("x", one.p.a) === null && vault.take(undefined, one.p.a) === null);
+      const broken = Buffer.from(got);
+      broken[broken.length - 1] ^= 1;
+      const fails = (fn) => { try { fn(); return false; } catch { return true; } };
+      ok("壊れたデータ・違う鍵・違う名前では開けない",
+        fails(() => open(Buffer.from(one.k, "hex"), one.p.a, broken))
+          && fails(() => open(Buffer.from(two.k, "hex"), one.p.a, got))
+          && fails(() => open(Buffer.from(one.k, "hex"), two.p.a, got)));
       vault.take(one.t, one.p.a);
       ok("3回目は受け取れない", vault.take(one.t, one.p.a) === null);
       t += 3 * 60 * 1000;
@@ -36,6 +43,18 @@ module.exports = {
 
       const req = (h) => ({ get: (n) => h[n] });
       ok("他のサイトからの呼び出しを断る", sameSite(req({ "sec-fetch-site": "same-origin" })) && !sameSite(req({ "sec-fetch-site": "cross-site" })) && !sameSite(req({})) && sameSite(req({ origin: "https://koinoyamai.love", host: "koinoyamai.love" })) && !sameSite(req({ origin: "https://evil.example", host: "koinoyamai.love" })));
+
+      const lines = [];
+      const log = console.log;
+      console.log = (x) => lines.push(x);
+      try {
+        note("enter", { ip: "203.0.113.1", headers: {}, socket: {}, get: (n) => (n === "user-agent" ? "x\n[mai-room] fake" : undefined) });
+      } finally {
+        console.log = log;
+      }
+      ok("記録は1行で、改行を混ぜて行を偽れない", lines.length === 1 && !lines[0].includes("\n"));
+      const js = fs.readdirSync(path.join(projectDir, "webui", "mai-room", "assets")).filter((f) => f.endsWith(".js")).map((f) => fs.readFileSync(path.join(projectDir, "webui", "mai-room", "assets", f), "utf8")).join("\n");
+      ok("ページのプログラムに、鍵らしい文字列と計測用の送信が無い", !/["'`][0-9a-f]{64}["'`]/i.test(js) && !js.includes("MAI_REPORT"));
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

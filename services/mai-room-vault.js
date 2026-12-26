@@ -19,13 +19,17 @@ const LIFE_MS = 3 * 60 * 1000; // 鍵の寿命
 const MAX_READS = 2; // 1つの鍵で同じデータを受け取れる回数（通信のやり直しを1回だけ許す）
 const MAX_TICKETS = 2000;
 
-// ChaCha20（RFC 8439。数え始めは 1）。ページ側の src/lock.js と同じ計算
-const iv = (nonce) => Buffer.concat([Buffer.from([1, 0, 0, 0]), nonce]);
-const seal = (key, data) => {
+// AES-256-GCM。並びは [nonce 12][認証タグ 16][本体]。名前も認証に含めるので、壊れた物・入れ替わった物は開けずに例外になる
+function seal(key, name, data) {
   const nonce = randomBytes(12);
-  return Buffer.concat([nonce, createCipheriv("chacha20", key, iv(nonce)).update(data)]);
-};
-const open = (key, data) => createDecipheriv("chacha20", key, iv(data.subarray(0, 12))).update(data.subarray(12));
+  const c = createCipheriv("aes-256-gcm", key, nonce).setAAD(Buffer.from(name));
+  const body = Buffer.concat([c.update(data), c.final()]);
+  return Buffer.concat([nonce, c.getAuthTag(), body]);
+}
+function open(key, name, data) {
+  const d = createDecipheriv("aes-256-gcm", key, data.subarray(0, 12), { authTagLength: 16 }).setAAD(Buffer.from(name)).setAuthTag(data.subarray(12, 28));
+  return Buffer.concat([d.update(data.subarray(28)), d.final()]);
+}
 
 function createVault(dir, { now = Date.now } = {}) {
   const tickets = new Map();
@@ -47,7 +51,7 @@ function createVault(dir, { now = Date.now } = {}) {
     if (shelf && seen === mark) return shelf;
     const v = JSON.parse(fs.readFileSync(file, "utf8"));
     const key = Buffer.from(v.key, "hex");
-    const data = new Map(Object.entries(v.private).map(([name, f]) => [name, open(key, fs.readFileSync(path.join(dir, path.basename(f))))]));
+    const data = new Map(Object.entries(v.private).map(([name, f]) => [name, open(key, name, fs.readFileSync(path.join(dir, path.basename(f))))]));
     shelf = { data, room: { key: v.roomKey, files: v.room } };
     mark = seen;
     return shelf;
@@ -80,7 +84,7 @@ function createVault(dir, { now = Date.now } = {}) {
       const s = load();
       if (!name || reads > MAX_READS || !s || !s.data.has(name)) return null;
       k.reads.set(alias, reads);
-      return seal(k.key, s.data.get(name));
+      return seal(k.key, alias, s.data.get(name));
     },
   };
 }
