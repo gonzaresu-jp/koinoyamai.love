@@ -595,6 +595,51 @@ module.exports = {
       prBody.includes("[!WARNING]") && prBody.includes("api 410 model deprecated"),
       prBody);
 
+    // 8b. @ を含む検証済み URL はそのまま開けるリンクになり、テキスト中の裸の @メンションは無効のまま（issue #325）
+    const atUrl = "https://www.youtube.com/@name";
+    const atFiltered = wikiUpdate.filterAiProposals({
+      historyAdditions: [{ date: "2026-12-20", text: "記念イベントを開催 @owner", sourceTitle: "告知", sourceUrl: atUrl, sourceNote: "補足", evidenceQuote: "記念イベント @everyone a|b", confidence: "high" }],
+      manualReviewNotes: [{ section: "SNS", suggestion: "@star を確認", sourceUrl: atUrl, evidenceQuote: "" }],
+    }, {
+      allowedUrlMap: wikiUpdate.buildAllowedEvidenceUrls({
+        videos: [],
+        events: [{ title: "記念イベント @everyone a|b", url: atUrl, date: "2026-12-20" }],
+        news: [],
+      }),
+      existingRefs,
+      todayIso: "2026-12-26",
+    });
+    const atApplied = wikiUpdate.applyWikiUpdates(data, { todayIso: "2026-12-26", subscribers: null, archiveStats: null, acceptedAi: atFiltered.accepted });
+    const atBody = wikiUpdate.buildPrBody({ todayIso: "2026-12-26", changes: atApplied.changes, manualNotes: atFiltered.manualNotes });
+    const atRow = atBody.split("\n").find((l) => l.startsWith("| aiHistory |")) || "";
+    ok("@ を含む検証済み URL はゼロ幅スペースなしの [根拠](URL) になる",
+      atRow.includes(`| [根拠](${atUrl})<br>抜粋: `) &&
+      atBody.includes(`を確認 ([根拠](${atUrl}))`) &&
+      !atBody.includes("youtube.com/@\u200B"),
+      atBody);
+    ok("@ 入り URL をリンク化しても、テキスト中の裸の @メンションは無効のままで表の | も壊れない",
+      ["owner", "everyone", "star"].every((n) => atBody.includes(`@\u200B${n}`)) &&
+      !/@[A-Za-z0-9]/.test(atBody.split(`(${atUrl})`).join("")) &&
+      atRow.includes("a\\|b") &&
+      (atRow.match(/(?<!\\)\|/g) || []).length === 4,
+      atBody);
+    const unsafeUrls = [
+      "http://example.com/@name", "javascript:alert(1)", "https://example.com/a b", "https://example.com/a)[x](https://evil.example",
+      "https://example.com/a|b", "https://example.com/?q=`a", "https://example.com/<b>", "https://example.com/\n@name", "https://example.com\\@evil.example/", "https://example.com@evil.example/",
+    ];
+    const linkedUnsafe = unsafeUrls.filter((u) => {
+      const body = wikiUpdate.buildPrBody({
+        todayIso: "2026-12-26",
+        changes: [{ kind: "aiHistory", summary: "s", evidence: u, sourceUrl: u }],
+        manualNotes: [{ section: "s", suggestion: "t", sourceUrl: u }],
+      });
+      return body.includes("[根拠](") || /@[A-Za-z0-9]/.test(body);
+    });
+    const unverifiedBody = wikiUpdate.buildPrBody({ todayIso: "2026-12-26", changes: [{ kind: "milestone", summary: "s", evidence: atUrl }] });
+    ok("危険な文字を含む URL や、検証済み sourceUrl でない evidence は [根拠](URL) にしない",
+      linkedUnsafe.length === 0 && !unverifiedBody.includes("[根拠]("),
+      JSON.stringify(linkedUnsafe));
+
     // 9. ラッパー（wiki-update-pr.sh）の重複防止・想定外ファイル停止・失敗時後始末
     const others = [{ number: 10, headRefName: "feat/wiki-auto-update" }, { number: 11, headRefName: "docs/chore/wiki-update-x" }];
     const dup = runWikiUpdatePr(projectDir, JSON.stringify([...others, { number: 12, headRefName: "chore/wiki-update-20261220" }]));

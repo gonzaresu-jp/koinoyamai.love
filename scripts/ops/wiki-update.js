@@ -163,6 +163,16 @@ function isSafeHttpsUrl(url) {
   }
 }
 
+/**
+ * 検証済み URL を PR 本文用の [根拠](URL) リンクにする（URL は改変しないので @ を含んでも開ける）。
+ * Markdown や表を壊しうる文字（括弧・| ・` ・<> 等の URL 非標準文字）やユーザー情報（user@host）を含む場合は "" を返す。
+ */
+function evidenceLink(url) {
+  if (!isSafeHttpsUrl(url)) return "";
+  if (!/^https:\/\/[A-Za-z0-9.:-]+(?:[/?#][A-Za-z0-9\-._~:/?#@!$&'*+,;=%[\]]*)?$/.test(url)) return "";
+  return `[根拠](${url})`;
+}
+
 /** テキスト中に含まれる http(s) URL を抽出する */
 function extractInlineUrls(text) {
   const found = [];
@@ -1034,7 +1044,8 @@ function buildPrBody({ todayIso, changes, manualNotes = [], rejected = [], aiMet
   lines.push("|---|---|---|");
   for (const c of changes) {
     const safeSummary = escapeMarkdownCell(c.summary);
-    const safeEvidence = escapeMarkdownCell(c.evidence);
+    // sourceUrl は filterAiProposals の許可リスト検証を通った URL のみ。それ以外の evidence はリンク化しない
+    const safeEvidence = evidenceLink(c.sourceUrl) || escapeMarkdownCell(c.evidence);
     const quote = c.evidenceQuote ? `<br>抜粋: ${escapeMarkdownCell(String(c.evidenceQuote).slice(0, 120))}` : "";
     lines.push(`| ${escapeMarkdownCell(c.kind)} | ${safeSummary} | ${safeEvidence}${quote} |`);
   }
@@ -1043,8 +1054,8 @@ function buildPrBody({ todayIso, changes, manualNotes = [], rejected = [], aiMet
   if (manualNotes.length) {
     lines.push("### 手動確認メモ（既存本文は自動改変していません）");
     for (const n of manualNotes) {
-      const safeUrl = isSafeHttpsUrl(n.sourceUrl) && !/[()]/.test(n.sourceUrl) ? n.sourceUrl : "";
-      const link = safeUrl ? ` ([根拠](${safeUrl}))` : "";
+      const evidence = evidenceLink(n.sourceUrl);
+      const link = evidence ? ` (${evidence})` : "";
       const q = n.evidenceQuote ? ` — 抜粋: ${sanitizePrText(n.evidenceQuote)}` : "";
       lines.push(`- **[${sanitizePrText(n.section)}]** ${sanitizePrText(n.suggestion)}${link}${q}`);
     }
