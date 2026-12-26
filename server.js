@@ -290,6 +290,8 @@ require("./routes/openapi").register(app);
 require("./routes/feeds").register(app, db);
 // iOS ショートカット向け読み上げエンドポイント（公開・text/plain）
 require("./routes/shortcut").register(app, db);
+// まいちゃんのお部屋（/mai-room/）の3Dデータの鍵（公開・同一 IP 10分20回）
+require("./routes/mai-room").register(app);
 const mcpLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,

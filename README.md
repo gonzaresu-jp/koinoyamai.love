@@ -86,4 +86,4 @@ https://koinoyamai.love/report/ から送信できます。使用端末・ブラ
 
 ## ライセンス
 
-MIT License（[LICENSE](LICENSE) を参照）。本サービスの利用は自己責任で行ってください。
+MIT License（[LICENSE](LICENSE) を参照）。ただし `webui/mai-room/` の3Dモデル・部屋・動き・画像のデータは対象外です（[権利について](webui/mai-room/README.md)）。本サービスの利用は自己責任で行ってください。
