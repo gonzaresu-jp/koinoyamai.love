@@ -53,11 +53,20 @@ cleanup() {
 trap cleanup EXIT
 
 # --- 既にオープンな wiki-update PR があるか確認 ---
-if ! OPEN_PR=$(cd "$PROD_DIR" && gh pr list --state open --search "chore/wiki-update in:head" --json number --jq '.[0].number' 2>/dev/null); then
+# --search はブランチ名の前方一致検索にならない（常に 0 件になる）ため、一覧を取得して headRefName で判定する
+if ! OPEN_PRS_JSON=$(cd "$PROD_DIR" && gh pr list --state open --limit 200 --json number,headRefName 2>/dev/null); then
     log "ERROR: gh pr list に失敗しました（gh の認証・ネットワークを確認）。PR を重複作成しないよう中止します。"
     exit 1
 fi
-if [ -n "$OPEN_PR" ] && [ "$OPEN_PR" != "null" ]; then
+if ! OPEN_PR=$(printf '%s' "$OPEN_PRS_JSON" | "$NODE_BIN" -e '
+const prs = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const hit = prs.find((p) => p.headRefName.startsWith("chore/wiki-update-"));
+if (hit) console.log(hit.number);
+' 2>/dev/null); then
+    log "ERROR: gh pr list の応答を解釈できませんでした。PR を重複作成しないよう中止します。"
+    exit 1
+fi
+if [ -n "$OPEN_PR" ]; then
     log "オープンな wiki-update PR (#$OPEN_PR) が既に存在します。スキップ。"
     exit 0
 fi

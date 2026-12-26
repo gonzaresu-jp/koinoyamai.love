@@ -227,7 +227,22 @@ export function lastUpdatedDate() {
   return loadUpdateLogs().map((l) => l.date).sort().at(-1);
 }
 
-const SAFE_WIKI_URL_RE = /^(?:https:\/\/|\/(?!\/))/;
+/**
+ * Wiki 構造化データに書ける URL か（https:// の絶対 URL か、/ 始まりのサイト内パスのみ）。
+ * ブラウザは URL 中のタブ・改行を取り除き、バックスラッシュを / と同じに扱うため、
+ * "/\evil.example" や "/<TAB>/evil.example" は外部サイトへのリンクになる。これらの文字は一律に拒否する。
+ */
+function isSafeWikiUrl(url) {
+  if (typeof url !== "string" || /[\u0000-\u001f\u007f-\u009f\s\\]/.test(url)) return false;
+  if (url.startsWith("/")) return !url.startsWith("//");
+  if (!/^https:\/\/[^/?#]/.test(url)) return false;
+  try {
+    return new URL(url).hostname !== "";
+  } catch (_) {
+    return false;
+  }
+}
+
 const SRC_ID_RE = /^src-(\d+)$/;
 
 function isValidIsoDate(s) {
@@ -309,7 +324,7 @@ export function validateWikiData(data) {
         if (e.links != null) {
           if (!Array.isArray(e.links)) throw new Error(`${ew}.links: 配列であること`);
           e.links.forEach((lnk, k) => {
-            if (!lnk || typeof lnk.label !== "string" || !lnk.label || typeof lnk.url !== "string" || !SAFE_WIKI_URL_RE.test(lnk.url)) {
+            if (!lnk || typeof lnk.label !== "string" || !lnk.label || !isSafeWikiUrl(lnk.url)) {
               throw new Error(`${ew}.links[${k}]: { label, url }（https:// または / 始まり）であること`);
             }
           });
@@ -340,7 +355,7 @@ export function validateWikiData(data) {
       throw new Error(`${w}: html / htmlTemplate / title のいずれかが必要`);
     }
     if (hasStructured && src.url != null) {
-      if (typeof src.url !== "string" || !SAFE_WIKI_URL_RE.test(src.url)) {
+      if (!isSafeWikiUrl(src.url)) {
         throw new Error(`${w}.url: https:// または / 始まりであること`);
       }
     }

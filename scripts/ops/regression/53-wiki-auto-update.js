@@ -11,17 +11,111 @@
  *   5) 入力素材に存在しないハルシネーション URL を機械的に拒否すること
  *   6) confidence !== "high" を自動反映せず manualReviewNotes へ降格すること
  *   7) 既存出典と同一 URL / 同一 YouTube video_id の重複を除外すること
- *   8) applyWikiUpdates が既存エントリを破壊せず append-only で反映し、validateWikiData を通ること
+ *   8) 未来日を拒否し、根拠と日付が違う・引用が素材に無い提案を manualReviewNotes へ降格すること
+ *   9) 中止・メモ・未来のイベントを AI の素材に含めないこと
+ *  10) applyWikiUpdates が既存エントリを破壊せず append-only で反映し、validateWikiData を通ること
+ * - wiki-update-pr.sh が:
+ *  11) オープンな chore/wiki-update-* の PR があるとき PR を重複作成しないこと
  */
 
+const { spawnSync } = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
+const sqlite3 = require("../../../services/sqlite-compat");
+const { bashExe, bashArg, rmRetry } = require("./bash-env");
+
+/**
+ * wiki-update-pr.sh を、使い捨てのリポジトリとスタブの gh で実行する。
+ * スタブの gh は実物と同じく、--search にブランチ名を渡しても 0 件を返す。
+ */
+function runWikiUpdatePr(projectDir, prListOutput) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "reg53-pr-"));
+  try {
+    const p = (...a) => path.join(tmp, ...a);
+    const write = (file, content, mode) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content, { mode });
+    };
+    // git フックから呼ばれたときの GIT_DIR 等を引き継ぐと、本物のリポジトリを操作してしまう（[30] 参照）
+    const env = {};
+    for (const [k, v] of Object.entries(process.env)) {
+      if (!/^(?:GIT_|GH_|GITHUB_|DISCORD_)/i.test(k)) env[k] = v;
+    }
+    write(p("gitconfig"), "");
+    env.GIT_CONFIG_GLOBAL = p("gitconfig");
+    env.GIT_CONFIG_NOSYSTEM = "1";
+    const git = (...a) => {
+      const r = spawnSync("git", a, { env, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+      return r.stdout;
+    };
+
+    fs.mkdirSync(p("prod"));
+    git("init", "-q", "--bare", "-b", "main", p("origin.git"));
+    git("init", "-q", "-b", "main", p("stg"));
+    write(p("stg", "webui", "pages", "wiki-data.json"), "{}\n");
+    write(p("stg", "webui", "wiki.html"), "old\n");
+    write(p("stg", "scripts", "build", "render-pages.mjs"), "");
+    write(p("stg", "scripts", "ops", "wiki-update.js"), `
+      const fs = require("fs"), path = require("path");
+      fs.writeFileSync(path.join(__dirname, "..", "..", "webui", "wiki.html"), "new\\n");
+      fs.writeFileSync(process.argv[process.argv.indexOf("--pr-body-out") + 1], "body\\n");
+    `);
+    git("-C", p("stg"), "add", "-A");
+    git("-C", p("stg"), "-c", "user.name=reg53", "-c", "user.email=reg53@example.invalid", "commit", "-q", "-m", "init");
+    git("-C", p("stg"), "remote", "add", "origin", p("origin.git"));
+    git("-C", p("stg"), "push", "-q", "origin", "main");
+
+    write(p("gh.log"), "");
+    write(p("prs.json"), prListOutput);
+    write(p("bin", "gh"), [
+      "#!/bin/bash",
+      'echo "$*" >> "$GH_STUB_LOG"',
+      'case "$*" in',
+      '  *--search*) ;;',
+      '  "pr list "*) cat "$GH_STUB_PRS" ;;',
+      '  "pr create "*) echo "https://example.invalid/pull/1" ;;',
+      "  *) exit 1 ;;",
+      "esac",
+      "",
+    ].join("\n"), 0o755);
+
+    const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH") || "PATH";
+    env[pathKey] = p("bin") + path.delimiter + env[pathKey];
+    const r = spawnSync(bashExe, [bashArg(path.join(projectDir, "scripts", "ops", "wiki-update-pr.sh"))], {
+      cwd: tmp,
+      env: {
+        ...env,
+        PROD_DIR: bashArg(p("prod")),
+        STG_DIR: bashArg(p("stg")),
+        TMPDIR: bashArg(tmp),
+        NODE_BIN: bashArg(process.execPath),
+        GH_STUB_LOG: bashArg(p("gh.log")),
+        GH_STUB_PRS: bashArg(p("prs.json")),
+      },
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    const ghLog = fs.readFileSync(p("gh.log"), "utf8");
+    return {
+      status: r.status,
+      listed: /^pr list /m.test(ghLog),
+      created: /^pr create /m.test(ghLog),
+      draft: /^pr create .*--draft/m.test(ghLog),
+      branches: git("-C", p("origin.git"), "for-each-ref", "--format=%(refname:short)", "refs/heads").trim().split(/\r?\n/),
+      detail: `status=${r.status} gh=${JSON.stringify(ghLog)} out=${r.stdout} err=${r.stderr}`,
+    };
+  } finally {
+    rmRetry(tmp);
+  }
+}
 
 module.exports = {
   id: 53,
   async run(ctx) {
-    const { ok, projectDir } = ctx;
+    const { ok, projectDir, dbAll, dbRun, DB_NAME } = ctx;
     console.log("\n[53] Wiki データ構造化・半自動更新ガードレール");
 
     const renderPages = await import(pathToFileURL(path.join(projectDir, "scripts", "build", "render-pages.mjs")).href);
@@ -64,6 +158,29 @@ module.exports = {
     let threwBadUrl = false;
     try { renderPages.validateWikiData(badUrlData); } catch (_) { threwBadUrl = true; }
     ok("javascript: URL を持つ出典を validateWikiData が拒否する", threwBadUrl);
+
+    // ブラウザが外部サイトとして解釈する表記・ホストの無い URL を拒否する（出典と経歴リンクの両方）
+    const urlAccepted = (url) => {
+      const accepts = (mutate) => {
+        const d = JSON.parse(JSON.stringify(data));
+        mutate(d);
+        try { renderPages.validateWikiData(d); return true; } catch (_) { return false; }
+      };
+      return [
+        accepts((d) => d.sources.push({ id: "src-99", title: "検査", url })),
+        accepts((d) => d.history.push({ year: 2027, month: 1, entries: [{ text: "検査", links: [{ label: "検査", url }] }] })),
+      ];
+    };
+    const bypassUrls = [
+      "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "//evil.example",
+      "https://", "https:///evil.example", "https://?q=1", "https://exa mple.com/", "https:\\\\evil.example",
+      " https://example.com/", "https://example.com/\u0000", "http://example.com/",
+    ];
+    const leaked = bypassUrls.filter((u) => urlAccepted(u).some(Boolean));
+    ok("制御文字・空白・バックスラッシュ・ホスト無しの URL を拒否する", leaked.length === 0, JSON.stringify(leaked));
+    const goodUrls = ["https://example.com", "https://example.com/a?b=1&c=2#d", "/", "/wiki/3d-pfy.mp4"];
+    const refused = goodUrls.filter((u) => !urlAccepted(u).every(Boolean));
+    ok("正当な https:// URL とサイト内パスは受理する", refused.length === 0, JSON.stringify(refused));
 
     // 未定義の #src-999 参照を expandWiki が拒否する
     let threwMissingSrc = false;
@@ -118,7 +235,7 @@ module.exports = {
     const existingRefs = wikiUpdate.collectExistingReferences(data, wikiPageHtml);
     const allowedUrlMap = wikiUpdate.buildAllowedEvidenceUrls({
       videos: [
-        { url: "https://www.youtube.com/live/AbCdEfGhIjK", title: "新衣装お披露目配信", date: "2026-12-27" },
+        { url: "https://www.youtube.com/live/AbCdEfGhIjK", title: "新衣装お披露目配信", date: "2026-12-27", highlights: ["衣装 — 4th新衣装のお披露目 / 髪型も変更"] },
         { url: "https://www.youtube.com/watch?v=fA2E44rtsXM", title: "既存3Dお披露目", date: "2023-06-18" },
       ],
       events: [],
@@ -176,7 +293,7 @@ module.exports = {
         },
       ],
       manualReviewNotes: [],
-    }, { allowedUrlMap, existingRefs });
+    }, { allowedUrlMap, existingRefs, todayIso: "2026-12-27" });
 
     ok("許可された high 信頼度の提案のみ accepted に入る（YouTube 短縮 URL も正規化一致）",
       filtered.accepted.length === 1 && filtered.accepted[0].sourceUrl === "https://www.youtube.com/watch?v=AbCdEfGhIjK",
@@ -187,6 +304,92 @@ module.exports = {
     ok("confidence !== high の提案は manualReviewNotes へ降格される",
       filtered.manualNotes.length === 1 && filtered.manualNotes[0].sourceUrl === "https://vkano.jp/news/20261227-new-goods",
       JSON.stringify(filtered.manualNotes));
+
+    // 5b. 事実性の検証（未来日・根拠の日付・引用）
+    const LIVE_URL = "https://www.youtube.com/watch?v=AbCdEfGhIjK";
+    const TWITCH_URL = "https://www.twitch.tv/example_channel";
+    const factMap = wikiUpdate.buildAllowedEvidenceUrls({
+      videos: [{ url: LIVE_URL, title: "新衣装お披露目配信", date: "2026-12-20", highlights: ["衣装 — 4th新衣装の\n お披露目"] }],
+      events: [
+        // 同じ URL を別の日のイベントが共有する（チャンネル URL）
+        { url: TWITCH_URL, title: "周年記念配信", date: "2026-12-22", description: "" },
+        { url: TWITCH_URL, title: "コラボ配信", date: "2026-12-18", description: "" },
+        // 配信日と食い違う予定日のイベントは根拠にしない
+        { url: LIVE_URL, title: "新衣装お披露目配信", date: "2026-12-19", description: "" },
+      ],
+      news: [{ url: "https://vkano.jp/news/no-date", title: "日付の無いお知らせ", date: null }],
+    });
+    const judge = (over) => {
+      const r = wikiUpdate.filterAiProposals({
+        historyAdditions: [{
+          date: "2026-12-20", text: "4th新衣装をお披露目した", sourceTitle: "出典", sourceUrl: LIVE_URL,
+          sourceNote: "補足", evidenceQuote: "4th新衣装の お披露目", confidence: "high", ...over,
+        }],
+      }, { allowedUrlMap: factMap, existingRefs, todayIso: "2026-12-26" });
+      const n = r.manualNotes[0];
+      return r.accepted.length ? "accepted" : r.rejected.length ? `rejected:${r.rejected[0].reason}` : `manual:${n && n.section}`;
+    };
+    const expectJudge = (name, over, re) => { const v = judge(over); ok(name, re.test(v), v); };
+    expectJudge("日付と引用が根拠と一致する提案は採用する（引用の空白・改行の差は無視）", {}, /^accepted$/);
+    expectJudge("未来日の提案を拒否する", { date: "2026-12-27" }, /^rejected:未来の日付/);
+    expectJudge("根拠の日付と一致しない提案は手動確認メモへ回す", { date: "2026-12-21" }, /^manual:.*2026-12-20 と不一致/);
+    expectJudge("配信日と食い違う予定日を根拠にした提案は手動確認メモへ回す",
+      { date: "2026-12-19", evidenceQuote: "新衣装お披露目配信" }, /^manual:.*不一致/);
+    expectJudge("根拠の日付が不明な提案は手動確認メモへ回す",
+      { sourceUrl: "https://vkano.jp/news/no-date", evidenceQuote: "日付の無いお知らせ" }, /^manual:.*日付が不明/);
+    expectJudge("引用が空の提案は手動確認メモへ回す", { evidenceQuote: " \n " }, /^manual:.*引用がない/);
+    expectJudge("引用が素材に無い提案は手動確認メモへ回す", { evidenceQuote: "5th新衣装のお披露目" }, /^manual:.*素材に見つからない/);
+    expectJudge("同じ URL でも別の日のイベントの引用では採用しない",
+      { sourceUrl: TWITCH_URL, date: "2026-12-22", evidenceQuote: "コラボ配信" }, /^manual:.*素材に見つからない/);
+
+    // 5c. AI へ渡すイベントの絞り込み（サーバーが作った実スキーマの DDL を使う）
+    const dbTmp = fs.mkdtempSync(path.join(os.tmpdir(), "reg53-db-"));
+    try {
+      const serverDb = new sqlite3.Database(path.join(projectDir, DB_NAME), sqlite3.OPEN_READONLY);
+      const [ddl] = await dbAll(serverDb, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'events'");
+      await new Promise((resolve) => serverDb.close(resolve));
+      const dbFile = path.join(dbTmp, "events.db");
+      const db = new sqlite3.Database(dbFile);
+      await dbRun(db, ddl.sql);
+      const events = [
+        // [title, start_time, event_type, status, confirmed]。現在時刻は 2026-12-26 12:00 JST とする
+        ["naive-past", "2026-12-26T11:59:00", "live", "ended", 1],
+        ["naive-space-past", "2026-12-25 21:00:00", "live", "scheduled", 1],
+        ["utc-past", "2026-12-25T16:00:00.000Z", "live", "ended", 1], // JST では 12/26 01:00
+        ["naive-future", "2026-12-26T12:01:00", "live", "scheduled", 1],
+        ["utc-future", "2026-12-26T04:00:00Z", "live", "scheduled", 1], // JST では 12/26 13:00
+        ["cancelled", "2026-12-25T20:00:00", "live", "cancelled", 1],
+        ["memo", "2026-12-25T20:00:00", "memo", "scheduled", 1],
+        ["unconfirmed", "2026-12-25T20:00:00", "live", "scheduled", 0],
+        ["too-old", "2026-12-01T20:00:00", "live", "ended", 1],
+        ["no-start", null, "live", "scheduled", 1],
+      ];
+      for (const e of events) {
+        await dbRun(db, "INSERT INTO events (title, start_time, event_type, status, confirmed) VALUES (?, ?, ?, ?, ?)", e);
+      }
+      await new Promise((resolve) => db.close(resolve));
+      const got = (await wikiUpdate.collectDbSignals(dbFile, 14, new Date("2026-12-26T03:00:00Z"))).events;
+      const titles = got.map((e) => e.title);
+      ok("中止・メモのイベントを素材に含めない", titles.length > 0 && !titles.includes("cancelled") && !titles.includes("memo"), titles.join(","));
+      ok("未来のイベントを素材に含めない（naive JST / UTC の混在を JST に揃えて判定）",
+        titles.join(",") === "naive-past,utc-past,naive-space-past", titles.join(","));
+      ok("UTC で保存されたイベントの日付を JST で返す", got.some((e) => e.title === "utc-past" && e.date === "2026-12-26"), JSON.stringify(got));
+    } finally {
+      rmRetry(dbTmp);
+    }
+
+    // 5d. プロンプトの日付と、固定取得先のリダイレクト禁止
+    const messages = wikiUpdate.buildAiMessages(data, { videos: [], events: [], news: [] }, "2026-12-26");
+    ok("AI プロンプトに今日の日付（JST）が入る", messages[1].content.includes("【今日の日付（JST）】\n2026-12-26"));
+    const realFetch = globalThis.fetch;
+    let fetchOpts = null;
+    try {
+      globalThis.fetch = async (_url, opts) => { fetchOpts = opts; return new Response("", { status: 404 }); };
+      await wikiUpdate.fetchVkanoNews();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    ok("公式ニュースの取得でリダイレクトを追従しない", fetchOpts && fetchOpts.redirect === "error", JSON.stringify(fetchOpts));
 
     // 6. applyWikiUpdates が既存エントリを破壊せず append-only で反映し、validateWikiData を通る
     const applied = wikiUpdate.applyWikiUpdates(data, {
@@ -228,5 +431,16 @@ module.exports = {
       JSON.stringify(newsItems));
     ok("escapeMarkdownCell がバックスラッシュとパイプを両方エスケープする",
       wikiUpdate.escapeMarkdownCell("a\\b|c\nd") === "a\\\\b\\|c d");
+
+    // 9. 重複 PR の防止（wiki-update-pr.sh をスタブの gh で実行）
+    const others = [{ number: 10, headRefName: "feat/wiki-auto-update" }, { number: 11, headRefName: "docs/chore/wiki-update-x" }];
+    const dup = runWikiUpdatePr(projectDir, JSON.stringify([...others, { number: 12, headRefName: "chore/wiki-update-20261220" }]));
+    ok("オープンな chore/wiki-update-* の PR があれば gh pr create を呼ばない",
+      dup.status === 0 && dup.listed && !dup.created && dup.branches.join() === "main", dup.detail);
+    const fresh = runWikiUpdatePr(projectDir, JSON.stringify(others));
+    ok("該当する PR が無ければ Draft PR を作成する",
+      fresh.status === 0 && fresh.created && fresh.draft && fresh.branches.some((b) => b.startsWith("chore/wiki-update-")), fresh.detail);
+    const broken = runWikiUpdatePr(projectDir, "not json");
+    ok("PR 一覧を解釈できないときは PR を作成せずに失敗する", broken.status === 1 && broken.listed && !broken.created, broken.detail);
   },
 };

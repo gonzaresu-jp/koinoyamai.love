@@ -12,6 +12,8 @@
  *   4. AI の提案はコード側で厳格に検証する:
  *      - confidence === "high" のみ自動追記（medium/low は手動確認メモへ降格）
  *      - sourceUrl は入力素材に実在した URL のみ許可（捏造 URL を機械的に遮断）
+ *      - 未来日は拒否し、根拠の日付と一致しない・根拠の日付が不明なものは手動確認メモへ降格
+ *      - evidenceQuote が根拠 URL の素材テキストに実在しないものは手動確認メモへ降格
  *      - 既存出典と同一 URL / 同一 YouTube video_id は重複スキップ
  *      - 1 回の実行で自動追記は最大 MAX_AI_ADDITIONS 件まで
  *   5. 本スクリプトはローカルファイルを更新し PR 本文を書き出すだけ。
@@ -372,6 +374,7 @@ async function fetchVkanoNews() {
   try {
     const res = await fetch(VKANO_NEWS_URL, {
       headers: { "User-Agent": "koinoyamai-wiki-updater/1.0 (+https://koinoyamai.love)" },
+      redirect: "error", // 許可リスト外のホストへ追従しない
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return [];
@@ -389,6 +392,12 @@ function dbAll(db, sql, params = []) {
   return new Promise((resolve, reject) => db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows || []))));
 }
 
+// events.start_time は naive(JST) と UTC ISO(Z付き) が混在している（services/scheduler.js 参照）。
+// 文字列のまま比較すると最大 9 時間ずれるため、"YYYY-MM-DD HH:MM:SS"（JST）に揃えて比較する。
+const EVENT_START_JST_SQL =
+  "CASE WHEN start_time LIKE '%Z' OR start_time GLOB '*[+-][0-9][0-9]:[0-9][0-9]' " +
+  "THEN datetime(start_time, '+9 hours') ELSE datetime(start_time) END";
+
 /**
  * SQLite (data.db) から直近 days 日間の配信要約（video_minutes）とイベントを収集する。
  * DB が存在しない・テーブルがない場合も空配列で安全に続行する。
@@ -397,6 +406,7 @@ async function collectDbSignals(dbPath, days, now = new Date()) {
   if (!dbPath || !fs.existsSync(dbPath)) return { videos: [], events: [] };
   const cutoffDate = new Date(now.getTime() - days * 86400 * 1000);
   const cutoffIso = todayJstIso(cutoffDate);
+  const nowJst = new Date(now.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 19).replace("T", " ");
   let db;
   try {
     db = new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY);
@@ -451,15 +461,16 @@ async function collectDbSignals(dbPath, days, now = new Date()) {
     if (tableSet.has("events")) {
       const rows = await dbAll(
         db,
-        `SELECT title, start_time, url, platform, event_type, description
-         FROM events
-         WHERE substr(start_time, 1, 10) >= ? AND confirmed = 1
-         ORDER BY start_time DESC
+        `SELECT title, start_jst, url, platform, event_type, description
+         FROM (SELECT *, ${EVENT_START_JST_SQL} AS start_jst FROM events)
+         WHERE substr(start_jst, 1, 10) >= ? AND start_jst <= ? AND confirmed = 1
+           AND status != 'cancelled' AND event_type != 'memo'
+         ORDER BY start_jst DESC
          LIMIT 60`,
-        [cutoffIso]
+        [cutoffIso, nowJst]
       );
       for (const r of rows) {
-        const date = String(r.start_time || "").slice(0, 10);
+        const date = String(r.start_jst || "").slice(0, 10);
         const url = r.url && /^https?:\/\//.test(r.url) ? canonicalizeUrl(r.url) : null;
         events.push({
           date: isValidIsoDate(date) ? date : null,
@@ -522,23 +533,31 @@ function buildAiRoutes() {
 
 /** AI に渡した一次情報から許可済み根拠 URL マップを構築する */
 function buildAllowedEvidenceUrls(signals) {
-  const map = new Map(); // canonicalUrl -> { url, title, date }
-  for (const v of signals.videos || []) {
-    if (!v.url) continue;
-    const c = canonicalizeUrl(v.url);
-    map.set(c, { url: c, title: v.title, date: v.date });
-  }
+  // canonicalUrl -> { url, title, date, records: [{ date, texts }] }
+  // チャンネル URL のように複数のイベントが同じ URL を持つことがあるため、
+  // 日付と素材テキストの組は混ぜずに records へ 1 件ずつ残す（別の日の引用で通さない）
+  const map = new Map();
+  const add = (item, texts) => {
+    if (!item.url) return;
+    const c = canonicalizeUrl(item.url);
+    if (!map.has(c)) map.set(c, { url: c, title: item.title, date: item.date, records: [] });
+    map.get(c).records.push({ date: item.date, texts: texts.filter(Boolean) });
+  };
+  for (const v of signals.videos || []) add(v, [v.title, ...(v.highlights || [])]);
+  const videoUrls = new Set(map.keys());
   for (const e of signals.events || []) {
-    if (!e.url) continue;
-    const c = canonicalizeUrl(e.url);
-    if (!map.has(c)) map.set(c, { url: c, title: e.title, date: e.date });
+    // 配信要約がある動画は、その配信日を正とする（登録上の予定日が食い違うイベントは根拠にしない）
+    const c = e.url ? canonicalizeUrl(e.url) : "";
+    if (videoUrls.has(c) && map.get(c).date !== e.date) continue;
+    add(e, [e.title, e.description]);
   }
-  for (const n of signals.news || []) {
-    if (!n.url) continue;
-    const c = canonicalizeUrl(n.url);
-    if (!map.has(c)) map.set(c, { url: c, title: n.title, date: n.date });
-  }
+  for (const n of signals.news || []) add(n, [n.title]);
   return map;
+}
+
+/** 引用照合用に連続する空白・改行を 1 個の半角スペースへ揃える */
+function normalizeWhitespace(s) {
+  return String(s || "").replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -546,12 +565,15 @@ function buildAllowedEvidenceUrls(signals) {
  *
  * ガードレール:
  * - 入力素材に存在しない URL（ハルシネーション）は即拒否（rejected へ記録）
+ * - 未来日（JST）の提案は拒否
  * - confidence !== "high" は自動追記せず manualReviewNotes へ降格
+ * - 根拠の日付と一致しない / 根拠の日付が不明な提案は manualReviewNotes へ降格
+ * - evidenceQuote が空、または根拠 URL の素材テキストに含まれない提案は manualReviewNotes へ降格
  * - 既存出典と同一 URL / video_id の重複はスキップ
  * - HTML タグを含む提案は拒否
  * - 自動追記は最大 MAX_AI_ADDITIONS 件まで
  */
-function filterAiProposals(rawParsed, { allowedUrlMap, existingRefs, maxAdditions = MAX_AI_ADDITIONS }) {
+function filterAiProposals(rawParsed, { allowedUrlMap, existingRefs, todayIso = todayJstIso(), maxAdditions = MAX_AI_ADDITIONS }) {
   const accepted = [];
   const manualNotes = [];
   const rejected = [];
@@ -574,6 +596,10 @@ function filterAiProposals(rawParsed, { allowedUrlMap, existingRefs, maxAddition
 
     if (!isValidIsoDate(date)) {
       rejected.push({ reason: `不正な日付: ${date}`, item });
+      continue;
+    }
+    if (date > todayIso) {
+      rejected.push({ reason: `未来の日付: ${date}（本日 ${todayIso}）`, item });
       continue;
     }
     if (text.length < 5 || text.length > 200) {
@@ -607,6 +633,28 @@ function filterAiProposals(rawParsed, { allowedUrlMap, existingRefs, maxAddition
       });
       continue;
     }
+    const ev = allowedUrlMap.get(canonUrl);
+    const sameDateRecords = ev.records.filter((r) => r.date && r.date === date);
+    if (!sameDateRecords.length) {
+      const evDates = [...new Set(ev.records.map((r) => r.date).filter(Boolean))].join(", ");
+      manualNotes.push({
+        section: `経歴（根拠の日付${evDates ? ` ${evDates} と不一致` : "が不明"}のため自動反映せず）`,
+        suggestion: `${date}: ${text}`,
+        sourceUrl: canonUrl,
+        evidenceQuote,
+      });
+      continue;
+    }
+    const quote = normalizeWhitespace(evidenceQuote);
+    if (!quote || !sameDateRecords.some((r) => r.texts.some((t) => normalizeWhitespace(t).includes(quote)))) {
+      manualNotes.push({
+        section: `経歴（根拠の引用が${quote ? "素材に見つからない" : "ない"}ため自動反映せず）`,
+        suggestion: `${date}: ${text}`,
+        sourceUrl: canonUrl,
+        evidenceQuote,
+      });
+      continue;
+    }
     if (accepted.length >= maxAdditions) {
       manualNotes.push({
         section: "経歴（上限件数超過のため手動確認）",
@@ -617,7 +665,6 @@ function filterAiProposals(rawParsed, { allowedUrlMap, existingRefs, maxAddition
       continue;
     }
 
-    const ev = allowedUrlMap.get(canonUrl);
     seenAddedUrls.add(canonUrl);
     accepted.push({
       date,
@@ -647,18 +694,8 @@ function filterAiProposals(rawParsed, { allowedUrlMap, existingRefs, maxAddition
   return { accepted, manualNotes, rejected };
 }
 
-/** AI を呼び出して直近の一次情報から経歴追記候補を抽出する */
-async function askAiForProposals(wikiData, signals) {
-  const routes = buildAiRoutes();
-  if (!routes.length) {
-    console.log("[wiki-update] AI API キー未設定のため AI 抽出をスキップします");
-    return { raw: null, skipped: "no_ai_routes" };
-  }
-  if (!signals.videos.length && !signals.events.length && !signals.news.length) {
-    console.log("[wiki-update] 直近の一次情報が 0 件のため AI 抽出をスキップします");
-    return { raw: null, skipped: "no_signals" };
-  }
-
+/** AI へ渡すプロンプトを組み立てる */
+function buildAiMessages(wikiData, signals, todayIso) {
   const recentHistorySummary = (wikiData.history || [])
     .slice(-8)
     .map((h) => `- ${h.year}年${h.month}月: ${stripHtmlToText(h.html || (h.entries || []).map((e) => e.text).join(" / ")).slice(0, 200)}`)
@@ -670,7 +707,7 @@ async function askAiForProposals(wikiData, signals) {
     vkanoNews: signals.news.slice(0, 15),
   };
 
-  const messages = [
+  return [
     {
       role: "system",
       content:
@@ -687,19 +724,20 @@ async function askAiForProposals(wikiData, signals) {
         "- 通常の雑談・ASMR・歌枠・ゲーム配信（特別な発表がない日常配信）\n" +
         "- 入力データに含まれない日付・数値・URL・事実の推測や補完\n" +
         "- 既存の経歴にすでにある出来事の重複\n" +
-        "- 未確定の噂や予定（予定段階のものは manualReviewNotes に留める）\n\n" +
+        "- 未確定の噂や予定（予定段階のものは manualReviewNotes に留める）\n" +
+        "- 今日の日付より後の出来事\n\n" +
         "【出力フォーマット】\n" +
         "次の JSON オブジェクト 1 つだけを返してください（Markdown コードブロックや説明文は禁止）。\n" +
         "該当する出来事が無ければ空配列にしてください。\n" +
         "{\n" +
         '  "historyAdditions": [\n' +
         "    {\n" +
-        '      "date": "YYYY-MM-DD",\n' +
+        '      "date": "YYYY-MM-DD（根拠にした入力データの date と同じ日付）",\n' +
         '      "text": "経歴に載せる簡潔な1文（HTMLタグ禁止、日付接頭辞は不要、例: 誕生日記念配信を実施）",\n' +
         '      "sourceTitle": "出典表示名（例: YouTube「タイトル」（YYYY年M月D日））",\n' +
         '      "sourceUrl": "入力データ内に記載されたURLをそのまま完全一致でコピー",\n' +
         '      "sourceNote": "出典欄に書く補足説明（1文）",\n' +
-        '      "evidenceQuote": "入力データ内の根拠となる具体記述",\n' +
+        '      "evidenceQuote": "sourceUrl と同じ項目の title / highlights / description から根拠部分を一字一句そのまま抜粋（必須・要約や言い換え禁止）",\n' +
         '      "confidence": "high" | "medium"\n' +
         "    }\n" +
         "  ],\n" +
@@ -716,15 +754,29 @@ async function askAiForProposals(wikiData, signals) {
     {
       role: "user",
       content:
+        `【今日の日付（JST）】\n${todayIso}\n\n` +
         `【既存の最新経歴（重複防止用）】\n${recentHistorySummary}\n\n` +
         `【直近の一次情報（JSON）】\n${JSON.stringify(payload)}`,
     },
   ];
+}
+
+/** AI を呼び出して直近の一次情報から経歴追記候補を抽出する */
+async function askAiForProposals(wikiData, signals, todayIso) {
+  const routes = buildAiRoutes();
+  if (!routes.length) {
+    console.log("[wiki-update] AI API キー未設定のため AI 抽出をスキップします");
+    return { raw: null, skipped: "no_ai_routes" };
+  }
+  if (!signals.videos.length && !signals.events.length && !signals.news.length) {
+    console.log("[wiki-update] 直近の一次情報が 0 件のため AI 抽出をスキップします");
+    return { raw: null, skipped: "no_signals" };
+  }
 
   const r = await aiClient.chat({
     kind: "wiki-update",
     routes,
-    messages,
+    messages: buildAiMessages(wikiData, signals, todayIso),
     temperature: 0.1,
     maxTokens: 1600,
     timeoutMs: 90000,
@@ -1004,10 +1056,10 @@ async function main() {
     const signals = { ...dbSignals, news };
     const allowedUrlMap = buildAllowedEvidenceUrls(signals);
     try {
-      const aiRes = await askAiForProposals(currentData, signals);
+      const aiRes = await askAiForProposals(currentData, signals, todayIso);
       if (aiRes.raw) {
         aiMeta = { provider: aiRes.provider, model: aiRes.model };
-        const filtered = filterAiProposals(aiRes.raw, { allowedUrlMap, existingRefs });
+        const filtered = filterAiProposals(aiRes.raw, { allowedUrlMap, existingRefs, todayIso });
         acceptedAi = filtered.accepted;
         manualNotes = filtered.manualNotes;
         rejected = filtered.rejected;
@@ -1092,6 +1144,9 @@ module.exports = {
   collectExistingReferences,
   nextSourceNumber,
   parseVkanoNewsHtml,
+  fetchVkanoNews,
+  collectDbSignals,
+  buildAiMessages,
   buildAllowedEvidenceUrls,
   filterAiProposals,
   applyWikiUpdates,
