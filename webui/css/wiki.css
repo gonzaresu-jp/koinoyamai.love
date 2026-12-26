@@ -648,6 +648,12 @@ body.lightbox-open {
     white-space: nowrap;
 }
 
+.wk-history li.wk-history-current::before {
+    background: #fff;
+    border: 2.5px solid var(--wk-primary);
+    box-shadow: 0 0 0 2.5px var(--wk-soft);
+}
+
 /* ---------- レスポンシブ ---------- */
 @media (max-width: 860px) {
     .wk-layout {

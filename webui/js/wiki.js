@@ -574,8 +574,102 @@
     });
   }
 
+  // ---- リアルタイム統計更新（[data-wiki-live]）
+  // 静的ビルド時の値を初期表示としつつ、/data/koinoyamaich.txt（日次登録者数）と
+  // /api/archive/stats（軽量スナップショット集計）から最新値を取得して上書きする。
+  // 取得失敗・異常値の場合は静的表示をそのまま維持する。
+  function setupLiveStats() {
+    const els = document.querySelectorAll("[data-wiki-live]");
+    if (!els.length || typeof fetch !== "function") return;
+
+    function setLive(key, text) {
+      if (!text) return;
+      for (const el of els) {
+        if (el.getAttribute("data-wiki-live") === key) el.textContent = text;
+      }
+    }
+
+    function fetchWithTimeout(url, ms) {
+      let opts = { cache: "no-cache" };
+      try { opts.signal = AbortSignal.timeout(ms); } catch (e) {}
+      return fetch(url, opts);
+    }
+
+    function formatYmJa(year, month) {
+      return `${year}年${month}月`;
+    }
+
+    const subPromise = fetchWithTimeout("/data/koinoyamaich.txt", 6000)
+      .then((res) => (res && res.ok ? res.text() : null))
+      .then((txt) => {
+        if (!txt) return null;
+        let latest = null;
+        for (const rawLine of txt.split(/\r?\n/)) {
+          const line = rawLine.trim();
+          const m = line.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2}):(\d+(?:\.\d+)?)$/);
+          if (!m) continue;
+          const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]), val = m[4];
+          const num = parseFloat(val);
+          if (!Number.isFinite(num) || num <= 0) continue;
+          const key = y * 10000 + mo * 100 + d;
+          if (!latest || key >= latest.key) {
+            latest = { key, year: y, month: mo, value: val };
+          }
+        }
+        return latest;
+      })
+      .catch(() => null);
+
+    const archPromise = fetchWithTimeout("/api/archive/stats", 6000)
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((d) => {
+        if (!d || typeof d !== "object") return null;
+        const total = Number(d.total_videos);
+        if (!Number.isFinite(total) || total < 100) return null;
+        const totalSec = Number(d.total_duration_sec);
+        const totalHours = Number.isFinite(totalSec) && totalSec > 0 ? Math.floor(totalSec / 3600) : 0;
+        const asmr = Number(d.categories && d.categories.ASMR);
+        const asmrTenths = Number.isFinite(asmr) && asmr > 0 ? Math.round((asmr / total) * 10) : 0;
+        let ym = null;
+        const genAt = Number(d.generated_at);
+        if (Number.isFinite(genAt) && genAt > 0) {
+          const jst = new Date((genAt + 9 * 3600) * 1000);
+          ym = { key: jst.getUTCFullYear() * 100 + (jst.getUTCMonth() + 1), year: jst.getUTCFullYear(), month: jst.getUTCMonth() + 1 };
+        }
+        return { total, totalHours, asmrTenths, ym };
+      })
+      .catch(() => null);
+
+    Promise.all([subPromise, archPromise]).then(([sub, arch]) => {
+      let latestYm = null;
+      if (sub) {
+        const subYmJa = formatYmJa(sub.year, sub.month);
+        setLive("subscribersApprox", `約${sub.value}万人`);
+        setLive("subscribersValueUnit", `${sub.value}万人`);
+        setLive("subscribersAsOf", subYmJa);
+        latestYm = { key: sub.year * 100 + sub.month, year: sub.year, month: sub.month };
+      }
+      if (arch) {
+        setLive("archiveCount", `${arch.total.toLocaleString("ja-JP")}本`);
+        if (arch.totalHours >= 1000) {
+          setLive("archiveHours", `約${arch.totalHours.toLocaleString("ja-JP")}時間`);
+        }
+        if (arch.asmrTenths >= 1 && arch.asmrTenths <= 9) {
+          setLive("asmrRatio", `約${arch.asmrTenths}割`);
+        }
+        if (arch.ym && (!latestYm || arch.ym.key > latestYm.key)) {
+          latestYm = arch.ym;
+        }
+      }
+      if (latestYm) {
+        setLive("statsAsOf", formatYmJa(latestYm.year, latestYm.month));
+      }
+    });
+  }
+
   initLightbox();
   setupScrollSpy();
   setupStreamPopups();
   setupSayButtons();
+  setupLiveStats();
 })();
