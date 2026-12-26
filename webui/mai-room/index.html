@@ -12,8 +12,8 @@
 <link rel="manifest" href="./app.webmanifest">
 <link rel="apple-touch-icon" href="./img/icon-180.png">
 <link rel="icon" type="image/png" href="./img/icon-192.png">
-  <script type="module" crossorigin src="./assets/index-CXPp5zm2.min.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DSNlrVXS.min.css">
+  <script type="module" crossorigin src="./assets/index-BV5pfcgo.min.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-D-yKngqW.min.css">
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="まいちゃんのお部屋。押すとマウスで見回せます。WASDキーで歩き、QとEで向きを変えます"></canvas>
@@ -38,6 +38,11 @@
   </div>
   <p id="hint" class="off"></p>
   <div id="stick" hidden><i></i></div>
+  <div id="pad" hidden>
+    <button type="button" id="front" hidden>正面</button>
+    <button type="button" id="up">高く</button>
+    <button type="button" id="down">低く</button>
+  </div>
 </div>
 <div id="flash"></div>
 <p id="status" role="status"></p>
@@ -72,6 +77,7 @@
       <div class="seg" id="faces"></div>
     </fieldset>
     <label class="row"><input type="checkbox" id="look" checked><span>こちらを見る</span></label>
+    <label class="row" id="tiltRow" hidden><input type="checkbox" id="tilt" checked><span>スマホを動かして見回す</span></label>
     <label class="row" id="fullRow"><input type="checkbox" id="full" checked><span>部屋に入ったら全画面にする</span></label>
     <label class="row"><span id="sensName">マウスの速さ</span><input type="range" id="sens" min="0.3" max="2.5" step="0.1" value="1"></label>
     <button type="button" id="reset" class="plain">最初の場所に戻る</button>
