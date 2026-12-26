@@ -12,8 +12,8 @@
 <link rel="manifest" href="./app.webmanifest">
 <link rel="apple-touch-icon" href="./img/icon-180.png">
 <link rel="icon" type="image/png" href="./img/icon-192.png">
-  <script type="module" crossorigin src="./assets/index-BV5pfcgo.min.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-D-yKngqW.min.css">
+  <script type="module" crossorigin src="./assets/index-DCs3kZYJ.min.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BczEv1aW.min.css">
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="まいちゃんのお部屋。押すとマウスで見回せます。WASDキーで歩き、QとEで向きを変えます"></canvas>
@@ -28,7 +28,7 @@
   <div class="tools">
     <button type="button" id="shot">撮影</button>
     <button type="button" id="open" aria-haspopup="dialog">設定</button>
-    <button type="button" id="wide" hidden>全画面</button>
+    <button type="button" id="wide" class="icon" aria-label="全画面にする" hidden><svg class="in" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><svg class="out" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
     <button type="button" id="vr" hidden>VRで入る</button>
   </div>
   <div id="enter" hidden>
@@ -39,7 +39,7 @@
   <p id="hint" class="off"></p>
   <div id="stick" hidden><i></i></div>
   <div id="pad" hidden>
-    <button type="button" id="front" hidden>正面</button>
+    <button type="button" id="front" class="icon" aria-label="視点をリセット" hidden><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v5h5M5.6 10A7.5 7.5 0 1 1 4.6 14"/></svg></button>
     <button type="button" id="up">高く</button>
     <button type="button" id="down">低く</button>
   </div>
