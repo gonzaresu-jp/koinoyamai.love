@@ -10,6 +10,8 @@
 #   - 変更が無ければ何もしない
 #   - 変更対象が webui/pages/wiki-data.json と webui/wiki.html のみであることを検証
 #   - render-pages.mjs --check が失敗したら PR を作成しない
+#   - PR 作成に失敗したら push 済みリモートブランチを削除し、ローカル一時ブランチも必ず後始末する
+#   - 失敗時はログと Discord の双方へ通知する
 #   - 自動マージは行わず、必ず Draft PR として作成して人間レビューを待つ
 set -Eeuo pipefail
 
@@ -41,11 +43,23 @@ notify() {
 
 WORK_PARENT=""
 WORKTREE=""
+CREATED_BRANCH=""
+PUSHED_BRANCH=""
+PR_CREATED=0
+
 cleanup() {
     if [ -n "$WORKTREE" ] && [ -d "$WORKTREE" ]; then
         git -C "$STG_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true
     fi
     git -C "$STG_DIR" worktree prune >/dev/null 2>&1 || true
+    # PR 作成に至らず終了した場合は、push 済みリモートブランチを片付ける
+    if [ "$PR_CREATED" -eq 0 ] && [ -n "$PUSHED_BRANCH" ]; then
+        SKIP_PREPUSH=1 git -C "$STG_DIR" push origin --delete "$PUSHED_BRANCH" >/dev/null 2>&1 || true
+    fi
+    # ローカル一時ブランチは必ず削除する（同日再実行時の already exists 防止）
+    if [ -n "$CREATED_BRANCH" ]; then
+        git -C "$STG_DIR" branch -D "$CREATED_BRANCH" >/dev/null 2>&1 || true
+    fi
     if [ -n "$WORK_PARENT" ] && [ -d "$WORK_PARENT" ]; then
         rm -rf "$WORK_PARENT"
     fi
@@ -54,8 +68,9 @@ trap cleanup EXIT
 
 # --- 既にオープンな wiki-update PR があるか確認 ---
 # --search はブランチ名の前方一致検索にならない（常に 0 件になる）ため、一覧を取得して headRefName で判定する
-if ! OPEN_PRS_JSON=$(cd "$PROD_DIR" && gh pr list --state open --limit 200 --json number,headRefName 2>/dev/null); then
-    log "ERROR: gh pr list に失敗しました（gh の認証・ネットワークを確認）。PR を重複作成しないよう中止します。"
+if ! OPEN_PRS_JSON=$(cd "$PROD_DIR" && gh pr list --state open --limit 200 --json number,headRefName 2>&1); then
+    log "ERROR: gh pr list に失敗しました（gh の認証・ネットワークを確認）。PR を重複作成しないよう中止します: $OPEN_PRS_JSON"
+    notify "ERROR" "Wiki-Update: PR 一覧取得失敗" "gh pr list に失敗したため中止しました。"
     exit 1
 fi
 if ! OPEN_PR=$(printf '%s' "$OPEN_PRS_JSON" | "$NODE_BIN" -e '
@@ -64,6 +79,7 @@ const hit = prs.find((p) => p.headRefName.startsWith("chore/wiki-update-"));
 if (hit) console.log(hit.number);
 ' 2>/dev/null); then
     log "ERROR: gh pr list の応答を解釈できませんでした。PR を重複作成しないよう中止します。"
+    notify "ERROR" "Wiki-Update: PR 一覧の解釈失敗" "gh pr list の応答 JSON を解釈できなかったため中止しました。"
     exit 1
 fi
 if [ -n "$OPEN_PR" ]; then
@@ -72,7 +88,11 @@ if [ -n "$OPEN_PR" ]; then
 fi
 
 # --- origin/main から一時 worktree を作成 ---
-git -C "$STG_DIR" fetch origin main --quiet
+if ! FETCH_OUT=$(git -C "$STG_DIR" fetch origin main 2>&1); then
+    log "ERROR: git fetch origin main に失敗しました: $FETCH_OUT"
+    notify "ERROR" "Wiki-Update: fetch 失敗" "origin/main の取得に失敗したため中止しました。"
+    exit 1
+fi
 WORK_PARENT="$(mktemp -d "${TMPDIR:-/tmp}/wiki-update.XXXXXX")"
 WORKTREE="$WORK_PARENT/wt"
 PR_BODY_FILE="$WORK_PARENT/pr-body.md"
@@ -100,11 +120,15 @@ if [ -d "$PROD_DIR/tmp" ]; then
 fi
 
 log "wiki-update.js を実行（days=$WIKI_UPDATE_DAYS）..."
-"$NODE_BIN" "$WORKTREE/scripts/ops/wiki-update.js" \
+if ! "$NODE_BIN" "$WORKTREE/scripts/ops/wiki-update.js" \
     --days "$WIKI_UPDATE_DAYS" \
     --pr-body-out "$PR_BODY_FILE" \
     --json-out "$SUMMARY_FILE" \
-    "${EXTRA_ARGS[@]}"
+    "${EXTRA_ARGS[@]}"; then
+    log "ERROR: wiki-update.js の実行に失敗しました。PR は作成しません。"
+    notify "ERROR" "Wiki-Update: 更新処理失敗" "wiki-update.js の実行に失敗したため PR 作成を中止しました。"
+    exit 1
+fi
 
 if git diff --quiet -- webui/pages/wiki-data.json webui/wiki.html; then
     log "Wiki に更新差分はありませんでした。終了。"
@@ -131,21 +155,34 @@ fi
 DATE_TAG="$(TZ=Asia/Tokyo date '+%Y%m%d')"
 DATE_TITLE="$(TZ=Asia/Tokyo date '+%Y/%m/%d')"
 BRANCH="chore/wiki-update-${DATE_TAG}"
-if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
-    BRANCH="chore/wiki-update-${DATE_TAG}-$(TZ=Asia/Tokyo date '+%H%M')"
+if git show-ref --verify --quiet "refs/heads/$BRANCH" || git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
+    BRANCH="chore/wiki-update-${DATE_TAG}-$(TZ=Asia/Tokyo date '+%H%M%S')"
 fi
 
 git checkout -b "$BRANCH" 2>&1 | tail -1
+CREATED_BRANCH="$BRANCH"
 git add webui/pages/wiki-data.json webui/wiki.html
 git -c user.name="wiki-update-bot" -c user.email="wiki-update@local" commit -q -m "docs(wiki): ${DATE_TITLE} の自動更新提案" 2>&1 | tail -1
-SKIP_PREPUSH=1 git push -u origin "$BRANCH" 2>&1 | tail -2
 
-PR_URL=$(cd "$PROD_DIR" && gh pr create \
+if ! PUSH_OUT=$(SKIP_PREPUSH=1 git push -u origin "$BRANCH" 2>&1); then
+    log "ERROR: git push に失敗しました: $PUSH_OUT"
+    notify "ERROR" "Wiki-Update: push 失敗" "ブランチ $BRANCH の push に失敗しました。"
+    exit 1
+fi
+PUSHED_BRANCH="$BRANCH"
+
+if ! PR_OUT=$(cd "$PROD_DIR" && gh pr create \
     --draft \
     --base main \
     --head "$BRANCH" \
     --title "docs(wiki): ${DATE_TITLE} の自動更新提案" \
-    --body-file "$PR_BODY_FILE" 2>&1 | tail -1)
+    --body-file "$PR_BODY_FILE" 2>&1); then
+    log "ERROR: gh pr create に失敗しました: $PR_OUT"
+    notify "ERROR" "Wiki-Update: PR 作成失敗" "gh pr create に失敗しました（リモートブランチ $BRANCH は自動削除します）。"
+    exit 1
+fi
+PR_CREATED=1
+PR_URL="$(printf '%s\n' "$PR_OUT" | tail -1)"
 
 log "Draft PR 作成: $PR_URL"
 notify "INFO" "Wiki-Update: Draft PR 作成" "Wiki の自動更新提案（Draft PR）を作成しました。\\n$PR_URL\\n内容と根拠を確認してください。"

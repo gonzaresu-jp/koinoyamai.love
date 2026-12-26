@@ -363,6 +363,16 @@ export function validateWikiData(data) {
       throw new Error(`${w}.note: 文字列であること`);
     }
   });
+  // 構造化エントリの cites がすべて sources に定義済みであることをデータ検証時点で保証する
+  data.history.forEach((item, i) => {
+    (item.entries || []).forEach((e, j) => {
+      (e.cites || []).forEach((c) => {
+        if (!seenSrcIds.has(c)) {
+          throw new Error(`wiki-data.json.history[${i}].entries[${j}].cites: 未定義の出典 ID（${c}）`);
+        }
+      });
+    });
+  });
   return data;
 }
 

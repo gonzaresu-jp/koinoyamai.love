@@ -30,7 +30,7 @@ const { bashExe, bashArg, rmRetry } = require("./bash-env");
  * wiki-update-pr.sh を、使い捨てのリポジトリとスタブの gh で実行する。
  * スタブの gh は実物と同じく、--search にブランチ名を渡しても 0 件を返す。
  */
-function runWikiUpdatePr(projectDir, prListOutput) {
+function runWikiUpdatePr(projectDir, prListOutput, opts = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "reg53-pr-"));
   try {
     const p = (...a) => path.join(tmp, ...a);
@@ -58,9 +58,13 @@ function runWikiUpdatePr(projectDir, prListOutput) {
     write(p("stg", "webui", "pages", "wiki-data.json"), "{}\n");
     write(p("stg", "webui", "wiki.html"), "old\n");
     write(p("stg", "scripts", "build", "render-pages.mjs"), "");
+    const extraWrite = opts.extraFile
+      ? `fs.writeFileSync(path.join(__dirname, "..", "..", ${JSON.stringify(opts.extraFile)}), "unexpected\\n");`
+      : "";
     write(p("stg", "scripts", "ops", "wiki-update.js"), `
       const fs = require("fs"), path = require("path");
       fs.writeFileSync(path.join(__dirname, "..", "..", "webui", "wiki.html"), "new\\n");
+      ${extraWrite}
       fs.writeFileSync(process.argv[process.argv.indexOf("--pr-body-out") + 1], "body\\n");
     `);
     git("-C", p("stg"), "add", "-A");
@@ -76,7 +80,9 @@ function runWikiUpdatePr(projectDir, prListOutput) {
       'case "$*" in',
       '  *--search*) ;;',
       '  "pr list "*) cat "$GH_STUB_PRS" ;;',
-      '  "pr create "*) echo "https://example.invalid/pull/1" ;;',
+      opts.failCreate
+        ? '  "pr create "*) echo "simulated pr create error" >&2; exit 1 ;;'
+        : '  "pr create "*) echo "https://example.invalid/pull/1" ;;',
       "  *) exit 1 ;;",
       "esac",
       "",
@@ -84,7 +90,7 @@ function runWikiUpdatePr(projectDir, prListOutput) {
 
     const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH") || "PATH";
     env[pathKey] = p("bin") + path.delimiter + env[pathKey];
-    const r = spawnSync(bashExe, [bashArg(path.join(projectDir, "scripts", "ops", "wiki-update-pr.sh"))], {
+    const execOnce = () => spawnSync(bashExe, [bashArg(path.join(projectDir, "scripts", "ops", "wiki-update-pr.sh"))], {
       cwd: tmp,
       env: {
         ...env,
@@ -98,14 +104,23 @@ function runWikiUpdatePr(projectDir, prListOutput) {
       encoding: "utf8",
       timeout: 60000,
     });
+    const r = execOnce();
+    const r2 = opts.runTwice ? execOnce() : null;
     const ghLog = fs.readFileSync(p("gh.log"), "utf8");
+    const listBranches = (dir) => git("-C", dir, "for-each-ref", "--format=%(refname:short)", "refs/heads").trim().split(/\r?\n/).filter(Boolean);
     return {
       status: r.status,
+      status2: r2 ? r2.status : null,
+      stdout: r.stdout,
+      stderr: r.stderr,
       listed: /^pr list /m.test(ghLog),
       created: /^pr create /m.test(ghLog),
       draft: /^pr create .*--draft/m.test(ghLog),
-      branches: git("-C", p("origin.git"), "for-each-ref", "--format=%(refname:short)", "refs/heads").trim().split(/\r?\n/),
-      detail: `status=${r.status} gh=${JSON.stringify(ghLog)} out=${r.stdout} err=${r.stderr}`,
+      merged: /^pr merge /m.test(ghLog),
+      branches: listBranches(p("origin.git")),
+      localBranches: listBranches(p("stg")),
+      stgClean: git("-C", p("stg"), "status", "--porcelain").trim() === "",
+      detail: `status=${r.status} status2=${r2 ? r2.status : "-"} gh=${JSON.stringify(ghLog)} out=${r.stdout} err=${r.stderr}`,
     };
   } finally {
     rmRetry(tmp);
@@ -182,7 +197,13 @@ module.exports = {
     const refused = goodUrls.filter((u) => !urlAccepted(u).every(Boolean));
     ok("正当な https:// URL とサイト内パスは受理する", refused.length === 0, JSON.stringify(refused));
 
-    // 未定義の #src-999 参照を expandWiki が拒否する
+    // 未定義の #src-999 参照を validateWikiData / expandWiki の両方が拒否する
+    const badCiteData = JSON.parse(JSON.stringify(data));
+    badCiteData.history.push({ year: 2027, month: 1, entries: [{ text: "テスト", cites: ["src-999"] }] });
+    let threwMissingCite = false;
+    try { renderPages.validateWikiData(badCiteData); } catch (_) { threwMissingCite = true; }
+    ok("未定義の出典 ID を持つ entries[].cites を validateWikiData 時点で拒否する", threwMissingCite);
+
     let threwMissingSrc = false;
     try {
       renderPages.expandWiki('<p>{{wiki:lastUpdatedJa}}<a href="#src-999">[999]</a></p>', data, "wiki.html");
@@ -378,34 +399,97 @@ module.exports = {
       rmRetry(dbTmp);
     }
 
-    // 5d. プロンプトの日付と、固定取得先のリダイレクト禁止
+    // 5d. プロンプトの日付と、固定取得先のリダイレクト禁止・サイズ上限ストリーム遮断
     const messages = wikiUpdate.buildAiMessages(data, { videos: [], events: [], news: [] }, "2026-12-26");
     ok("AI プロンプトに今日の日付（JST）が入る", messages[1].content.includes("【今日の日付（JST）】\n2026-12-26"));
     const realFetch = globalThis.fetch;
     let fetchOpts = null;
+    let oversizedNews = null;
     try {
       globalThis.fetch = async (_url, opts) => { fetchOpts = opts; return new Response("", { status: 404 }); };
       await wikiUpdate.fetchVkanoNews();
+      globalThis.fetch = async () => new Response("a".repeat(600 * 1024), { status: 200 });
+      oversizedNews = await wikiUpdate.fetchVkanoNews();
     } finally {
       globalThis.fetch = realFetch;
     }
     ok("公式ニュースの取得でリダイレクトを追従しない", fetchOpts && fetchOpts.redirect === "error", JSON.stringify(fetchOpts));
+    ok("公式ニュースのサイズ上限超過レスポンスを拒否して空配列を返す", Array.isArray(oversizedNews) && oversizedNews.length === 0);
 
-    // 6. applyWikiUpdates が既存エントリを破壊せず append-only で反映し、validateWikiData を通る
+    // 5e. 1件の不正提案（http://・範囲外年・本文中許可外 URL）の単体除外と 5 件上限の検証
+    const edgeSignals = {
+      videos: Array.from({ length: 6 }, (_, i) => ({
+        url: `https://www.youtube.com/watch?v=TestVid000${i}`,
+        title: `記念配信${i}`,
+        date: "2026-12-20",
+        highlights: [`記念配信${i}を実施`],
+      })),
+      events: [
+        { url: "http://insecure.example/ev1", title: "非HTTPSイベント", date: "2026-12-20", description: "非HTTPSイベント詳細" },
+        { url: "https://example.com/old2019", title: "2019年の出来事", date: "2019-05-01", description: "2019年の出来事" },
+      ],
+      news: [],
+    };
+    const edgeMap = wikiUpdate.buildAllowedEvidenceUrls(edgeSignals);
+    const edgeFiltered = wikiUpdate.filterAiProposals({
+      historyAdditions: [
+        { date: "2026-12-20", text: "非HTTPSイベントに参加", sourceTitle: "非HTTPS", sourceUrl: "http://insecure.example/ev1", sourceNote: "補足", evidenceQuote: "非HTTPSイベント", confidence: "high" },
+        { date: "2019-05-01", text: "2019年の出来事を追加", sourceTitle: "2019", sourceUrl: "https://example.com/old2019", sourceNote: "補足", evidenceQuote: "2019年の出来事", confidence: "high" },
+        { date: "2026-12-20", text: "詳細は https://hallucinated.example/x を参照", sourceTitle: "捏造本文URL", sourceUrl: "https://www.youtube.com/watch?v=TestVid0000", sourceNote: "補足", evidenceQuote: "記念配信0を実施", confidence: "high" },
+        ...Array.from({ length: 6 }, (_, i) => ({
+          date: "2026-12-20",
+          text: `記念配信${i}を開催した`,
+          sourceTitle: `記念配信${i}`,
+          sourceUrl: `https://www.youtube.com/watch?v=TestVid000${i}`,
+          sourceNote: `記念配信${i}の記録`,
+          evidenceQuote: `記念配信${i}を実施`,
+          confidence: "high",
+        })),
+      ],
+    }, { allowedUrlMap: edgeMap, existingRefs, todayIso: "2026-12-26" });
+    ok("http:// URL・2019年・本文中許可外 URL は単体除外され、5件上限で6件目は手動確認メモへ回る",
+      edgeFiltered.accepted.length === 5 &&
+      edgeFiltered.rejected.length === 3 &&
+      edgeFiltered.manualNotes.some((n) => n.section.includes("上限件数超過")),
+      `acc=${edgeFiltered.accepted.length} rej=${edgeFiltered.rejected.length} notes=${edgeFiltered.manualNotes.length}`);
+
+    // 6. applyWikiUpdates が既存全要素を破壊せず append-only（同月追記含む）で反映し、validateWikiData を通る
+    const sameMonthUrl = "https://www.youtube.com/watch?v=SameMonth01";
     const applied = wikiUpdate.applyWikiUpdates(data, {
       todayIso: "2026-12-27",
       subscribers: wikiUpdate.parseSubscribersText("2026/12/27:29.8"),
       archiveStats: archStats,
-      acceptedAi: filtered.accepted,
+      acceptedAi: [
+        ...filtered.accepted,
+        {
+          date: "2026-10-28", // 既存の 2026年10月バケットへの同月追記
+          text: "10月の追加イベントを開催した",
+          sourceTitle: "10月イベント",
+          sourceUrl: sameMonthUrl,
+          sourceNote: "同月追記テスト",
+          evidenceQuote: "追加イベント",
+          confidence: "high",
+        },
+      ],
     });
     let appliedValid = true;
     try { renderPages.validateWikiData(applied.data); } catch (_) { appliedValid = false; }
-    ok("applyWikiUpdates の結果が validateWikiData を通り、既存履歴を保持しつつ追記される",
+    // 既存の全 history 要素の html / 既存 entries と、既存全 sources 要素が一字一句保持されていることを検証
+    const allHistoryPreserved = data.history.every((orig) => {
+      const cur = applied.data.history.find((h) => h.year === orig.year && h.month === orig.month);
+      if (!cur || cur.html !== orig.html) return false;
+      const origEntries = orig.entries || [];
+      return origEntries.every((oe, idx) => JSON.stringify((cur.entries || [])[idx]) === JSON.stringify(oe));
+    });
+    const allSourcesPreserved = data.sources.every((orig, idx) => JSON.stringify(applied.data.sources[idx]) === JSON.stringify(orig));
+    const oct2026 = applied.data.history.find((h) => h.year === 2026 && h.month === 10);
+    const sameMonthAppended = !!oct2026 && typeof oct2026.html === "string" && oct2026.html.length > 0 && Array.isArray(oct2026.entries) && oct2026.entries.length === 1;
+    ok("applyWikiUpdates の結果が validateWikiData を通り、既存の全履歴・全出典を無改変で保持しつつ同月/新規月へ追記する",
       applied.changed && appliedValid &&
       applied.data.stats.subscribers.value === "29.8" &&
       applied.data.history.length === data.history.length + 1 &&
-      applied.data.sources.length === data.sources.length + 1 &&
-      applied.data.history[0].html === data.history[0].html);
+      applied.data.sources.length === data.sources.length + 2 &&
+      allHistoryPreserved && allSourcesPreserved && sameMonthAppended);
 
     // 7. 数値・AI ともに変化なしなら changed=false（ノイズ PR を作らない）
     const noChange = wikiUpdate.applyWikiUpdates(data, {
@@ -416,7 +500,7 @@ module.exports = {
     });
     ok("変化がないときは changed=false になりノイズ PR を作らない", !noChange.changed);
 
-    // 8. CodeQL 対応のサニタイズ・URL 許可リスト・Markdown エスケープ検証
+    // 8. CodeQL 対応のサニタイズ・URL 許可リスト・PR 本文エスケープ検証
     ok("stripHtmlToText が入れ子タグから <script> を残さない",
       !wikiUpdate.stripHtmlToText("<scr<script>ipt>alert(1)</script>").includes("<"));
     const newsItems = wikiUpdate.parseVkanoNewsHtml(
@@ -429,18 +513,40 @@ module.exports = {
     ok("parseVkanoNewsHtml が https://vkano.jp/news/* のみ受理する",
       newsItems.length === 1 && newsItems[0].url === "https://vkano.jp/news/20261226-test" && newsItems[0].date === "2026-12-26",
       JSON.stringify(newsItems));
-    ok("escapeMarkdownCell がバックスラッシュとパイプを両方エスケープする",
+    ok("escapeMarkdownCell がバックスラッシュ・パイプ・改行をエスケープする",
       wikiUpdate.escapeMarkdownCell("a\\b|c\nd") === "a\\\\b\\|c d");
+    const prBody = wikiUpdate.buildPrBody({
+      todayIso: "2026-12-26",
+      changes: [{ kind: "aiHistory", summary: "@admin <!--x--> ![img](https://evil.example/a.png)", evidence: "https://example.com", evidenceQuote: "line1\n@everyone" }],
+      manualNotes: [{ section: "メモ<!--", suggestion: "@owner ![x](https://evil.example/b.png)\n改行", sourceUrl: "https://example.com/ok", evidenceQuote: "<!--y-->" }],
+      rejected: [{ reason: "@bot ![z](https://evil.example/c.png) <!--z-->" }],
+    });
+    ok("buildPrBody が手動メモ・除外理由・表セルの @メンション・画像埋め込み・HTML コメントを無害化する",
+      !prBody.includes("<!--") &&
+      !/(^|[\s([「（【、。・/])@(?:admin|everyone|owner|bot)\b/.test(prBody) &&
+      !/(^|[^\\])!\[/.test(prBody) &&
+      prBody.includes("\\![img]") && prBody.includes("\\![x]") && prBody.includes("\\![z]"),
+      prBody);
 
-    // 9. 重複 PR の防止（wiki-update-pr.sh をスタブの gh で実行）
+    // 9. ラッパー（wiki-update-pr.sh）の重複防止・想定外ファイル停止・失敗時後始末
     const others = [{ number: 10, headRefName: "feat/wiki-auto-update" }, { number: 11, headRefName: "docs/chore/wiki-update-x" }];
     const dup = runWikiUpdatePr(projectDir, JSON.stringify([...others, { number: 12, headRefName: "chore/wiki-update-20261220" }]));
     ok("オープンな chore/wiki-update-* の PR があれば gh pr create を呼ばない",
       dup.status === 0 && dup.listed && !dup.created && dup.branches.join() === "main", dup.detail);
     const fresh = runWikiUpdatePr(projectDir, JSON.stringify(others));
-    ok("該当する PR が無ければ Draft PR を作成する",
-      fresh.status === 0 && fresh.created && fresh.draft && fresh.branches.some((b) => b.startsWith("chore/wiki-update-")), fresh.detail);
+    ok("該当する PR が無ければ Draft PR を作成し、自動マージせずローカル一時ブランチ・stg ツリーも綺麗なまま保つ",
+      fresh.status === 0 && fresh.created && fresh.draft && !fresh.merged &&
+      fresh.branches.some((b) => b.startsWith("chore/wiki-update-")) &&
+      fresh.localBranches.join() === "main" && fresh.stgClean, fresh.detail);
     const broken = runWikiUpdatePr(projectDir, "not json");
     ok("PR 一覧を解釈できないときは PR を作成せずに失敗する", broken.status === 1 && broken.listed && !broken.created, broken.detail);
+    const unexpected = runWikiUpdatePr(projectDir, JSON.stringify(others), { extraFile: "webui/unexpected.txt" });
+    ok("想定外ファイルが変更されたときは push も PR 作成もせず失敗する",
+      unexpected.status === 1 && !unexpected.created && unexpected.branches.join() === "main" && unexpected.stgClean, unexpected.detail);
+    const createFail = runWikiUpdatePr(projectDir, JSON.stringify(others), { failCreate: true, runTwice: true });
+    ok("gh pr create 失敗時はエラーをログに残してリモートブランチを削除し、同日再実行でも衝突しない",
+      createFail.status === 1 && createFail.status2 === 1 &&
+      createFail.stdout.includes("simulated pr create error") &&
+      createFail.branches.join() === "main" && createFail.localBranches.join() === "main", createFail.detail);
   },
 };

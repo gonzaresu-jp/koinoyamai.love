@@ -125,12 +125,41 @@ function stripThinkBlocks(input) {
   return s;
 }
 
-/** Markdown テーブルセル用にバックスラッシュ・パイプ・改行を安全にエスケープする */
-function escapeMarkdownCell(input) {
+/** PR 本文用のテキストを安全化（改行・HTMLタグ/コメント・Markdown画像・GitHubメンションを無害化） */
+function sanitizePrText(input) {
   return String(input || "")
+    .replace(/\r?\n/g, " ")
     .replace(/\\/g, "\\\\")
-    .replace(/\|/g, "\\|")
-    .replace(/\r?\n/g, " ");
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/!\[/g, "\\![")
+    .replace(/(^|[\s([「（【、。・/])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)/g, "$1@\u200B$2");
+}
+
+/** Markdown テーブルセル用にバックスラッシュ・パイプ・改行・メンション等を安全にエスケープする */
+function escapeMarkdownCell(input) {
+  return sanitizePrText(input).replace(/\|/g, "\\|");
+}
+
+/** 構造化出典に書ける安全な https:// URL か（制御文字・空白・バックスラッシュ・ホスト無しを拒否） */
+function isSafeHttpsUrl(url) {
+  if (typeof url !== "string" || /[\u0000-\u001f\u007f-\u009f\s\\]/.test(url)) return false;
+  if (!/^https:\/\/[^/?#]/.test(url)) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.hostname !== "";
+  } catch (_) {
+    return false;
+  }
+}
+
+/** テキスト中に含まれる http(s) URL を抽出する */
+function extractInlineUrls(text) {
+  const found = [];
+  for (const m of String(text || "").matchAll(/https?:\/\/[^\s<>「」『』（）()[\]"'、。]+/gi)) {
+    found.push(m[0]);
+  }
+  return found;
 }
 
 /** YouTube URL から 11 桁の video_id を抽出する（該当しなければ null） */
@@ -378,9 +407,29 @@ async function fetchVkanoNews() {
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return [];
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength > MAX_FETCH_BYTES) return [];
-    const html = Buffer.from(buf).toString("utf8");
+    const cl = Number(res.headers && typeof res.headers.get === "function" ? res.headers.get("content-length") : 0);
+    if (Number.isFinite(cl) && cl > MAX_FETCH_BYTES) return [];
+    let html = "";
+    if (res.body && typeof res.body.getReader === "function") {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_FETCH_BYTES) {
+          await reader.cancel().catch(() => {});
+          return [];
+        }
+        chunks.push(Buffer.from(value));
+      }
+      html = Buffer.concat(chunks).toString("utf8");
+    } else {
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength > MAX_FETCH_BYTES) return [];
+      html = Buffer.from(buf).toString("utf8");
+    }
     return parseVkanoNewsHtml(html);
   } catch (e) {
     console.warn(`[wiki-update] vkano.jp/news 取得スキップ: ${e.message}`);
@@ -598,6 +647,11 @@ function filterAiProposals(rawParsed, { allowedUrlMap, existingRefs, todayIso = 
       rejected.push({ reason: `不正な日付: ${date}`, item });
       continue;
     }
+    const yearNum = Number(date.slice(0, 4));
+    if (yearNum < 2020 || yearNum > 2100) {
+      rejected.push({ reason: `年が許容範囲外 (2020〜2100): ${date}`, item });
+      continue;
+    }
     if (date > todayIso) {
       rejected.push({ reason: `未来の日付: ${date}（本日 ${todayIso}）`, item });
       continue;
@@ -613,6 +667,17 @@ function filterAiProposals(rawParsed, { allowedUrlMap, existingRefs, todayIso = 
     const canonUrl = canonicalizeUrl(sourceUrlRaw);
     if (!canonUrl || !allowedUrlMap.has(canonUrl)) {
       rejected.push({ reason: `入力素材に存在しない根拠 URL（ハルシネーション疑い）: ${sourceUrlRaw}`, item });
+      continue;
+    }
+    if (!isSafeHttpsUrl(canonUrl)) {
+      rejected.push({ reason: `安全な https:// URL ではないため拒否: ${canonUrl}`, item });
+      continue;
+    }
+    // 本文・出典タイトル・補足に書かれた URL も許可リスト外なら拒否（捏造 URL の混入防止）
+    const inlineUrls = [...extractInlineUrls(text), ...extractInlineUrls(sourceTitle), ...extractInlineUrls(sourceNote)];
+    const badInlineUrl = inlineUrls.find((u) => !allowedUrlMap.has(canonicalizeUrl(u)));
+    if (badInlineUrl) {
+      rejected.push({ reason: `本文・補足に許可外 URL を含むため拒否: ${badInlineUrl}`, item });
       continue;
     }
     const vid = extractYoutubeVideoId(canonUrl);
@@ -939,9 +1004,10 @@ function buildPrBody({ todayIso, changes, manualNotes = [], rejected = [], aiMet
   if (manualNotes.length) {
     lines.push("### 手動確認メモ（既存本文は自動改変していません）");
     for (const n of manualNotes) {
-      const link = n.sourceUrl ? ` ([根拠](${n.sourceUrl}))` : "";
-      const q = n.evidenceQuote ? ` — 抜粋: ${n.evidenceQuote}` : "";
-      lines.push(`- **[${n.section}]** ${n.suggestion}${link}${q}`);
+      const safeUrl = isSafeHttpsUrl(n.sourceUrl) && !/[()]/.test(n.sourceUrl) ? n.sourceUrl : "";
+      const link = safeUrl ? ` ([根拠](${safeUrl}))` : "";
+      const q = n.evidenceQuote ? ` — 抜粋: ${sanitizePrText(n.evidenceQuote)}` : "";
+      lines.push(`- **[${sanitizePrText(n.section)}]** ${sanitizePrText(n.suggestion)}${link}${q}`);
     }
     lines.push("");
   }
@@ -951,7 +1017,7 @@ function buildPrBody({ todayIso, changes, manualNotes = [], rejected = [], aiMet
     lines.push(`<summary>ガードレールで自動除外した AI 提案（${rejected.length} 件）</summary>`);
     lines.push("");
     for (const r of rejected) {
-      lines.push(`- ${r.reason}`);
+      lines.push(`- ${sanitizePrText(r.reason)}`);
     }
     lines.push("</details>");
     lines.push("");
@@ -1135,7 +1201,9 @@ module.exports = {
   isoToYearMonthJa,
   stripHtmlToText,
   stripThinkBlocks,
+  sanitizePrText,
   escapeMarkdownCell,
+  isSafeHttpsUrl,
   extractYoutubeVideoId,
   canonicalizeUrl,
   parseSubscribersText,
