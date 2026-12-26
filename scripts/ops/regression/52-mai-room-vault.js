@@ -11,7 +11,7 @@ module.exports = {
     const { ok, projectDir } = ctx;
     console.log("\n[52] まいちゃんのお部屋の3Dデータの鍵（/api/mai-room/*）");
     const { createVault, seal, open } = require(path.join(projectDir, "services", "mai-room-vault.js"));
-    const { sameSite, note } = require(path.join(projectDir, "routes", "mai-room.js"));
+    const { register, sameSite, note, gate } = require(path.join(projectDir, "routes", "mai-room.js"));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mai-room-"));
     try {
       let t = 1000;
@@ -42,7 +42,36 @@ module.exports = {
       ok("3分たつと受け取れない", vault.take(two.t, two.p.a) === null);
 
       const req = (h) => ({ get: (n) => h[n] });
-      ok("他のサイトからの呼び出しを断る", sameSite(req({ "sec-fetch-site": "same-origin" })) && !sameSite(req({ "sec-fetch-site": "cross-site" })) && !sameSite(req({})) && sameSite(req({ origin: "https://koinoyamai.love", host: "koinoyamai.love" })) && !sameSite(req({ origin: "https://evil.example", host: "koinoyamai.love" })));
+      ok("他のサイトからの呼び出しを断る", sameSite(req({ "sec-fetch-site": "same-origin" })) && !sameSite(req({ "sec-fetch-site": "cross-site" })) && !sameSite(req({})) && !sameSite({ ...req({ "sec-fetch-site": "cross-site" }), method: "GET" }) && sameSite(req({ origin: "https://koinoyamai.love", host: "koinoyamai.love" })) && !sameSite(req({ origin: "https://evil.example", host: "koinoyamai.love" })));
+
+      const full = createVault(dir, { maxTickets: 1 });
+      const first = full.enter();
+      ok("満員の時は新しい人を断り、入室中の人の鍵は消さない", full.enter() === null && full.take(first.t, first.p.a) !== null);
+
+      const file = path.join(dir, "vault.json");
+      const saved = fs.readFileSync(file, "utf8");
+      const err = console.error;
+      console.error = () => {};
+      try {
+        fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(saved), private: { a: "missing.bin" } }));
+        ok("差し替えの途中は例外にせず、前のデータを渡し続ける（無ければ準備中）", vault.enter() !== null && createVault(dir).enter() === null);
+      } finally {
+        console.error = err;
+        fs.writeFileSync(file, saved);
+      }
+
+      // 本番以外では、管理者ログインが無いと何も渡さない
+      const { requireAuth } = require(path.join(projectDir, "lib", "admin.js"));
+      ok("本番と明示された時だけ公開し、検証環境・設定もれでは管理者認証を掛ける",
+        gate("development") === requireAuth && gate("") === requireAuth && gate("test") === requireAuth && gate("production") !== requireAuth);
+      const routes = [];
+      const app = { post: (...a) => routes.push(a), get: (...a) => routes.push(a) };
+      const auth = () => {};
+      register(app, { vault, auth });
+      ok("2つの入口の両方で、データを渡す処理の前に認証がある", routes.length === 2 && routes.every((r) => r.indexOf(auth) > 0 && r.indexOf(auth) === r.length - 2));
+      const conf = fs.readFileSync(path.join(projectDir, "scripts", "nginx", "templates", "mai-test.conf.tmpl"), "utf8").replace(/#.*$/gm, "");
+      const block = /location \^~ \/api\/mai-room\/ \{([^}]*)\}/.exec(conf);
+      ok("staging の nginx でもログインゲートが効く", !!block && /auth_request \/_gate;/.test(block[1]) && !/auth_request off/.test(block[1]));
 
       const lines = [];
       const log = console.log;

@@ -31,10 +31,11 @@ function open(key, name, data) {
   return Buffer.concat([d.update(data.subarray(28)), d.final()]);
 }
 
-function createVault(dir, { now = Date.now } = {}) {
+function createVault(dir, { now = Date.now, maxTickets = MAX_TICKETS } = {}) {
   const tickets = new Map();
   let shelf = null;
   let mark = "";
+  let warned = "";
 
   // 置いてあるデータを読む。入れ替えられたら読み直す。無ければ null
   function load() {
@@ -49,26 +50,32 @@ function createVault(dir, { now = Date.now } = {}) {
     }
     const seen = `${stat.mtimeMs}:${stat.size}`;
     if (shelf && seen === mark) return shelf;
-    const v = JSON.parse(fs.readFileSync(file, "utf8"));
-    const key = Buffer.from(v.key, "hex");
-    const data = new Map(Object.entries(v.private).map(([name, f]) => [name, open(key, name, fs.readFileSync(path.join(dir, path.basename(f))))]));
-    shelf = { data, room: { key: v.roomKey, files: v.room } };
-    mark = seen;
+    try {
+      const v = JSON.parse(fs.readFileSync(file, "utf8"));
+      const key = Buffer.from(v.key, "hex");
+      const data = new Map(Object.entries(v.private).map(([name, f]) => [name, open(key, name, fs.readFileSync(path.join(dir, path.basename(f))))]));
+      shelf = { data, room: { key: v.roomKey, files: v.room } };
+      mark = seen;
+    } catch (err) {
+      // 差し替えの途中など。前のデータがあればそれを渡し続け、無ければ「準備中」にする。次の呼び出しで読み直す
+      if (warned !== seen) console.error("[mai-room] データを読めません:", err.message);
+      warned = seen;
+    }
     return shelf;
   }
 
   function sweep() {
     const t = now();
     for (const [id, k] of tickets) if (k.until <= t) tickets.delete(id);
-    while (tickets.size >= MAX_TICKETS) tickets.delete(tickets.keys().next().value);
   }
 
   return {
-    /** 入室。鍵と、データの呼び名を返す。データが置かれていなければ null */
+    /** 入室。鍵と、データの呼び名を返す。データが無い時と、満員の時は null（入室中の人の鍵は消さない） */
     enter() {
       const s = load();
       if (!s) return null;
       sweep();
+      if (tickets.size >= maxTickets) return null;
       const id = randomBytes(18).toString("base64url");
       const key = randomBytes(32);
       const names = Object.fromEntries([...s.data.keys()].map((n) => [n, randomBytes(9).toString("base64url")]));
