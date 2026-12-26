@@ -208,3 +208,4 @@ workers/report/.dev.vars
 # ---------- まいちゃんのお部屋の3Dデータ ----------
 # この公開リポジトリには入れず、サーバーへ直接置く（理由と手順は webui/mai-room/README.md）
 /webui/mai-room/models/
+/private/mai-room/

@@ -1,0 +1,43 @@
+"use strict";
+// 回帰テスト [52] まいちゃんのお部屋の3Dデータの鍵（/api/mai-room/*）
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { randomBytes } = require("crypto");
+
+module.exports = {
+  id: 52,
+  async run(ctx) {
+    const { ok, projectDir } = ctx;
+    console.log("\n[52] まいちゃんのお部屋の3Dデータの鍵（/api/mai-room/*）");
+    const { createVault, seal, open } = require(path.join(projectDir, "services", "mai-room-vault.js"));
+    const { sameSite } = require(path.join(projectDir, "routes", "mai-room.js"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mai-room-"));
+    try {
+      let t = 1000;
+      const vault = createVault(dir, { now: () => t });
+      ok("データが無い時は鍵を渡さない", vault.enter() === null);
+
+      const key = randomBytes(32);
+      const body = Buffer.from("model-data-for-test");
+      fs.writeFileSync(path.join(dir, "x.bin"), seal(key, body));
+      fs.writeFileSync(path.join(dir, "vault.json"), JSON.stringify({ key: key.toString("hex"), private: { a: "x.bin" }, roomKey: "00", room: {} }));
+
+      const one = vault.enter();
+      const two = vault.enter();
+      ok("保管用の鍵は渡さず、鍵と呼び名は入室ごとに違う", one.k !== key.toString("hex") && one.k !== two.k && one.p.a !== two.p.a && one.t !== two.t);
+      const got = vault.take(one.t, one.p.a);
+      ok("受け取った鍵で元に戻る", !got.includes(body) && open(Buffer.from(one.k, "hex"), got).equals(body));
+      ok("ほかの人の鍵・呼び名では受け取れない", vault.take(one.t, two.p.a) === null && vault.take("x", one.p.a) === null && vault.take(undefined, one.p.a) === null);
+      vault.take(one.t, one.p.a);
+      ok("3回目は受け取れない", vault.take(one.t, one.p.a) === null);
+      t += 3 * 60 * 1000;
+      ok("3分たつと受け取れない", vault.take(two.t, two.p.a) === null);
+
+      const req = (h) => ({ get: (n) => h[n] });
+      ok("他のサイトからの呼び出しを断る", sameSite(req({ "sec-fetch-site": "same-origin" })) && !sameSite(req({ "sec-fetch-site": "cross-site" })) && !sameSite(req({})) && sameSite(req({ origin: "https://koinoyamai.love", host: "koinoyamai.love" })) && !sameSite(req({ origin: "https://evil.example", host: "koinoyamai.love" })));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+};
