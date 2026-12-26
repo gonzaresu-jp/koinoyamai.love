@@ -356,6 +356,14 @@ footer#siteFooter .footer-nav-list a:focus-visible {
 .wk-sources li {
     margin: 8px 0;
     scroll-margin-top: 76px;
+    overflow-wrap: anywhere;
+}
+
+.wk-sources li:target {
+    background: var(--wk-soft-2);
+    border-radius: 8px;
+    padding: 4px 8px;
+    margin-left: -8px;
 }
 
 .wk-sources li::marker {
@@ -689,7 +697,7 @@ body.lightbox-open {
     }
 
     .wk-content {
-        padding: 18px 16px;
+        padding: 20px 18px;
     }
 
     .wk-lead {
@@ -719,33 +727,437 @@ body.lightbox-open {
     .wk-toc-list {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
+        gap: 6px;
     }
 
     .wk-toc-list a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 36px;
         border: 1.5px solid var(--wk-border);
         border-radius: 999px;
-        padding: 4px 12px;
-        font-size: 0.82rem;
+        padding: 5px 12px;
+        font-size: 0.84rem;
+        font-weight: 600;
     }
 
     .wk-infobox th {
-        width: auto;
+        width: 9.5em;
         white-space: normal;
         padding: 8px 10px;
     }
 
     .wk-infobox td {
         padding: 8px 10px;
-    }
-
-    .wk-video-card {
-        flex-wrap: wrap;
+        overflow-wrap: anywhere;
     }
 
     .wk-video-card img {
-        width: 120px;
-        height: 68px;
+        width: 140px;
+        height: 79px;
+    }
+}
+
+@media (max-width: 600px) {
+    .wk-main {
+        padding: 16px 10px 48px;
+        line-height: 1.8;
+    }
+
+    .wk-title {
+        font-size: 1.5rem;
+        margin: 4px 0 10px;
+        line-height: 1.3;
+    }
+
+    /* リード: スマホでは画像を上に中央配置し、本文を全幅にして縦長化を解消 */
+    .wk-lead {
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: center;
+        gap: 12px;
+        padding: 14px 12px;
+        border-radius: 12px;
+    }
+
+    .wk-lead-img {
+        width: 112px;
+        height: 112px;
+        border: 2px solid var(--wk-soft);
+    }
+
+    .wk-lead-text {
+        width: 100%;
+        font-size: 0.94rem;
+        line-height: 1.8;
+        text-align: left;
+    }
+
+    .wk-note {
+        padding: 10px 12px;
+        font-size: 0.82rem;
+        line-height: 1.65;
+        margin: 12px 0 0;
+    }
+
+    .wk-layout {
+        gap: 14px;
+        margin-top: 14px;
+    }
+
+    /* 目次: タップしやすいピル型チップ */
+    .wk-toc {
+        padding: 12px;
+        border-radius: 14px;
+    }
+
+    .wk-toc-title {
+        font-size: 0.88rem;
+        margin-bottom: 8px;
+    }
+
+    .wk-toc-list {
+        gap: 6px;
+    }
+
+    .wk-toc-list a {
+        min-height: 38px;
+        padding: 6px 12px;
+        font-size: 0.84rem;
+    }
+
+    /* 本文コンテナ・カードの余白を最適化して可読幅を確保 */
+    .wk-content {
+        padding: 16px 12px;
+        border-radius: 14px;
+    }
+
+    .wk-section {
+        margin-bottom: 28px;
+        scroll-margin-top: 68px;
+    }
+
+    .wk-section:last-child {
+        margin-bottom: 4px;
+    }
+
+    .wk-section > h2 {
+        font-size: 1.2rem;
+        border-left-width: 5px;
+        padding-left: 10px;
+        margin: 0 0 12px;
+        line-height: 1.35;
+    }
+
+    .wk-card {
+        padding: 12px;
+        border-radius: 12px;
+        margin-bottom: 12px;
+    }
+
+    .wk-card > h3 {
+        font-size: 1.04rem;
+        color: var(--wk-secondary);
+        margin: 0 0 10px;
+        padding-bottom: 6px;
+        border-bottom: 1.5px solid var(--wk-soft);
+        line-height: 1.4;
+    }
+
+    .wk-article p {
+        font-size: 0.94rem;
+        line-height: 1.8;
+        text-align: left;
+        overflow-wrap: anywhere;
+        margin: 0 0 1em;
+    }
+
+    /* 脚注リンク: スマホでもタップしやすく誤タップを抑える */
+    .wk-cite {
+        display: inline-block;
+        padding: 2px 3px;
+        margin: 0 1px;
+        font-size: 0.78em;
+        line-height: 1.2;
+        vertical-align: 0.25em;
+        border-radius: 4px;
+    }
+
+    .wk-cite:active,
+    .wk-cite:focus-visible {
+        background: var(--wk-soft);
+    }
+
+    /* プロフィール表: 2列の狭い折り返しをやめ、ラベル上・値下の縦積み表示に */
+    .wk-infobox,
+    .wk-infobox tbody,
+    .wk-infobox tr,
+    .wk-infobox th,
+    .wk-infobox td {
+        display: block;
+        width: 100%;
+    }
+
+    .wk-infobox {
+        border-radius: 12px;
+        font-size: 0.92rem;
+    }
+
+    .wk-infobox tr {
+        border-bottom: 1px solid var(--wk-border);
+    }
+
+    .wk-infobox tr:last-child {
+        border-bottom: none;
+    }
+
+    .wk-infobox th {
+        width: 100%;
+        padding: 6px 12px 4px;
+        font-size: 0.8rem;
+        line-height: 1.4;
+        border-bottom: none;
+        letter-spacing: 0.02em;
+    }
+
+    .wk-infobox td {
+        width: 100%;
+        padding: 5px 12px 10px;
+        line-height: 1.65;
+        border-bottom: none;
+        overflow-wrap: anywhere;
+    }
+
+    .wk-infobox small {
+        display: inline-block;
+        margin-top: 2px;
+        font-size: 0.8rem;
+        line-height: 1.55;
+    }
+
+    /* 動画カード: 全幅16:9サムネ＋下にタイトルの縦積みカードに */
+    .wk-video-list {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wk-video-card {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 10px;
+        border-radius: 12px;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .wk-video-thumb {
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        overflow: hidden;
+        border-radius: 8px;
+        background: var(--wk-soft);
+    }
+
+    .wk-video-card img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 8px;
+    }
+
+    .wk-video-body {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .wk-video-body b {
+        font-size: 0.92rem;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+
+    .wk-video-body span {
+        font-size: 0.8rem;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+
+    /* 衣装ギャラリー: 2列グリッド＋比率を崩さない contain 表示（動画は全幅） */
+    .wk-costume-gallery {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin: 10px 0 12px;
+    }
+
+    .wk-costume-item {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .wk-costume-item:has(video) {
+        grid-column: 1 / -1;
+    }
+
+    .wk-costume-item a {
+        width: 100%;
+    }
+
+    .wk-costume-gallery img {
+        width: 100%;
+        height: 170px;
+        object-fit: contain;
+        background: var(--wk-bg);
+        padding: 4px;
+        border-radius: 10px;
+    }
+
+    .wk-costume-gallery video {
+        width: 100%;
+        height: auto;
+        max-height: 260px;
+        border-radius: 10px;
+    }
+
+    .wk-costume-item figcaption {
+        max-width: none;
+        width: 100%;
+        font-size: 0.75rem;
+        line-height: 1.4;
+        margin-top: 4px;
+    }
+
+    /* 経歴タイムライン: 項目間の区切りと読みやすい行間 */
+    .wk-history {
+        margin-left: 4px;
+        padding-left: 16px;
+    }
+
+    .wk-history li {
+        font-size: 0.92rem;
+        line-height: 1.75;
+        margin: 0;
+        padding: 8px 0 10px;
+        border-bottom: 1px dashed var(--wk-soft);
+        overflow-wrap: anywhere;
+    }
+
+    .wk-history li:first-child {
+        padding-top: 2px;
+    }
+
+    .wk-history li:last-child {
+        border-bottom: none;
+        padding-bottom: 2px;
+    }
+
+    .wk-history li::before {
+        left: -22.5px;
+        top: 1.05em;
+    }
+
+    .wk-history li:first-child::before {
+        top: 0.65em;
+    }
+
+    /* 外部リンク: タップ間隔を確保 */
+    #links .wk-card ul {
+        padding-left: 1.2em;
+        font-size: 0.92rem;
+    }
+
+    #links .wk-card li {
+        margin: 0;
+        padding: 7px 0;
+        border-bottom: 1px solid var(--wk-soft-2);
+        line-height: 1.7;
+        overflow-wrap: anywhere;
+    }
+
+    #links .wk-card li:last-child {
+        border-bottom: none;
+    }
+
+    #links .wk-card a {
+        display: inline-block;
+        padding: 2px 0;
+    }
+
+    /* 出典リスト: 左余白を抑え、長いタイトルやURLも折り返して見やすく */
+    .wk-sources {
+        padding-left: 1.6em;
+        font-size: 0.86rem;
+        line-height: 1.7;
+    }
+
+    .wk-sources li {
+        margin: 0;
+        padding: 8px 0;
+        border-bottom: 1px solid var(--wk-soft-2);
+        scroll-margin-top: 68px;
+    }
+
+    .wk-sources li:last-child {
+        border-bottom: none;
+    }
+
+    .wk-sources li:target {
+        padding: 8px;
+        margin-left: -8px;
+    }
+
+    .wk-sources a {
+        padding: 2px 0;
+        text-underline-offset: 2px;
+    }
+
+    .wk-src-note {
+        font-size: 0.78rem;
+        line-height: 1.65;
+        margin-top: 10px;
+    }
+
+    /* 発音ボタン・ポップアップ閉じるボタンのタップ領域拡大 */
+    .wk-say {
+        width: 2.05em;
+        height: 2.05em;
+        min-width: 32px;
+        min-height: 32px;
+        vertical-align: middle;
+    }
+
+    .wk-sm-close {
+        width: 36px;
+        height: 36px;
+        font-size: 20px;
+    }
+
+    .media-lightbox-close {
+        width: 44px;
+        height: 44px;
+    }
+}
+
+@media (max-width: 360px) {
+    .wk-main {
+        padding: 14px 8px 44px;
+    }
+
+    .wk-content {
+        padding: 14px 10px;
+    }
+
+    .wk-card {
+        padding: 10px;
+    }
+
+    .wk-costume-gallery img {
+        height: 145px;
+    }
+
+    .wk-toc-list a {
+        padding: 5px 10px;
+        font-size: 0.8rem;
     }
 }
 
