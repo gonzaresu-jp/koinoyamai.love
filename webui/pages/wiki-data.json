@@ -223,7 +223,7 @@
     {
       "year": 2026,
       "month": 10,
-      "html": "登録者約29.8万人<a class=\"wk-cite\" href=\"#src-30\">[30]</a>、収録アーカイブ約820本に到達（10月時点）<a class=\"wk-cite\" href=\"#src-32\">[32]</a>。23日、昼の定期配信「ごごまい」の固定曜日枠を終了し、不定期開催へ移行することを発表した<a class=\"wk-cite\" href=\"#src-35\">[35]</a>。",
+      "html": "23日、昼の定期配信「ごごまい」の固定曜日枠を終了し、不定期開催へ移行することを発表した<a class=\"wk-cite\" href=\"#src-35\">[35]</a>。",
       "entries": [
         {
           "day": 31,
@@ -276,7 +276,7 @@
     {
       "id": "src-30",
       "kind": "subscribers",
-      "htmlTemplate": "本サイトの登録者数日次記録（2021年3月〜）— 登録者数推移・{{milestones}}人突破・{{subscribersValue}}{{subscribersUnit}}（{{subscribersAsOf}}時点）"
+      "htmlTemplate": "本サイトの登録者数日次記録（2021年3月〜）— 登録者数推移・{{milestones}}人突破・<span data-wiki-live=\"subscribersValueUnit\">{{subscribersValue}}{{subscribersUnit}}</span>（<span data-wiki-live=\"subscribersAsOf\">{{subscribersAsOf}}</span>時点）"
     },
     {
       "id": "src-31",
@@ -285,7 +285,7 @@
     {
       "id": "src-32",
       "kind": "archiveStats",
-      "htmlTemplate": "本サイトの集計統計（カテゴリ比率・収録本数・総配信時間）— ASMR最多{{asmrRatioText}}・主な活動・{{videoCountText}}・{{totalHoursText}}"
+      "htmlTemplate": "本サイトの集計統計（カテゴリ比率・収録本数・総配信時間）— ASMR最多<span data-wiki-live=\"asmrRatio\">{{asmrRatioText}}</span>・主な活動・<span data-wiki-live=\"archiveCount\">{{videoCountText}}</span>・<span data-wiki-live=\"archiveHours\">{{totalHoursText}}</span>"
     },
     {
       "id": "src-7",

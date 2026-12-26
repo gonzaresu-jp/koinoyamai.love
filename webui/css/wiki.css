@@ -67,11 +67,33 @@ footer#siteFooter .footer-links {
 }
 
 footer#siteFooter .footer-links .icon-link {
+    width: calc(var(--size) + 14px);
+    height: calc(var(--size) + 14px);
+    min-width: calc(var(--size) + 14px);
+    min-height: calc(var(--size) + 14px);
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: #fff;
     border: 1px solid var(--wk-border);
     border-radius: 10px;
-    padding: 6px;
+    padding: 0;
     box-shadow: 0 1px 4px rgba(177, 30, 124, 0.06);
+}
+
+footer#siteFooter .footer-links .icon-link picture {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+}
+
+footer#siteFooter .footer-links .icon-link img {
+    display: block;
+    width: var(--size);
+    height: var(--size);
+    object-fit: contain;
 }
 
 footer#siteFooter .footer-links .icon-link:hover,
@@ -646,6 +668,12 @@ body.lightbox-open {
     color: var(--wk-secondary);
     font-weight: 700;
     white-space: nowrap;
+}
+
+.wk-history li.wk-history-current::before {
+    background: #fff;
+    border: 2.5px solid var(--wk-primary);
+    box-shadow: 0 0 0 2.5px var(--wk-soft);
 }
 
 /* ---------- レスポンシブ ---------- */
