@@ -138,7 +138,14 @@ function sanitizePrText(input) {
 
 /** Markdown テーブルセル用にバックスラッシュ・パイプ・改行・メンション等を安全にエスケープする */
 function escapeMarkdownCell(input) {
-  return sanitizePrText(input).replace(/\|/g, "\\|");
+  return String(input || "")
+    .replace(/\r?\n/g, " ")
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/!\[/g, "\\![")
+    .replace(/(^|[\s([「（【、。・/])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)/g, "$1@\u200B$2");
 }
 
 /** 構造化出典に書ける安全な https:// URL か（制御文字・空白・バックスラッシュ・ホスト無しを拒否） */
