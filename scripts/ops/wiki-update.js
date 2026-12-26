@@ -71,6 +71,7 @@ const DEFAULT_DB_PATH = process.env.RAG_DB_PATH || path.join(ROOT, "data.db");
 const VKANO_NEWS_URL = "https://vkano.jp/news";
 const MAX_FETCH_BYTES = 512 * 1024;
 const MAX_AI_ADDITIONS = 5;
+const MIN_EVIDENCE_QUOTE_LEN = 4;
 const MIN_ARCHIVE_VIDEOS_SAFETY = 100;
 
 function todayJstIso(now = new Date()) {
@@ -125,18 +126,19 @@ function stripThinkBlocks(input) {
   return s;
 }
 
-/** PR 本文用のテキストを安全化（改行・HTMLタグ/コメント・Markdown画像・GitHubメンションを無害化） */
+/** PR 本文用のテキストを安全化（改行・HTMLタグ/コメント・Markdownリンク/画像・GitHubメンション・Issue参照を無害化） */
 function sanitizePrText(input) {
   return String(input || "")
     .replace(/\r?\n/g, " ")
     .replace(/\\/g, "\\\\")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/!\[/g, "\\![")
-    .replace(/(^|[\s([「（【、。・/])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)/g, "$1@\u200B$2");
+    .replace(/\[/g, "\\[")
+    .replace(/@/g, "@\u200B")
+    .replace(/#(\d+)/g, "#\u200B$1");
 }
 
-/** Markdown テーブルセル用にバックスラッシュ・パイプ・改行・メンション等を安全にエスケープする */
+/** Markdown テーブルセル用にバックスラッシュ・パイプ・改行・メンション・リンク等を安全にエスケープする */
 function escapeMarkdownCell(input) {
   return String(input || "")
     .replace(/\r?\n/g, " ")
@@ -144,8 +146,9 @@ function escapeMarkdownCell(input) {
     .replace(/\|/g, "\\|")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/!\[/g, "\\![")
-    .replace(/(^|[\s([「（【、。・/])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)/g, "$1@\u200B$2");
+    .replace(/\[/g, "\\[")
+    .replace(/@/g, "@\u200B")
+    .replace(/#(\d+)/g, "#\u200B$1");
 }
 
 /** 構造化出典に書ける安全な https:// URL か（制御文字・空白・バックスラッシュ・ホスト無しを拒否） */
@@ -718,9 +721,18 @@ function filterAiProposals(rawParsed, { allowedUrlMap, existingRefs, todayIso = 
       continue;
     }
     const quote = normalizeWhitespace(evidenceQuote);
-    if (!quote || !sameDateRecords.some((r) => r.texts.some((t) => normalizeWhitespace(t).includes(quote)))) {
+    if (!quote || quote.length < MIN_EVIDENCE_QUOTE_LEN) {
       manualNotes.push({
-        section: `経歴（根拠の引用が${quote ? "素材に見つからない" : "ない"}ため自動反映せず）`,
+        section: `経歴（根拠の引用が${quote ? `短すぎる（${MIN_EVIDENCE_QUOTE_LEN}文字未満）` : "ない"}ため自動反映せず）`,
+        suggestion: `${date}: ${text}`,
+        sourceUrl: canonUrl,
+        evidenceQuote,
+      });
+      continue;
+    }
+    if (!sameDateRecords.some((r) => r.texts.some((t) => normalizeWhitespace(t).includes(quote)))) {
+      manualNotes.push({
+        section: "経歴（根拠の引用が素材に見つからないため自動反映せず）",
         suggestion: `${date}: ${text}`,
         sourceUrl: canonUrl,
         evidenceQuote,
@@ -850,18 +862,26 @@ async function askAiForProposals(wikiData, signals, todayIso) {
     routes,
     messages: buildAiMessages(wikiData, signals, todayIso),
     temperature: 0.1,
-    maxTokens: 1600,
+    maxTokens: 3200,
     timeoutMs: 90000,
   });
+  const finishReason = r.data?.choices?.[0]?.finish_reason || null;
+  if (finishReason === "length") {
+    const err = new Error(`AI 出力がトークン上限で途切れました (finish_reason=length, provider=${r.provider}, model=${r.model})`);
+    err.classification = "truncated";
+    err.provider = r.provider;
+    err.model = r.model;
+    throw err;
+  }
   const cleaned = stripThinkBlocks(r.content || "")
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/```\s*$/, "")
     .trim();
-  return { raw: JSON.parse(cleaned), provider: r.provider, model: r.model };
+  return { raw: JSON.parse(cleaned), provider: r.provider, model: r.model, finishReason };
 }
 
-/** wikiData の history 配列へ（年月昇順を保って）構造化エントリを追記する */
+/** wikiData の history 配列へ（年月昇順・同月内 day 昇順を保って）構造化エントリを追記する */
 function appendHistoryEntry(wikiData, { year, month, entry }) {
   let bucket = wikiData.history.find((h) => h.year === year && h.month === month);
   if (!bucket) {
@@ -871,6 +891,7 @@ function appendHistoryEntry(wikiData, { year, month, entry }) {
   }
   if (!Array.isArray(bucket.entries)) bucket.entries = [];
   bucket.entries.push(entry);
+  bucket.entries.sort((a, b) => (a.day != null ? a.day : 99) - (b.day != null ? b.day : 99));
 }
 
 /**
@@ -898,8 +919,9 @@ function applyWikiUpdates(originalData, {
         evidence: `webui/data/koinoyamaich.txt (${subscribers.latest.date}:${subscribers.latest.value})`,
       });
     }
+    const milestoneSinceDate = originalData.stats.subscribers.milestoneCheckedUntil || originalData.lastUpdated;
     const newMilestones = detectNewMilestones(subscribers.rows, next.stats.subscribers.milestones, {
-      sinceDate: originalData.lastUpdated,
+      sinceDate: milestoneSinceDate,
     });
     for (const ms of newMilestones) {
       next.stats.subscribers.milestones.push(ms.label);
@@ -979,9 +1001,12 @@ function applyWikiUpdates(originalData, {
   }
 
   if (changes.length > 0) {
-    // 他の更新が入ったタイミングで、登録者数の時点年月も最新に揃える
-    if (subscribers && subscribers.latest && subscribers.latest.asOf !== next.stats.subscribers.asOf) {
-      next.stats.subscribers.asOf = subscribers.latest.asOf;
+    // 他の更新が入ったタイミングで、登録者数の時点年月・マイルストーン確認済み日付も最新に揃える
+    if (subscribers && subscribers.latest) {
+      if (subscribers.latest.asOf !== next.stats.subscribers.asOf) {
+        next.stats.subscribers.asOf = subscribers.latest.asOf;
+      }
+      next.stats.subscribers.milestoneCheckedUntil = subscribers.latest.date;
     }
     next.lastUpdated = todayIso;
   }
@@ -990,12 +1015,19 @@ function applyWikiUpdates(originalData, {
 }
 
 /** 人間レビュー・ファクトチェック用の PR 本文を生成する */
-function buildPrBody({ todayIso, changes, manualNotes = [], rejected = [], aiMeta = null }) {
+function buildPrBody({ todayIso, changes, manualNotes = [], rejected = [], aiMeta = null, aiError = null }) {
   const lines = [];
   lines.push("## 変更概要");
   lines.push(`\`scripts/ops/wiki-update.js\` による非公式 Wiki の自動更新提案（${todayIso}）です。`);
   lines.push("誤変更防止のため **Draft PR で留めています**。内容と根拠を確認のうえ、問題なければマージしてください。");
   lines.push("");
+
+  if (aiError) {
+    lines.push("> [!WARNING]");
+    lines.push(`> 今回の実行では AI 抽出が失敗したため、決定論的データ（登録者数・アーカイブ統計等）のみ反映しています。`);
+    lines.push(`> 詳細: ${sanitizePrText(aiError.message || String(aiError))}`);
+    lines.push("");
+  }
 
   lines.push("### 自動反映した変更（ファクトチェック対象）");
   lines.push("| 種別 | 内容 | 根拠 |");
@@ -1122,6 +1154,7 @@ async function main() {
   let manualNotes = [];
   let rejected = [];
   let aiMeta = null;
+  let aiError = null;
 
   if (!opts.noAi) {
     const dbSignals = await collectDbSignals(opts.dbPath, opts.days);
@@ -1138,8 +1171,15 @@ async function main() {
         rejected = filtered.rejected;
       }
     } catch (e) {
-      // AI 失敗でも決定論的データの更新は落とさない（警告のみ）
-      console.warn(`[wiki-update] AI 抽出が失敗したため決定論的更新のみ継続: ${e.message}`);
+      // AI 失敗でも決定論的データの更新は落とさないが、summary.aiError に記録してラッパーから WARN 通知させる
+      aiError = {
+        message: String(e && e.message ? e.message : e).slice(0, 300),
+        classification: e && e.classification ? e.classification : null,
+        status: e && e.status ? e.status : null,
+        provider: e && e.provider ? e.provider : null,
+        model: e && e.model ? e.model : null,
+      };
+      console.warn(`[wiki-update] AI 抽出が失敗したため決定論的更新のみ継続: ${aiError.message}`);
     }
   }
 
@@ -1156,7 +1196,7 @@ async function main() {
   }
 
   const prBody = result.changed
-    ? buildPrBody({ todayIso, changes: result.changes, manualNotes, rejected, aiMeta })
+    ? buildPrBody({ todayIso, changes: result.changes, manualNotes, rejected, aiMeta, aiError })
     : "";
 
   const summary = {
@@ -1165,8 +1205,10 @@ async function main() {
     changesCount: result.changes.length,
     changes: result.changes,
     manualNotesCount: manualNotes.length,
+    manualNotes,
     rejectedCount: rejected.length,
     aiMeta,
+    aiError,
   };
 
   if (opts.jsonOut) {
@@ -1179,7 +1221,11 @@ async function main() {
   if (!result.changed) {
     console.log("[wiki-update] 変更なし（PR 作成不要）");
     if (manualNotes.length) {
-      console.log(`[wiki-update] 参考メモ ${manualNotes.length} 件あり（自動反映対象なし）`);
+      console.log(`[wiki-update] 参考メモ ${manualNotes.length} 件あり（自動反映対象なし）:`);
+      for (const n of manualNotes) {
+        const src = n.sourceUrl ? ` (${n.sourceUrl})` : "";
+        console.log(`  - [${n.section}] ${n.suggestion}${src}`);
+      }
     }
     return;
   }
@@ -1222,6 +1268,7 @@ module.exports = {
   fetchVkanoNews,
   collectDbSignals,
   buildAiMessages,
+  askAiForProposals,
   buildAllowedEvidenceUrls,
   filterAiProposals,
   applyWikiUpdates,

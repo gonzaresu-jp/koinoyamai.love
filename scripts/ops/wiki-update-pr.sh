@@ -36,10 +36,19 @@ send_alert() {
 
 log() { echo "[$(date '+%F %T')] $*"; }
 
-trap 'log "ERROR: ${BASH_SOURCE[0]##*/}:${LINENO} で失敗しました（rc=$?）"' ERR
+NOTIFIED_ERROR=0
 notify() {
+    if [ "$1" = "ERROR" ]; then NOTIFIED_ERROR=1; fi
     send_alert "$@" || log "WARN: Discord 通知に失敗しました（$2）"
 }
+on_err() {
+    local file="$1" line="$2" rc="$3"
+    log "ERROR: ${file}:${line} で失敗しました（rc=${rc}）"
+    if [ "$NOTIFIED_ERROR" -eq 0 ]; then
+        notify "ERROR" "Wiki-Update: 予期しない失敗" "${file}:${line} で失敗しました（rc=${rc}）。ログを確認してください。"
+    fi
+}
+trap 'on_err "${BASH_SOURCE[0]##*/}" "$LINENO" "$?"' ERR
 
 WORK_PARENT=""
 WORKTREE=""
@@ -128,6 +137,24 @@ if ! "$NODE_BIN" "$WORKTREE/scripts/ops/wiki-update.js" \
     log "ERROR: wiki-update.js の実行に失敗しました。PR は作成しません。"
     notify "ERROR" "Wiki-Update: 更新処理失敗" "wiki-update.js の実行に失敗したため PR 作成を中止しました。"
     exit 1
+fi
+
+# AI 抽出が失敗していた場合（モデル廃止 410・出力途切れ等）は、更新有無にかかわらず WARN 通知する
+if [ -f "$SUMMARY_FILE" ]; then
+    AI_ERR_MSG=$("$NODE_BIN" -e '
+const fs = require("fs");
+try {
+  const s = JSON.parse(fs.readFileSync(0, "utf8"));
+  if (s && s.aiError && s.aiError.message) {
+    const meta = [s.aiError.classification, s.aiError.status, s.aiError.provider, s.aiError.model].filter(Boolean).join("/");
+    console.log(meta ? `[${meta}] ${s.aiError.message}` : s.aiError.message);
+  }
+} catch (_) {}
+' < "$SUMMARY_FILE" 2>/dev/null || true)
+    if [ -n "$AI_ERR_MSG" ]; then
+        log "WARN: AI 抽出に失敗しました: $AI_ERR_MSG"
+        notify "WARN" "Wiki-Update: AI 抽出失敗" "AI 抽出が失敗しました（モデル設定やトークン上限を確認してください）:\\n$AI_ERR_MSG"
+    fi
 fi
 
 if git diff --quiet -- webui/pages/wiki-data.json webui/wiki.html; then

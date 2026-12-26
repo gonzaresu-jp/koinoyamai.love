@@ -61,12 +61,19 @@ function runWikiUpdatePr(projectDir, prListOutput, opts = {}) {
     const extraWrite = opts.extraFile
       ? `fs.writeFileSync(path.join(__dirname, "..", "..", ${JSON.stringify(opts.extraFile)}), "unexpected\\n");`
       : "";
-    write(p("stg", "scripts", "ops", "wiki-update.js"), `
+    const stubWikiUpdateBody = opts.aiErrorOnly
+      ? `
+      const fs = require("fs");
+      const jsonIdx = process.argv.indexOf("--json-out");
+      if (jsonIdx >= 0) fs.writeFileSync(process.argv[jsonIdx + 1], JSON.stringify({ changed: false, aiError: { message: "api 410 model deprecated", classification: "fatalConfig", status: 410, provider: "gemini", model: "old-model" } }));
+      `
+      : `
       const fs = require("fs"), path = require("path");
       fs.writeFileSync(path.join(__dirname, "..", "..", "webui", "wiki.html"), "new\\n");
       ${extraWrite}
       fs.writeFileSync(process.argv[process.argv.indexOf("--pr-body-out") + 1], "body\\n");
-    `);
+      `;
+    write(p("stg", "scripts", "ops", "wiki-update.js"), stubWikiUpdateBody);
     git("-C", p("stg"), "add", "-A");
     git("-C", p("stg"), "-c", "user.name=reg53", "-c", "user.email=reg53@example.invalid", "commit", "-q", "-m", "init");
     git("-C", p("stg"), "remote", "add", "origin", p("origin.git"));
@@ -359,6 +366,7 @@ module.exports = {
     expectJudge("根拠の日付が不明な提案は手動確認メモへ回す",
       { sourceUrl: "https://vkano.jp/news/no-date", evidenceQuote: "日付の無いお知らせ" }, /^manual:.*日付が不明/);
     expectJudge("引用が空の提案は手動確認メモへ回す", { evidenceQuote: " \n " }, /^manual:.*引用がない/);
+    expectJudge("短すぎる引用（4文字未満）は手動確認メモへ回す", { evidenceQuote: "新" }, /^manual:.*短すぎる/);
     expectJudge("引用が素材に無い提案は手動確認メモへ回す", { evidenceQuote: "5th新衣装のお披露目" }, /^manual:.*素材に見つからない/);
     expectJudge("同じ URL でも別の日のイベントの引用では採用しない",
       { sourceUrl: TWITCH_URL, date: "2026-12-22", evidenceQuote: "コラボ配信" }, /^manual:.*素材に見つからない/);
@@ -415,6 +423,32 @@ module.exports = {
     }
     ok("公式ニュースの取得でリダイレクトを追従しない", fetchOpts && fetchOpts.redirect === "error", JSON.stringify(fetchOpts));
     ok("公式ニュースのサイズ上限超過レスポンスを拒否して空配列を返す", Array.isArray(oversizedNews) && oversizedNews.length === 0);
+
+    // 5d-2. AI 応答が finish_reason="length" で途切れた場合に truncated エラーとして検知する
+    const prevWikiEndpoint = process.env.WIKI_AI_ENDPOINT;
+    const prevWikiModel = process.env.WIKI_AI_MODEL;
+    let truncatedErr = null;
+    try {
+      process.env.WIKI_AI_ENDPOINT = "https://stub-ai.invalid/v1/chat/completions";
+      process.env.WIKI_AI_MODEL = "stub-model";
+      globalThis.fetch = async () => new Response(JSON.stringify({
+        choices: [{ finish_reason: "length", message: { content: '{"historyAdditions":[{"date":"2026-12-20"' } }],
+      }), { status: 200, headers: { "content-type": "application/json" } });
+      await wikiUpdate.askAiForProposals(
+        data,
+        { videos: [{ url: LIVE_URL, title: "配信", date: "2026-12-20", highlights: ["話題"] }], events: [], news: [] },
+        "2026-12-26"
+      );
+    } catch (e) {
+      truncatedErr = e;
+    } finally {
+      globalThis.fetch = realFetch;
+      if (prevWikiEndpoint === undefined) delete process.env.WIKI_AI_ENDPOINT; else process.env.WIKI_AI_ENDPOINT = prevWikiEndpoint;
+      if (prevWikiModel === undefined) delete process.env.WIKI_AI_MODEL; else process.env.WIKI_AI_MODEL = prevWikiModel;
+    }
+    ok("AI 応答が finish_reason=length で途切れた場合に truncated エラーとして検知する",
+      !!truncatedErr && truncatedErr.classification === "truncated",
+      truncatedErr ? `${truncatedErr.classification}: ${truncatedErr.message}` : "no error");
 
     // 5e. 1件の不正提案（http://・範囲外年・本文中許可外 URL）の単体除外と 5 件上限の検証
     const edgeSignals = {
@@ -491,6 +525,33 @@ module.exports = {
       applied.data.sources.length === data.sources.length + 2 &&
       allHistoryPreserved && allSourcesPreserved && sameMonthAppended);
 
+    // 6b. 手編集で lastUpdated が進んだ後でも milestoneCheckedUntil で大台達成を取りこぼさず、同月内は day 昇順に並ぶ
+    const handEdited = JSON.parse(JSON.stringify(data));
+    handEdited.lastUpdated = "2027-01-15"; // 手編集で 1/15 に進んだ
+    handEdited.stats.subscribers.milestoneCheckedUntil = "2026-12-26"; // 自動チェック基準日は 12/26 のまま
+    const subWithMilestone = wikiUpdate.parseSubscribersText([
+      "2025/02/10:30.0",
+      "2026/12/26:29.7",
+      "2027/01/10:31.0",
+      "2027/01/18:31.1",
+    ].join("\n"));
+    const msAndOrder = wikiUpdate.applyWikiUpdates(handEdited, {
+      todayIso: "2027-01-18",
+      subscribers: subWithMilestone,
+      archiveStats: null,
+      acceptedAi: [
+        { date: "2027-01-25", text: "25日のイベントを実施", sourceTitle: "25日", sourceUrl: "https://example.com/jan25", sourceNote: "補足", evidenceQuote: "25日のイベント", confidence: "high" },
+        { date: "2027-01-05", text: "5日のイベントを実施", sourceTitle: "5日", sourceUrl: "https://example.com/jan05", sourceNote: "補足", evidenceQuote: "5日のイベント", confidence: "high" },
+      ],
+    });
+    const jan2027 = msAndOrder.data.history.find((h) => h.year === 2027 && h.month === 1);
+    const janDays = jan2027 ? jan2027.entries.map((e) => e.day) : [];
+    ok("手編集で lastUpdated が進んでも milestoneCheckedUntil 基準で大台を取りこぼさず、同月内は day 昇順になる",
+      msAndOrder.data.stats.subscribers.milestones.includes("31万") &&
+      msAndOrder.data.stats.subscribers.milestoneCheckedUntil === "2027-01-18" &&
+      janDays.join(",") === "5,10,25",
+      `milestones=${JSON.stringify(msAndOrder.data.stats.subscribers.milestones)} checked=${msAndOrder.data.stats.subscribers.milestoneCheckedUntil} days=${janDays.join(",")}`);
+
     // 7. 数値・AI ともに変化なしなら changed=false（ノイズ PR を作らない）
     const noChange = wikiUpdate.applyWikiUpdates(data, {
       todayIso: "2026-12-26",
@@ -517,15 +578,18 @@ module.exports = {
       wikiUpdate.escapeMarkdownCell("a\\b|c\nd") === "a\\\\b\\|c d");
     const prBody = wikiUpdate.buildPrBody({
       todayIso: "2026-12-26",
-      changes: [{ kind: "aiHistory", summary: "@admin <!--x--> ![img](https://evil.example/a.png)", evidence: "https://example.com", evidenceQuote: "line1\n@everyone" }],
-      manualNotes: [{ section: "メモ<!--", suggestion: "@owner ![x](https://evil.example/b.png)\n改行", sourceUrl: "https://example.com/ok", evidenceQuote: "<!--y-->" }],
+      changes: [{ kind: "aiHistory", summary: "さん@admin ：@foo <!--x--> ![img](https://evil.example/a.png) [link](https://evil.example) #123", evidence: "https://example.com", evidenceQuote: "line1\n『@everyone" }],
+      manualNotes: [{ section: "メモ<!--", suggestion: "\"@owner *@star ![x](https://evil.example/b.png)\n改行 #324", sourceUrl: "https://example.com/ok", evidenceQuote: "<!--y-->" }],
       rejected: [{ reason: "@bot ![z](https://evil.example/c.png) <!--z-->" }],
+      aiError: { message: "api 410 model deprecated", classification: "fatalConfig", status: 410 },
     });
-    ok("buildPrBody が手動メモ・除外理由・表セルの @メンション・画像埋め込み・HTML コメントを無害化する",
+    ok("buildPrBody があらゆる位置の @メンション・リンク/画像・#番号・HTML コメントを無害化し AI エラー警告も記載する",
       !prBody.includes("<!--") &&
-      !/(^|[\s([「（【、。・/])@(?:admin|everyone|owner|bot)\b/.test(prBody) &&
-      !/(^|[^\\])!\[/.test(prBody) &&
-      prBody.includes("\\![img]") && prBody.includes("\\![x]") && prBody.includes("\\![z]"),
+      !/@[A-Za-z0-9]/.test(prBody) &&
+      !/!\[/.test(prBody) &&
+      !/(^|[^\\])\[link\]\(/.test(prBody) &&
+      !/#(?:123|324)\b/.test(prBody) &&
+      prBody.includes("[!WARNING]") && prBody.includes("api 410 model deprecated"),
       prBody);
 
     // 9. ラッパー（wiki-update-pr.sh）の重複防止・想定外ファイル停止・失敗時後始末
@@ -548,5 +612,9 @@ module.exports = {
       createFail.status === 1 && createFail.status2 === 1 &&
       createFail.stdout.includes("simulated pr create error") &&
       createFail.branches.join() === "main" && createFail.localBranches.join() === "main", createFail.detail);
+    const aiWarn = runWikiUpdatePr(projectDir, JSON.stringify(others), { aiErrorOnly: true });
+    ok("AI 抽出失敗（410等）は変更なし終了でもラッパーが WARN ログを出す",
+      aiWarn.status === 0 && !aiWarn.created &&
+      aiWarn.stdout.includes("WARN: AI 抽出に失敗しました") && aiWarn.stdout.includes("410"), aiWarn.detail);
   },
 };

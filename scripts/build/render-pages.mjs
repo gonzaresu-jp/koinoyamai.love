@@ -268,6 +268,9 @@ export function validateWikiData(data) {
   }
   if (typeof sub.unit !== "string" || !sub.unit) throw new Error("wiki-data.json.stats.subscribers.unit: 非空文字列であること");
   if (typeof sub.asOf !== "string" || !sub.asOf) throw new Error("wiki-data.json.stats.subscribers.asOf: 非空文字列であること");
+  if (sub.milestoneCheckedUntil != null && !isValidIsoDate(sub.milestoneCheckedUntil)) {
+    throw new Error(`wiki-data.json.stats.subscribers.milestoneCheckedUntil: 実在する YYYY-MM-DD であること（値: ${sub.milestoneCheckedUntil}）`);
+  }
   if (!Array.isArray(sub.milestones) || !sub.milestones.every((x) => typeof x === "string" && x)) {
     throw new Error("wiki-data.json.stats.subscribers.milestones: 文字列配列であること");
   }
