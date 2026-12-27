@@ -44,6 +44,12 @@ footer#siteFooter {
     padding: 24px 16px 28px;
 }
 
+@media (max-width: 680px) {
+    footer#siteFooter {
+        padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+    }
+}
+
 footer#siteFooter > p {
     background: var(--wk-soft-2);
     color: var(--wk-secondary);

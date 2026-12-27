@@ -1781,6 +1781,12 @@ body.lightbox-open .mai-scroll-top {
   border-radius: 16px;
 }
 
+@media (max-width: 680px) {
+  footer#siteFooter {
+    padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 @media (max-width: 600px) {
   .mai-scroll-top {
     --mai-circle: 64px;
@@ -1815,6 +1821,16 @@ body.lightbox-open .mai-scroll-top {
     opacity: 1 !important;
     filter: none !important;
     transform: none !important;
+  }
+
+  .mai-scroll-top:hover,
+  .mai-scroll-top:active,
+  .mai-scroll-top:hover .mai-scroll-top-img {
+    transform: none;
+  }
+
+  .mai-scroll-top:hover .mai-scroll-top-arrow {
+    transform: translateX(-50%);
   }
 }
 
