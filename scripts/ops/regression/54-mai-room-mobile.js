@@ -32,11 +32,10 @@ module.exports = {
     ok("撮影しただけでは共有の画面を開かない（保存ボタンから開く）",
       shot.includes("mai-room_") && !/navigator\.(share|canShare)/.test(shot) && js.includes("navigator.share(") && html.includes('id="keep"'));
 
-    // 3. 横画面
-    ok("入室時に横画面へ固定し、できない機種には縦画面の間だけ案内を出す",
-      /screen\.orientation\.lock\([`"']landscape[`"']\)/.test(js) && html.includes('id="turn"')
-        && /@media \(orientation:landscape\)\{#turn\{display:none\}\}/.test(css)
-        && JSON.parse(read("app.webmanifest")).orientation === "landscape");
+    // 3. 画面の向き。縦でも横でも使えるように、向きを固定せず、横向きにする案内も出さない（固定できる機種とできない機種で見え方を分けない）
+    ok("縦画面でも横画面でも使える（向きを固定しない）",
+      !/orientation\.lock\b/.test(js) && !html.includes('id="turn"') && !css.includes("#turn")
+        && JSON.parse(read("app.webmanifest")).orientation === "any");
 
     // 4. 鏡。面の向きをそろえる処理（法線の属性 _nrm を書き換える）が入っている
     ok("鏡の面の向きをそろえてから描く", /_nrm:(\w+)[\s\S]{0,700}?\b\1\.setXYZ\(/.test(js));
