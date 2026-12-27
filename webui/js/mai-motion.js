@@ -73,12 +73,12 @@
     img.decoding = 'async';
     img.draggable = false;
 
-    const badge = document.createElement('span');
-    badge.className = 'mai-scroll-top-badge';
-    badge.setAttribute('aria-hidden', 'true');
-    badge.innerHTML = '<i class="fa-solid fa-arrow-up"></i>TOP';
+    const label = document.createElement('span');
+    label.className = 'mai-scroll-top-label';
+    label.setAttribute('aria-hidden', 'true');
+    label.textContent = 'TOP';
 
-    btn.append(img, badge);
+    btn.append(img, label);
 
     document.body.appendChild(btn);
 
@@ -86,6 +86,14 @@
     const updateVisibility = () => {
       const y = window.scrollY || window.pageYOffset || 0;
       btn.classList.toggle('is-visible', y > 320);
+
+      // フッターが画面内に入ったらフッター上端の上へ押し上げ、文字やリンクへの重なりを防ぐ
+      const footer = document.getElementById('siteFooter') || document.querySelector('footer');
+      if (footer) {
+        const rect = footer.getBoundingClientRect();
+        const overlap = window.innerHeight - rect.top;
+        btn.style.setProperty('--mai-top-lift', overlap > 0 ? `${Math.round(overlap)}px` : '0px');
+      }
       ticking = false;
     };
 
@@ -96,6 +104,7 @@
     };
 
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
     updateVisibility();
 
     btn.addEventListener('click', () => {
