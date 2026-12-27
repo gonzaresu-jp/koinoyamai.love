@@ -22,6 +22,12 @@ http {
         100.64.0.0/10       "${TAILNET_ADMIN_SECRET}";
         fd7a:115c:a1e0::/48 "${TAILNET_ADMIN_SECRET}";
     }
+    # まいちゃんのお部屋（/mai-room/）のみ AR フロントカメラ撮影向けに同一オリジンのカメラを許可する。
+    # その他の全ページは従来どおり camera=() で禁止する。
+    map $uri $mai_permissions_policy {
+        ~^/mai-room(/|$) "geolocation=(), camera=(self), microphone=()";
+        default          "geolocation=(), camera=(), microphone=()";
+    }
     include /etc/nginx/mai-test.conf;
     include /etc/nginx/media.conf;
     include /etc/nginx/discord.conf;
@@ -628,7 +634,7 @@ server {
 
     add_header Referrer-Policy "no-referrer" always;
 
-    add_header Permissions-Policy "geolocation=(), camera=(), microphone=()" always;
+    add_header Permissions-Policy $mai_permissions_policy always;
     
     # ---- Security hardening extras ----
 server_tokens off;
@@ -1051,7 +1057,7 @@ server {
 
     add_header Referrer-Policy "no-referrer" always;
 
-    add_header Permissions-Policy "geolocation=(), camera=(), microphone=()" always;
+    add_header Permissions-Policy $mai_permissions_policy always;
     
     # ---- Security hardening extras ----
 server_tokens off;
