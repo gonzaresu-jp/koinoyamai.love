@@ -189,6 +189,25 @@ module.exports = {
       /map \$arg_q \$mai_archive_robots/.test(prodTmpl) &&
       /add_header X-Robots-Tag \$mai_archive_robots always;/.test(prodSection));
 
+    // Permissions-Policy: /mai-room/ のみ camera=(self) を許可し、その他は camera=() を維持する（#338）
+    const permMapMatch = prodTmpl.match(/map \$uri \$mai_permissions_policy\s*\{([^}]*)\}/);
+    const permMapIdx = prodTmpl.indexOf("map $uri $mai_permissions_policy");
+    const testIncIdx = prodTmpl.indexOf("include /etc/nginx/mai-test.conf;");
+    const permEntries = (permMapMatch?.[1] || "")
+      .split(/\r?\n/)
+      .map((l) => l.replace(/#.*$/, "").trim())
+      .filter(Boolean);
+    const permCamAllow = permEntries.filter((l) => /camera=\(self\)/.test(l));
+    const permDefaultOk = permEntries.some((l) => /^default\s+"geolocation=\(\), camera=\(\), microphone=\(\)";$/.test(l));
+    const permMaiRoomOk = permEntries.length === 2 && permCamAllow.length === 1
+      && /^~\^\/mai-room\(\/\|\$\)\s+"geolocation=\(\), camera=\(self\), microphone=\(\)";$/.test(permCamAllow[0]);
+    const snippetPermOk = /^\s*add_header\s+Permissions-Policy\s+\$mai_permissions_policy\s+always;\s*$/m.test(cspTmpl);
+    const prodServerPermLines = prodSection.split(/\r?\n/).filter((l) => /^\s*add_header\s+Permissions-Policy\b/.test(l));
+    const prodServerPermOk = prodServerPermLines.length > 0 && prodServerPermLines.every((l) => /^\s*add_header\s+Permissions-Policy\s+\$mai_permissions_policy\s+always;\s*$/.test(l));
+    ok("nginx Permissions-Policy は /mai-room/ のみ camera=(self) を許可し他は camera=() を維持する",
+      permMapIdx !== -1 && testIncIdx !== -1 && permMapIdx < testIncIdx && permMaiRoomOk && permDefaultOk && snippetPermOk && prodServerPermOk,
+      permEntries.join(" | "));
+
     const wavePhp = fs.readFileSync(path.join(webuiDir, "wave.html") /* 静的化済み: wave.php は生成物を返すだけ */, "utf8");
     const pixiIdx = wavePhp.indexOf("pixi.min.js");
     const unsafeEvalIdx = wavePhp.indexOf("@pixi/unsafe-eval@7.4.0");

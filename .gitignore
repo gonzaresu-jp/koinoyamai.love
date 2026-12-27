@@ -205,7 +205,8 @@ workers/report/node_modules/
 workers/report/.wrangler/
 workers/report/.dev.vars
 
-# ---------- まいちゃんのお部屋の3Dデータ ----------
+# ---------- まいちゃんのお部屋の3Dデータ・BGM ----------
 # この公開リポジトリには入れず、サーバーへ直接置く（理由と手順は webui/mai-room/README.md）
 /webui/mai-room/models/
+/webui/mai-room/audio/
 /private/mai-room/

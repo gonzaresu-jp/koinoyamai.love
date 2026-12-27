@@ -16,13 +16,14 @@
 | 置く物（`koinoyamai-web` で作る） | 置き場所 | 中身 |
 |---|---|---|
 | `dist-site/models/` | `webui/mai-room/models/` | 部屋。だれでも受け取れるが、鍵が無いと開けない |
+| `dist-site/audio/` | `webui/mai-room/audio/` | BGM（`bgm.mp3`）。第三者著作物のため公開リポジトリに入れず直接配置（無くてもお部屋自体は動く） |
 | `dist-vault/` | `private/mai-room/`（`MAI_ROOM_VAULT` で変更可） | まいちゃんと、すべての鍵。**`webui/` の下には絶対に置かない** |
 
 公開する時は、2つを置く → ページ本体とサーバーの部品を反映する → `/mai-room/` を開いて確かめる、の順にします。
 - 鍵とファイル名は `build:site` のたびに新しくなります。**2つは必ず同じ回の組で使い、更新する時は前の `.bin` を残さず消します**（`rsync --delete` など。組が違うと開けません）。
 - 差し替える順番: 新しい `.bin` を2か所とも置く → `vault.json` を別名で置いてから `mv` で入れ替える → 前の `.bin` を消す。`vault.json` を消すと、すぐに配布が止まります。
 - 検証環境（staging）で見る時は、そちらの作業ツリーにも同じ2つを置きます。**本番以外（`NODE_ENV=production` でない時）は、管理者ログインが無いとデータを渡しません。**
-- 権限: `webui/mai-room/models/` は nginx が読めるようにします（ディレクトリ 755・ファイル 644）。`private/mai-room/` は Node を動かすユーザーだけが読めるようにします（700・600）。
+- 権限: `webui/mai-room/models/` と `webui/mai-room/audio/` は nginx が読めるようにします（ディレクトリ 755・ファイル 644）。`private/mai-room/` は Node を動かすユーザーだけが読めるようにします（700・600）。
 - `git clean -x` はどちらも消すので実行しません。
 
 ## 守り方と限界
@@ -35,6 +36,6 @@
 
 ## 権利
 
-`models/` と `img/` のデータ（3Dモデル・部屋・動き・画像）は、このリポジトリの MIT License の**対象外**です。
-無断での再配布・改変・別の用途への利用はできません（3Dモデル「恋乃夜まい」の作者: 優月）。
+`models/`・`img/`・`audio/` のデータ（3Dモデル・部屋・動き・画像・BGM）は、このリポジトリの MIT License の**対象外**です。
+無断での再配布・改変・別の用途への利用はできません（3Dモデル「恋乃夜まい」の作者: 優月 / BGM: "Somewhere" — Music by Khaim https://www.khaimmusic.com/）。
 使っているライブラリのライセンスは `licenses.txt` にあります。
