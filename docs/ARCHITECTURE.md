@@ -244,7 +244,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `firebase-messaging-sw.js` | FCM バックグラウンド通知用SW（サイトルート `/firebase-messaging-sw.js` に置く）。**現在 apps 側は `/service-worker.js` を登録しており、この SW は未登録・未使用**（2026-10-20 追跡漏れの発見時に git 追跡対象へ） |
 | `manifest.json` | PWA manifest |
 | `mai-room/` | **まいちゃんのお部屋**（`/mai-room/`。ブラウザで歩ける 3D の部屋。three.js）。別リポジトリ `koinoyamai-web`（非公開）で組み立てた**生成物**なので直接編集しない（写し方と権利は `webui/mai-room/README.md`）。3Dデータの鍵だけ `/api/mai-room/*` から受け取る（まいちゃんのデータは `private/mai-room/`、Git 管理外）。nginx の専用 location も無い（`location` 共通の `index index.html` で配信）。本番 CSP のまま動く。3Dデータ（`models/`）は Git に入れず（`.gitignore`）、サーバーへ直接置く。無いとお部屋は開けない。モデル等のデータは MIT License の対象外。専用の `app.webmanifest`（scope は `/mai-room/`）を持つ |
-| `llms.txt` | AI エージェント向け案内板（公開 API・主要ページ一覧。Wiki は仮公開のため除外） |
+| `llms.txt` | AI エージェント向け案内板（公開 API・主要ページ一覧。Wiki は `/wiki.md` 等の別途対応まで除外） |
 
 - **静的ページ生成（脱 PHP、2026-11-29 完了）**: php-fpm を止めるため、PHP ページをビルド時の静的 HTML へ移した。
   全公開ページが静的配信になり、php-fpm は停止・disable 済み（`AGENTS.md §5.1`）。
@@ -260,10 +260,10 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
   - 移行の手順: (1) `pages/` に移して `<name>.php` を生成物を `readfile` する stub にする（nginx 変更なしで切替）→
     (2) nginx の向き先を `.html` にし、`.php` 直リンクを 301 → (3) nginx 反映後に stub を削除。info（2026-12-08 に `/guide/` へ統合）/ future / status /
     test / twitter-media / wave / guide / wiki は (3) まで完了（2026-11-29）。
-  - **nginx は静的化済みページを `.html` へ向ける**（`/guide/` 等は `try_files … /<name>.html`、URL が `.php` の
-    `/wave.php` `/wiki.php` は完全一致 location で `.html` へ rewrite。本番 1717 と staging）。回帰テスト [21] が
+  - **nginx は静的化済みページを `.html` へ向ける**（`/guide/` 等は `try_files … /<name>.html`、アセット用実ディレクトリを持つ
+    `/wiki/` は `location = /wiki/` で `/wiki.html` へ、URL が `.php` の `/wave.php` は完全一致 location で `.html` へ rewrite。本番 1717 と staging）。回帰テスト [21] が
     「静的化済みページを `.php` へ流していない」ことを検査する。**ページを静的化したら nginx の向き先も変える**。
-  - 静的化済みページの `.php` 直リンク（`/guide.php` 等。URL 自体が `.php` の wave / wiki は除く）は、完全一致
+  - 静的化済みページの `.php` 直リンク（`/guide.php`・`/wiki.php` 等。URL 自体が `.php` の wave は除く）は、完全一致
     location で正規 URL へ **301**（`return 301 /<name>/$is_args$args;`）。これも [21] が検査するので、
     **ページを静的化したら 301 も足す**。
   - `.php` の stub は、nginx の反映（`scripts/nginx/deploy.sh`）を確認してから削除する

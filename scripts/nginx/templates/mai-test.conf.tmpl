@@ -78,8 +78,8 @@ server {
     # 静的化済み（脱 PHP）: URL は .php のまま（canonical）で、生成物の .html を返す。
     # 完全一致 location は正規表現の .php location より優先される。
     location = /wave.php { rewrite ^ /wave.html last; }
-    location = /wiki.php { rewrite ^ /wiki.html last; }
     # .php の直リンク（旧 URL・ブックマーク）は正規 URL へ 301。.php の stub を消しても 404 にしない
+    location = /wiki.php { return 301 /wiki/$is_args$args; }
     location = /info.php { return 301 /guide/$is_args$args; }
     location = /recap.php { return 301 /recap/$is_args$args; }
     location = /test.php { return 301 /test/$is_args$args; }
@@ -201,6 +201,14 @@ server {
         # 静的化済み（脱 PHP）: webui/privacy.html（scripts/build/render-pages.mjs が生成）
         index privacy.html;
         try_files $uri $uri/ /privacy.html;
+    }
+
+    location = /wiki { return 301 /wiki/$is_args$args; }
+    location = /wiki/ {
+        # 静的化済み（脱 PHP）: webui/wiki.html（webui/wiki/ は画像・動画アセット用ディレクトリのため
+        # prefix location で try_files $uri/ を使うと実ディレクトリに吸われて 403/404 になる。
+        # 完全一致で /wiki.html へ内部 rewrite し、/wiki/<ファイル> は既存の静的配信へ流す）
+        rewrite ^ /wiki.html last;
     }
 
     location / {

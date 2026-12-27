@@ -17,6 +17,14 @@
     <priority>0.9</priority>
   </url>
 
+  <!-- 恋乃夜まい 非公式 wiki -->
+  <url>
+    <loc>https://koinoyamai.love/wiki/</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+
   <!-- 使い方・このサービスについて（SEO用コンテンツページ） -->
   <url>
     <loc>https://koinoyamai.love/guide/</loc>
