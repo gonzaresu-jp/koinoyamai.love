@@ -64,6 +64,14 @@
     btn.setAttribute('aria-label', 'ページ上部へ戻る');
     btn.title = 'ページ上部へ戻る';
 
+    const circle = document.createElement('span');
+    circle.className = 'mai-scroll-top-circle';
+    circle.setAttribute('aria-hidden', 'true');
+
+    const clip = document.createElement('span');
+    clip.className = 'mai-scroll-top-clip';
+    clip.setAttribute('aria-hidden', 'true');
+
     const img = document.createElement('img');
     img.className = 'mai-scroll-top-img';
     img.src = '/scroll-top-mai.webp';
@@ -72,13 +80,14 @@
     img.height = 280;
     img.decoding = 'async';
     img.draggable = false;
+    clip.appendChild(img);
 
     const label = document.createElement('span');
     label.className = 'mai-scroll-top-label';
     label.setAttribute('aria-hidden', 'true');
     label.textContent = 'TOP';
 
-    btn.append(img, label);
+    btn.append(circle, clip, label);
 
     document.body.appendChild(btn);
 

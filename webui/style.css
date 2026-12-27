@@ -1644,61 +1644,92 @@ footer .footer-links {
   transform: none;
 }
 
-/* ページ上部へ戻るボタン（丸枠＋恋乃夜まい透過素材＋TOP） */
+/* ページ上部へ戻るボタン（丸枠に下半分を収め、挙げた手が飛び出す＋頭上にTOP） */
 .mai-scroll-top {
+  --mai-circle: 78px;
+  --mai-r: 39px;
   position: fixed;
-  right: 18px;
-  bottom: calc(20px + var(--mai-top-lift, 0px) + env(safe-area-inset-bottom, 0px));
+  right: 14px;
+  bottom: calc(18px + var(--mai-top-lift, 0px) + env(safe-area-inset-bottom, 0px));
   z-index: 900;
-  width: 76px;
-  height: 76px;
-  padding: 5px 4px 7px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(177, 30, 124, 0.16);
-  background: #fff;
-  color: #6b2d4a;
-  box-shadow:
-    0 8px 22px -4px rgba(84, 34, 62, 0.22),
-    0 2px 6px rgba(0, 0, 0, 0.08),
-    0 1px 0 rgba(255, 255, 255, 0.96) inset;
+  width: 88px;
+  height: 108px;
+  padding: 0;
+  border: none;
+  background: transparent;
   cursor: pointer;
-  overflow: hidden;
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 1px;
+  display: block;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
   opacity: 0;
   filter: blur(8px);
-  transform: translateY(18px) scale(0.88);
+  transform: translateY(20px) scale(0.9);
   pointer-events: none;
   transition:
     opacity 0.34s var(--ease-mai),
     filter 0.34s var(--ease-mai),
-    transform 0.34s var(--ease-mai),
-    border-color 0.2s ease,
-    box-shadow 0.25s ease;
+    transform 0.34s var(--ease-mai);
+}
+
+.mai-scroll-top-circle {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--mai-circle);
+  height: var(--mai-circle);
+  border-radius: 50%;
+  border: 1.5px solid rgba(177, 30, 124, 0.24);
+  background: #fff;
+  box-shadow:
+    0 8px 22px -4px rgba(177, 30, 124, 0.24),
+    0 2px 6px rgba(0, 0, 0, 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.96) inset;
+  box-sizing: border-box;
+  pointer-events: none;
+  transition: border-color 0.2s ease, box-shadow 0.25s ease;
+}
+
+.mai-scroll-top-clip {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image:
+    radial-gradient(circle calc(var(--mai-r) - 1.5px) at var(--mai-r) calc(100% - var(--mai-r)), #000 98%, transparent 100%),
+    linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--mai-r)), transparent calc(100% - var(--mai-r)));
+  mask-image:
+    radial-gradient(circle calc(var(--mai-r) - 1.5px) at var(--mai-r) calc(100% - var(--mai-r)), #000 98%, transparent 100%),
+    linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--mai-r)), transparent calc(100% - var(--mai-r)));
 }
 
 .mai-scroll-top-img {
+  position: absolute;
+  left: 8px;
+  bottom: 0;
   display: block;
   width: auto;
-  height: 50px;
-  margin-left: 3px;
+  height: 104px;
   pointer-events: none;
   transition: transform 0.25s var(--ease-mai);
 }
 
 .mai-scroll-top-label {
-  display: block;
-  font-size: 0.72rem;
+  position: absolute;
+  left: 36px;
+  bottom: 80px;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(177, 30, 124, 0.2);
+  box-shadow: 0 2px 8px rgba(177, 30, 124, 0.16);
+  font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.06em;
-  line-height: 1;
+  line-height: 1.1;
   color: #6b2d4a;
+  pointer-events: none;
+  transition: transform 0.25s var(--ease-mai), color 0.2s ease, border-color 0.2s ease;
 }
 
 .mai-scroll-top.is-visible {
@@ -1715,10 +1746,13 @@ body.lightbox-open .mai-scroll-top {
 }
 
 .mai-scroll-top:hover {
-  border-color: rgba(177, 30, 124, 0.42);
-  transform: translateY(-4px) scale(1.05);
+  transform: translateY(-5px) scale(1.04);
+}
+
+.mai-scroll-top:hover .mai-scroll-top-circle {
+  border-color: rgba(177, 30, 124, 0.5);
   box-shadow:
-    0 12px 26px -4px rgba(177, 30, 124, 0.3),
+    0 12px 26px -4px rgba(177, 30, 124, 0.34),
     0 4px 10px rgba(0, 0, 0, 0.1);
 }
 
@@ -1726,31 +1760,42 @@ body.lightbox-open .mai-scroll-top {
   transform: translateY(-2px);
 }
 
+.mai-scroll-top:hover .mai-scroll-top-label {
+  color: var(--color-primary, #B11E7C);
+  border-color: rgba(177, 30, 124, 0.45);
+  transform: translateX(-50%) translateY(-2px);
+}
+
 .mai-scroll-top:active {
-  transform: translateY(0) scale(0.95);
+  transform: translateY(-1px) scale(0.95);
 }
 
 .mai-scroll-top:focus-visible {
   outline: 3px solid var(--color-primary, #B11E7C);
-  outline-offset: 3px;
+  outline-offset: 4px;
+  border-radius: 16px;
 }
 
 @media (max-width: 600px) {
   .mai-scroll-top {
-    right: 12px;
-    bottom: calc(14px + var(--mai-top-lift, 0px) + env(safe-area-inset-bottom, 0px));
-    width: 62px;
-    height: 62px;
-    padding: 4px 3px 6px;
+    --mai-circle: 64px;
+    --mai-r: 32px;
+    right: 10px;
+    bottom: calc(12px + var(--mai-top-lift, 0px) + env(safe-area-inset-bottom, 0px));
+    width: 72px;
+    height: 90px;
   }
 
   .mai-scroll-top-img {
-    height: 40px;
-    margin-left: 2px;
+    left: 7px;
+    height: 85px;
   }
 
   .mai-scroll-top-label {
-    font-size: 0.62rem;
+    left: 29px;
+    bottom: 66px;
+    padding: 1px 6px;
+    font-size: 0.6rem;
   }
 }
 
