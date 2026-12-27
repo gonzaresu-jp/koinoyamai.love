@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "lastUpdated": "2026-12-26",
+  "lastUpdated": "2026-12-27",
   "stats": {
     "subscribers": {
       "value": "29.7",
       "unit": "万人",
       "asOf": "2026年12月",
-      "milestoneCheckedUntil": "2026-12-26",
+      "milestoneCheckedUntil": "2026-12-27",
       "milestones": [
         "10万",
         "27万",
@@ -15,7 +15,7 @@
       ]
     },
     "archive": {
-      "videoCountText": "約820本",
+      "videoCountText": "約810本",
       "totalHoursText": "2,000時間以上",
       "asmrRatioText": "約4割",
       "asOf": "2026年12月"
