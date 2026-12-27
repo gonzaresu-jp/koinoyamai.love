@@ -85,9 +85,9 @@
     const arrow = document.createElement('span');
     arrow.className = 'mai-scroll-top-arrow';
     arrow.setAttribute('aria-hidden', 'true');
-    arrow.innerHTML = '<svg viewBox="0 0 28 18" focusable="false"><polyline points="4,15 14,5 24,15" /></svg>';
+    arrow.innerHTML = '<svg viewBox="0 0 48 30" focusable="false"><polyline points="8,23 24,7 40,23" /></svg>';
 
-    btn.append(circle, clip, arrow);
+    btn.append(circle, arrow, clip);
 
     document.body.appendChild(btn);
 

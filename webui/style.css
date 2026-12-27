@@ -1644,7 +1644,7 @@ footer .footer-links {
   transform: none;
 }
 
-/* ページ上部へ戻るボタン（丸枠に下半分を収め、挙げた手が飛び出す＋頭上にTOP） */
+/* ページ上部へ戻るボタン（丸枠に下半分を収め、挙げた手が飛び出す＋頭上に丸みのある上向き矢印） */
 .mai-scroll-top {
   --mai-circle: 78px;
   --mai-r: 39px;
@@ -1652,8 +1652,8 @@ footer .footer-links {
   right: 14px;
   bottom: calc(18px + var(--mai-top-lift, 0px) + env(safe-area-inset-bottom, 0px));
   z-index: 900;
-  width: 88px;
-  height: 108px;
+  width: 90px;
+  height: 112px;
   padding: 0;
   border: none;
   background: transparent;
@@ -1715,14 +1715,14 @@ footer .footer-links {
 
 .mai-scroll-top-arrow {
   position: absolute;
-  left: 36px;
-  bottom: 81px;
+  left: 39px;
+  bottom: 72px;
   transform: translateX(-50%);
   display: block;
-  width: 30px;
-  height: 20px;
+  width: 52px;
+  height: 32px;
   color: var(--color-primary, #B11E7C);
-  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.98)) drop-shadow(0 2px 5px rgba(177, 30, 124, 0.28));
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.96)) drop-shadow(0 3px 6px rgba(177, 30, 124, 0.28));
   pointer-events: none;
   transition: transform 0.25s var(--ease-mai), filter 0.25s ease;
 }
@@ -1733,9 +1733,9 @@ footer .footer-links {
   height: 100%;
   fill: none;
   stroke: currentColor;
-  stroke-width: 4;
-  stroke-linecap: butt;
-  stroke-linejoin: miter;
+  stroke-width: 7.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .mai-scroll-top.is-visible {
@@ -1787,8 +1787,8 @@ body.lightbox-open .mai-scroll-top {
     --mai-r: 32px;
     right: 10px;
     bottom: calc(12px + var(--mai-top-lift, 0px) + env(safe-area-inset-bottom, 0px));
-    width: 72px;
-    height: 90px;
+    width: 74px;
+    height: 92px;
   }
 
   .mai-scroll-top-img {
@@ -1797,10 +1797,10 @@ body.lightbox-open .mai-scroll-top {
   }
 
   .mai-scroll-top-arrow {
-    left: 29px;
-    bottom: 66px;
-    width: 24px;
-    height: 16px;
+    left: 32px;
+    bottom: 59px;
+    width: 42px;
+    height: 26px;
   }
 }
 
