@@ -30,6 +30,7 @@ module.exports = {
         "scripts/ops/verify-backup.sh",
         "scripts/ops/db-maintenance.sh",
         "scripts/ops/dep-update-pr.sh",
+        "scripts/ops/wiki-update-pr.sh",
         "scripts/ops/auto-deploy.sh",
       ];
       for (const rel of execScripts) {

@@ -59,11 +59,27 @@ function register(app, opts = {}) {
     return res.status(status).json(body);
   });
 
+  const statsExtrasCache = new WeakMap();
   app.get("/api/archive/stats", async (req, res) => {
     const snap = getArchiveSnapshot();
     if (snap && snap.stats) {
       res.set("X-Archive-Cache", "SNAPSHOT");
-      return res.json(snap.stats);
+      let extras = statsExtrasCache.get(snap);
+      if (!extras) {
+        const videos = Array.isArray(snap.videos) ? snap.videos : [];
+        let totalDurationSec = 0;
+        for (const v of videos) {
+          const sec = Number(v && v.duration_sec);
+          if (Number.isFinite(sec) && sec > 0) totalDurationSec += sec;
+        }
+        extras = {
+          total_videos: videos.length,
+          total_duration_sec: Math.round(totalDurationSec),
+          generated_at: snap.generatedAt || null,
+        };
+        statsExtrasCache.set(snap, extras);
+      }
+      return res.json({ ...snap.stats, ...extras });
     }
     await proxyJson(res, "/api/stats");
   });

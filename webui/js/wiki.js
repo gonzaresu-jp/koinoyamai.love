@@ -464,25 +464,250 @@
     window.addEventListener("resize", hidePop, { passive: true });
   }
 
-  // ---- 読み上げボタン（.wk-say）：Web Speech API で発音を再生
-  // data-text / data-lang を読み上げ。Google翻訳への外部依存なし。
+  // ---- 読み上げボタン（.wk-say）：同梱音声（data-audio）を優先再生し、無ければ Web Speech API で再生
+  // OS に中国語音声パックが無い環境でも常に正確な普通話「鱼（yú）」が鳴るように、
+  // 同一オリジンの軽量 MP3（data-audio）を最優先で再生する。
   function setupSayButtons() {
-    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+    const hasSpeech = "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
+    const audioCache = Object.create(null);
+    let cachedVoices = [];
+    let activeAudio = null;
+    let activeUtterance = null;
+    let statusTimer = 0;
+
+    function refreshVoices() {
+      if (!hasSpeech || !window.speechSynthesis.getVoices) return;
+      const list = window.speechSynthesis.getVoices();
+      if (list && list.length) cachedVoices = list;
+    }
+
+    if (hasSpeech) {
+      refreshVoices();
+      try {
+        window.speechSynthesis.addEventListener("voiceschanged", refreshVoices);
+      } catch (err) {}
+    }
+
+    function showStatus(btn, text) {
+      let badge = btn.nextElementSibling;
+      if (!badge || !badge.classList.contains("wk-say-status")) {
+        badge = document.createElement("span");
+        badge.className = "wk-say-status";
+        badge.setAttribute("role", "status");
+        badge.setAttribute("aria-live", "polite");
+        btn.insertAdjacentElement("afterend", badge);
+      }
+      badge.textContent = text;
+      badge.classList.add("is-visible");
+      if (statusTimer) clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => {
+        badge.classList.remove("is-visible");
+      }, 3500);
+    }
+
+    function pickVoice(lang) {
+      refreshVoices();
+      const target = String(lang || "").toLowerCase();
+      const prefix = target.slice(0, 2);
+      return (
+        cachedVoices.find((v) => String(v.lang || "").toLowerCase() === target) ||
+        cachedVoices.find((v) => String(v.lang || "").toLowerCase().startsWith(prefix)) ||
+        null
+      );
+    }
+
+    function speakFallback(btn, text, lang, phonetic, fallbackText) {
+      if (!hasSpeech) {
+        showStatus(btn, phonetic ? `発音: ${phonetic}${fallbackText ? `（${fallbackText}）` : ""}` : "このブラウザは音声再生に非対応です");
+        return;
+      }
+
+      const nativeVoice = pickVoice(lang);
+      const jaVoice = !nativeVoice && fallbackText ? pickVoice("ja-JP") : null;
+      const useFallback = !nativeVoice && !!fallbackText;
+
+      const u = new SpeechSynthesisUtterance(useFallback ? fallbackText : text);
+      u.lang = useFallback ? "ja-JP" : lang;
+      u.rate = useFallback ? 0.9 : 0.85;
+      if (nativeVoice) u.voice = nativeVoice;
+      else if (jaVoice) u.voice = jaVoice;
+
+      activeUtterance = u;
+      btn.classList.add("is-playing");
+      if (phonetic) {
+        showStatus(btn, useFallback ? `${phonetic}（${fallbackText}）` : phonetic);
+      }
+
+      const finish = () => {
+        btn.classList.remove("is-playing");
+        if (activeUtterance === u) activeUtterance = null;
+      };
+      u.onend = finish;
+      u.onerror = () => {
+        finish();
+        if (phonetic) showStatus(btn, `発音: ${phonetic}${fallbackText ? `（${fallbackText}）` : ""}`);
+      };
+
+      try {
+        const ss = window.speechSynthesis;
+        const doSpeak = () => {
+          try { ss.speak(u); } catch (err) { finish(); }
+        };
+        if (ss.speaking || ss.pending) {
+          ss.cancel();
+          setTimeout(doSpeak, 40);
+        } else {
+          doSpeak();
+        }
+      } catch (err) {
+        finish();
+      }
+    }
+
     document.addEventListener("click", (e) => {
       if (!e.target || typeof e.target.closest !== "function") return;
       const btn = e.target.closest(".wk-say");
       if (!btn) return;
       e.preventDefault();
-      try {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(btn.getAttribute("data-text") || "");
-        u.lang = btn.getAttribute("data-lang") || "zh-CN";
-        u.rate = 0.85;
-        const vs = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-        const v = vs.find((vv) => (vv.lang || "").toLowerCase().indexOf(u.lang.toLowerCase().slice(0, 2)) === 0);
-        if (v) u.voice = v;
-        window.speechSynthesis.speak(u);
-      } catch (err) {}
+
+      const audioSrc = btn.getAttribute("data-audio") || "";
+      const text = btn.getAttribute("data-text") || "";
+      const lang = btn.getAttribute("data-lang") || "zh-CN";
+      const phonetic = btn.getAttribute("data-phonetic") || "";
+      const fallbackText = btn.getAttribute("data-fallback-text") || "";
+
+      if (audioSrc && /^\/(?!\/)/.test(audioSrc) && typeof Audio === "function") {
+        if (activeAudio) {
+          try { activeAudio.pause(); activeAudio.currentTime = 0; } catch (err) {}
+        }
+        let audio = audioCache[audioSrc];
+        if (!audio) {
+          audio = new Audio(audioSrc);
+          audio.preload = "auto";
+          audioCache[audioSrc] = audio;
+        }
+        activeAudio = audio;
+        btn.classList.add("is-playing");
+        if (phonetic) showStatus(btn, phonetic);
+
+        const finishAudio = () => {
+          btn.classList.remove("is-playing");
+          if (activeAudio === audio) activeAudio = null;
+        };
+        audio.onended = finishAudio;
+        audio.onerror = () => {
+          finishAudio();
+          speakFallback(btn, text, lang, phonetic, fallbackText);
+        };
+        try {
+          audio.currentTime = 0;
+          const p = audio.play();
+          if (p && typeof p.catch === "function") {
+            p.catch(() => {
+              finishAudio();
+              speakFallback(btn, text, lang, phonetic, fallbackText);
+            });
+          }
+          return;
+        } catch (err) {
+          finishAudio();
+        }
+      }
+
+      speakFallback(btn, text, lang, phonetic, fallbackText);
+    });
+  }
+
+  // ---- リアルタイム統計更新（[data-wiki-live]）
+  // 静的ビルド時の値を初期表示としつつ、/data/koinoyamaich.txt（日次登録者数）と
+  // /api/archive/stats（軽量スナップショット集計）から最新値を取得して上書きする。
+  // 取得失敗・異常値の場合は静的表示をそのまま維持する。
+  function setupLiveStats() {
+    const els = document.querySelectorAll("[data-wiki-live]");
+    if (!els.length || typeof fetch !== "function") return;
+
+    function setLive(key, text) {
+      if (!text) return;
+      for (const el of els) {
+        if (el.getAttribute("data-wiki-live") === key) el.textContent = text;
+      }
+    }
+
+    function fetchWithTimeout(url, ms) {
+      let opts = { cache: "no-cache" };
+      try { opts.signal = AbortSignal.timeout(ms); } catch (e) {}
+      return fetch(url, opts);
+    }
+
+    function formatYmJa(year, month) {
+      return `${year}年${month}月`;
+    }
+
+    const subPromise = fetchWithTimeout("/data/koinoyamaich.txt", 6000)
+      .then((res) => (res && res.ok ? res.text() : null))
+      .then((txt) => {
+        if (!txt) return null;
+        let latest = null;
+        for (const rawLine of txt.split(/\r?\n/)) {
+          const line = rawLine.trim();
+          const m = line.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2}):(\d+(?:\.\d+)?)$/);
+          if (!m) continue;
+          const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]), val = m[4];
+          const num = parseFloat(val);
+          if (!Number.isFinite(num) || num <= 0) continue;
+          const key = y * 10000 + mo * 100 + d;
+          if (!latest || key >= latest.key) {
+            latest = { key, year: y, month: mo, value: val };
+          }
+        }
+        return latest;
+      })
+      .catch(() => null);
+
+    const archPromise = fetchWithTimeout("/api/archive/stats", 6000)
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((d) => {
+        if (!d || typeof d !== "object") return null;
+        const total = Number(d.total_videos);
+        if (!Number.isFinite(total) || total < 100) return null;
+        const totalSec = Number(d.total_duration_sec);
+        const totalHours = Number.isFinite(totalSec) && totalSec > 0 ? Math.floor(totalSec / 3600) : 0;
+        const asmr = Number(d.categories && d.categories.ASMR);
+        const asmrTenths = Number.isFinite(asmr) && asmr > 0 ? Math.round((asmr / total) * 10) : 0;
+        let ym = null;
+        const genAt = Number(d.generated_at);
+        if (Number.isFinite(genAt) && genAt > 0) {
+          const jst = new Date((genAt + 9 * 3600) * 1000);
+          ym = { key: jst.getUTCFullYear() * 100 + (jst.getUTCMonth() + 1), year: jst.getUTCFullYear(), month: jst.getUTCMonth() + 1 };
+        }
+        return { total, totalHours, asmrTenths, ym };
+      })
+      .catch(() => null);
+
+    Promise.all([subPromise, archPromise]).then(([sub, arch]) => {
+      let latestYm = null;
+      if (sub) {
+        const subYmJa = formatYmJa(sub.year, sub.month);
+        setLive("subscribersApprox", `約${sub.value}万人`);
+        setLive("subscribersValueUnit", `${sub.value}万人`);
+        setLive("subscribersAsOf", subYmJa);
+        latestYm = { key: sub.year * 100 + sub.month, year: sub.year, month: sub.month };
+      }
+      if (arch) {
+        setLive("archiveCount", `${arch.total.toLocaleString("ja-JP")}本`);
+        if (arch.totalHours >= 1000) {
+          setLive("archiveHours", `約${arch.totalHours.toLocaleString("ja-JP")}時間`);
+        }
+        if (arch.asmrTenths >= 1 && arch.asmrTenths <= 9) {
+          setLive("asmrRatio", `約${arch.asmrTenths}割`);
+        }
+        if (arch.ym && (!latestYm || arch.ym.key > latestYm.key)) {
+          latestYm = arch.ym;
+        }
+      }
+      if (latestYm) {
+        setLive("statsAsOf", formatYmJa(latestYm.year, latestYm.month));
+      }
     });
   }
 
@@ -490,4 +715,5 @@
   setupScrollSpy();
   setupStreamPopups();
   setupSayButtons();
+  setupLiveStats();
 })();
