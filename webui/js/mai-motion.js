@@ -82,12 +82,12 @@
     img.draggable = false;
     clip.appendChild(img);
 
-    const label = document.createElement('span');
-    label.className = 'mai-scroll-top-label';
-    label.setAttribute('aria-hidden', 'true');
-    label.textContent = 'TOP';
+    const arrow = document.createElement('span');
+    arrow.className = 'mai-scroll-top-arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.innerHTML = '<svg viewBox="0 0 28 18" focusable="false"><polyline points="4,15 14,5 24,15" /></svg>';
 
-    btn.append(circle, clip, label);
+    btn.append(circle, clip, arrow);
 
     document.body.appendChild(btn);
 
