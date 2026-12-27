@@ -25,14 +25,6 @@
     <priority>0.8</priority>
   </url>
 
-  <!-- まいちゃんのお部屋（3Dルーム） -->
-  <url>
-    <loc>https://koinoyamai.love/mai-room/</loc>
-    <lastmod>2026-12-27</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-
   <!-- 使い方・このサービスについて（SEO用コンテンツページ） -->
   <url>
     <loc>https://koinoyamai.love/guide/</loc>

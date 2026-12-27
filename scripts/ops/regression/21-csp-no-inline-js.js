@@ -128,9 +128,11 @@ module.exports = {
           // URL が .php のページは完全一致 location で .html へ rewrite していること
           if (!new RegExp(`location = /${name}\\.php \\{ rewrite \\^ /${name}\\.html last; \\}`).test(conf)) badRoute.push(`${label}:${name}.php`);
         } else if (name === "wiki") {
-          // webui/wiki/ はアセット用実ディレクトリのため、完全一致 location = /wiki/ で /wiki.html へ内部 rewrite していること
+          // webui/wiki/ はアセット用実ディレクトリのため、完全一致 location = /wiki/ で /wiki.html へ内部 rewrite し、
+          // 末尾スラッシュなし /wiki も /wiki/ へ 301 していること
           const block = (conf.match(/location = \/wiki\/ \{([^}]*)\}/) || [])[1] || "";
-          if (!/rewrite \^ \/wiki\.html last;/.test(block) || /\.php/.test(block)) badRoute.push(`${label}:wiki`);
+          const hasSlashRedirect = /location = \/wiki \{ return 301 \/wiki\/\$is_args\$args; \}/.test(conf);
+          if (!/rewrite \^ \/wiki\.html last;/.test(block) || /\.php/.test(block) || !hasSlashRedirect) badRoute.push(`${label}:wiki`);
         } else {
           // /<name>/ の location が try_files で生成物の .html へ向いていること（肯定チェック）
           const block = (conf.match(new RegExp(`location /${name}/ \\{([^}]*)\\}`)) || [])[1] || "";
