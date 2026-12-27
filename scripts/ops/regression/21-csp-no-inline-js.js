@@ -124,9 +124,13 @@ module.exports = {
           const block = rl ? (conf.match(new RegExp(`${rl.loc}([^}]*)\\}`)) || [])[1] || "" : "";
           if (!rl || !block.includes(`try_files /${name}.html /${name}.fallback.html =404;`) || /\.php/.test(block)
               || !block.includes("include /etc/nginx/snippets/mai-security-headers.conf;")) badRoute.push(`${label}:${name}（実行時ページ）`);
-        } else if (["wave", "wiki"].includes(name)) {
+        } else if (name === "wave") {
           // URL が .php のページは完全一致 location で .html へ rewrite していること
           if (!new RegExp(`location = /${name}\\.php \\{ rewrite \\^ /${name}\\.html last; \\}`).test(conf)) badRoute.push(`${label}:${name}.php`);
+        } else if (name === "wiki") {
+          // webui/wiki/ はアセット用実ディレクトリのため、完全一致 location = /wiki/ で /wiki.html へ内部 rewrite していること
+          const block = (conf.match(/location = \/wiki\/ \{([^}]*)\}/) || [])[1] || "";
+          if (!/rewrite \^ \/wiki\.html last;/.test(block) || /\.php/.test(block)) badRoute.push(`${label}:wiki`);
         } else {
           // /<name>/ の location が try_files で生成物の .html へ向いていること（肯定チェック）
           const block = (conf.match(new RegExp(`location /${name}/ \\{([^}]*)\\}`)) || [])[1] || "";
@@ -135,9 +139,9 @@ module.exports = {
       }
     }
     ok("静的化済みページを nginx が生成物の .html へ向けている（.php を通さない）", staticNames.length > 0 && badRoute.length === 0, badRoute.join(" | "));
-    // 静的化済みページの .php 直リンク（wave / wiki 以外）は正規 URL へ 301（stub を消しても 404 にしない）
+    // 静的化済みページの .php 直リンク（wave 以外）は正規 URL へ 301（stub を消しても 404 にしない）
     const noRedirect = [];
-    for (const name of staticNames.filter((x) => !["wave", "wiki"].includes(x))) {
+    for (const name of staticNames.filter((x) => x !== "wave")) {
       for (const [label, conf] of [["本番", prodSection], ["staging", stgTmpl]]) {
         const target = runtimeLoc[name] ? runtimeLoc[name].url : `/${name}/`;
         const re = new RegExp(`location = /${name}\\.php \\{ return 301 ${target.replace(/\//g, "\\/")}\\$is_args\\$args; \\}`);

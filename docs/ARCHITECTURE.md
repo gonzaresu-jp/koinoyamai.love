@@ -260,10 +260,10 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
   - 移行の手順: (1) `pages/` に移して `<name>.php` を生成物を `readfile` する stub にする（nginx 変更なしで切替）→
     (2) nginx の向き先を `.html` にし、`.php` 直リンクを 301 → (3) nginx 反映後に stub を削除。info（2026-12-08 に `/guide/` へ統合）/ future / status /
     test / twitter-media / wave / guide / wiki は (3) まで完了（2026-11-29）。
-  - **nginx は静的化済みページを `.html` へ向ける**（`/guide/` 等は `try_files … /<name>.html`、URL が `.php` の
-    `/wave.php` `/wiki.php` は完全一致 location で `.html` へ rewrite。本番 1717 と staging）。回帰テスト [21] が
+  - **nginx は静的化済みページを `.html` へ向ける**（`/guide/` 等は `try_files … /<name>.html`、アセット用実ディレクトリを持つ
+    `/wiki/` は `location = /wiki/` で `/wiki.html` へ、URL が `.php` の `/wave.php` は完全一致 location で `.html` へ rewrite。本番 1717 と staging）。回帰テスト [21] が
     「静的化済みページを `.php` へ流していない」ことを検査する。**ページを静的化したら nginx の向き先も変える**。
-  - 静的化済みページの `.php` 直リンク（`/guide.php` 等。URL 自体が `.php` の wave / wiki は除く）は、完全一致
+  - 静的化済みページの `.php` 直リンク（`/guide.php`・`/wiki.php` 等。URL 自体が `.php` の wave は除く）は、完全一致
     location で正規 URL へ **301**（`return 301 /<name>/$is_args$args;`）。これも [21] が検査するので、
     **ページを静的化したら 301 も足す**。
   - `.php` の stub は、nginx の反映（`scripts/nginx/deploy.sh`）を確認してから削除する

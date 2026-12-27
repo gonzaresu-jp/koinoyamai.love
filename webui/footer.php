@@ -120,6 +120,7 @@ foreach ($updateLogs as $log) {
         <li><a href="/twitter-media/"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
         <li><a href="/recap/"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
         <li><a href="/mai-room/"><i class="fa-solid fa-door-open" aria-hidden="true"></i>まいちゃんのお部屋</a></li>
+        <li><a href="/wiki/"><i class="fa-solid fa-book" aria-hidden="true"></i>恋乃夜まい wiki</a></li>
       </ul>
     </div>
     <div class="footer-nav-group">

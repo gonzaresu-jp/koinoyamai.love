@@ -1097,7 +1097,7 @@ function buildPrBody({ todayIso, changes, manualNotes = [], rejected = [], aiMet
   lines.push("");
 
   lines.push("## 影響範囲");
-  lines.push("- 仮公開中の Wiki ページ（`/wiki.php` → `webui/wiki.html`）のみ。API・DB・バックグラウンドプロセスへの影響なし。");
+  lines.push("- Wiki ページ（`/wiki/` → `webui/wiki.html`）のみ。API・DB・バックグラウンドプロセスへの影響なし。");
   lines.push("");
 
   return lines.join("\n");
