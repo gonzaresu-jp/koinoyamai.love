@@ -53,7 +53,7 @@
   }
 
   /**
-   * ページ上部へ戻るボタン（今後専用素材へ差し替え予定・現在は Font Awesome 矢印のみ）
+   * ページ上部へ戻るボタン（恋乃夜まい専用透過素材）
    */
   function initScrollTopButton() {
     if (document.querySelector('.mai-scroll-top')) return;
@@ -63,7 +63,22 @@
     btn.className = 'mai-scroll-top';
     btn.setAttribute('aria-label', 'ページ上部へ戻る');
     btn.title = 'ページ上部へ戻る';
-    btn.innerHTML = '<i class="fa-solid fa-arrow-up" aria-hidden="true"></i>';
+
+    const img = document.createElement('img');
+    img.className = 'mai-scroll-top-img';
+    img.src = '/scroll-top-mai.webp';
+    img.alt = '';
+    img.width = 208;
+    img.height = 280;
+    img.decoding = 'async';
+    img.draggable = false;
+
+    const badge = document.createElement('span');
+    badge.className = 'mai-scroll-top-badge';
+    badge.setAttribute('aria-hidden', 'true');
+    badge.innerHTML = '<i class="fa-solid fa-arrow-up"></i>TOP';
+
+    btn.append(img, badge);
 
     document.body.appendChild(btn);
 

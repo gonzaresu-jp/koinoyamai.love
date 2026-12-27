@@ -1644,42 +1644,59 @@ footer .footer-links {
   transform: none;
 }
 
-/* ページ上部へ戻るボタン（今後専用素材へ差し替え予定・現在はFont Awesome矢印） */
+/* ページ上部へ戻るボタン（恋乃夜まい専用透過素材） */
 .mai-scroll-top {
   position: fixed;
-  right: 20px;
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  right: 16px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 900;
-  width: 48px;
-  height: 48px;
   padding: 0;
-  border-radius: 50%;
-  border: 1.5px solid rgba(177, 30, 124, 0.24);
-  background: rgba(255, 255, 255, 0.9);
-  color: var(--color-primary, #B11E7C);
-  font-size: 1.05rem;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow:
-    0 10px 26px -6px rgba(177, 30, 124, 0.28),
-    0 4px 12px -3px rgba(138, 79, 255, 0.14),
-    0 1px 0 rgba(255, 255, 255, 0.96) inset;
+  border: none;
+  background: transparent;
+  color: #fff;
   cursor: pointer;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
   opacity: 0;
   filter: blur(8px);
-  transform: translateY(16px) scale(0.88);
+  transform: translateY(22px) scale(0.9);
   pointer-events: none;
   transition:
     opacity 0.34s var(--ease-mai),
     filter 0.34s var(--ease-mai),
-    transform 0.34s var(--ease-mai),
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    color 0.2s ease,
-    box-shadow 0.25s ease;
+    transform 0.34s var(--ease-mai);
+}
+
+.mai-scroll-top-img {
+  display: block;
+  width: auto;
+  height: 96px;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 12px rgba(177, 30, 124, 0.28)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.16));
+  transition: filter 0.25s ease, transform 0.25s var(--ease-mai);
+}
+
+.mai-scroll-top-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: -12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  background: linear-gradient(135deg, #c22488, #b11e7c);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  box-shadow: 0 4px 12px rgba(177, 30, 124, 0.36);
+  transition: transform 0.25s var(--ease-mai), box-shadow 0.25s ease, filter 0.2s ease;
 }
 
 .mai-scroll-top.is-visible {
@@ -1689,31 +1706,49 @@ footer .footer-links {
   pointer-events: auto;
 }
 
-body.menu-open .mai-scroll-top {
+body.menu-open .mai-scroll-top,
+body.lightbox-open .mai-scroll-top {
   opacity: 0;
   pointer-events: none;
 }
 
 .mai-scroll-top:hover {
-  background: #fff;
-  border-color: rgba(177, 30, 124, 0.5);
-  transform: translateY(-3px) scale(1.05);
-  box-shadow:
-    0 14px 30px -6px rgba(177, 30, 124, 0.38),
-    0 4px 14px -3px rgba(138, 79, 255, 0.2);
+  transform: translateY(-6px) scale(1.04);
+}
+
+.mai-scroll-top:hover .mai-scroll-top-img {
+  filter: drop-shadow(0 10px 18px rgba(177, 30, 124, 0.4)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.2));
+}
+
+.mai-scroll-top:hover .mai-scroll-top-badge {
+  filter: brightness(1.08);
+  box-shadow: 0 6px 16px rgba(177, 30, 124, 0.48);
 }
 
 .mai-scroll-top:active {
-  transform: translateY(0) scale(0.95);
+  transform: translateY(-1px) scale(0.95);
+}
+
+.mai-scroll-top:focus-visible {
+  outline: 3px solid var(--color-primary, #B11E7C);
+  outline-offset: 4px;
+  border-radius: 16px;
 }
 
 @media (max-width: 600px) {
   .mai-scroll-top {
-    right: 14px;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-    width: 44px;
-    height: 44px;
-    font-size: 0.98rem;
+    right: 10px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mai-scroll-top-img {
+    height: 78px;
+  }
+
+  .mai-scroll-top-badge {
+    margin-top: -10px;
+    padding: 2px 8px;
+    font-size: 0.65rem;
   }
 }
 
@@ -2080,7 +2115,6 @@ html.is-android-app .view-mode-tabs,
 html.is-android-app .carousel-arrow,
 html.is-android-app .week-row,
 html.is-android-app .mai-voice-popup,
-html.is-android-app .mai-scroll-top,
 html.is-android-app .heatmap-tooltip,
 html.is-android-app .ns-tooltip,
 html.is-android-app .sub-tooltip,
