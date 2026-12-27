@@ -12,8 +12,8 @@
 <link rel="manifest" href="./app.webmanifest">
 <link rel="apple-touch-icon" href="./img/icon-180.png?v=479007a7b8">
 <link rel="icon" type="image/png" href="./img/icon-192.png?v=64df86eb78">
-  <script type="module" crossorigin src="./assets/index-CY49J2kk.min.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-sSbeh9XK.min.css">
+  <script type="module" crossorigin src="./assets/index-C4ADSl5L.min.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BMNCUFSJ.min.css">
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="まいちゃんのお部屋。押すとマウスで見回せます。WASDキーで歩き、QとEで向きを変えます"></canvas>
@@ -31,6 +31,7 @@
     <button type="button" id="open" aria-keyshortcuts="M" aria-haspopup="dialog">設定</button>
     <button type="button" id="wide" class="icon" aria-label="全画面にする" hidden><svg class="in" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><svg class="out" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
     <button type="button" id="vr" hidden>VRで入る</button>
+    <button type="button" id="ar" hidden>ARで会う</button>
   </div>
   <ul id="keys" aria-label="キー操作" hidden>
     <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 1 6 6v6a6 6 0 0 1-12 0V9a6 6 0 0 1 6-6zM12 3v7"/></svg><span>見回す</span><kbd>マウス</kbd></li>
@@ -46,6 +47,7 @@
   </ul>
   <div id="enter" hidden>
     <button type="button" id="go" class="main">部屋に入る</button>
+    <button type="button" id="arGo" class="main" hidden>ARで会う</button>
     <p id="how"></p>
     <button type="button" id="flat" class="plain" hidden>このまま画面で見る</button>
   </div>
@@ -56,6 +58,13 @@
     <button type="button" id="up">高く</button>
     <button type="button" id="down">低く</button>
   </div>
+</div>
+<div id="arOverlay" hidden>
+  <div class="ar-bar">
+    <button type="button" id="arReset">正面に置く</button>
+    <button type="button" id="arExit" class="main">ARを終わる</button>
+  </div>
+  <p id="arHint" class="off"></p>
 </div>
 <div id="photo" role="group" aria-label="撮った写真" hidden>
   <img alt="" width="64" height="44">
