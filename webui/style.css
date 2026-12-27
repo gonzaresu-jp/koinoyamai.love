@@ -1644,42 +1644,98 @@ footer .footer-links {
   transform: none;
 }
 
-/* ページ上部へ戻るボタン（今後専用素材へ差し替え予定・現在はFont Awesome矢印） */
+/* ページ上部へ戻るボタン（丸枠に下半分を収め、挙げた手が飛び出す＋頭上に丸みのある上向き矢印） */
 .mai-scroll-top {
+  --mai-circle: 78px;
+  --mai-r: 39px;
   position: fixed;
-  right: 20px;
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  right: 14px;
+  bottom: calc(18px + var(--mai-top-lift, 0px) + env(safe-area-inset-bottom, 0px));
   z-index: 900;
-  width: 48px;
-  height: 48px;
+  width: 90px;
+  height: 112px;
   padding: 0;
-  border-radius: 50%;
-  border: 1.5px solid rgba(177, 30, 124, 0.24);
-  background: rgba(255, 255, 255, 0.9);
-  color: var(--color-primary, #B11E7C);
-  font-size: 1.05rem;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow:
-    0 10px 26px -6px rgba(177, 30, 124, 0.28),
-    0 4px 12px -3px rgba(138, 79, 255, 0.14),
-    0 1px 0 rgba(255, 255, 255, 0.96) inset;
+  border: none;
+  background: transparent;
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
   opacity: 0;
   filter: blur(8px);
-  transform: translateY(16px) scale(0.88);
+  transform: translateY(20px) scale(0.9);
   pointer-events: none;
   transition:
     opacity 0.34s var(--ease-mai),
     filter 0.34s var(--ease-mai),
-    transform 0.34s var(--ease-mai),
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    color 0.2s ease,
-    box-shadow 0.25s ease;
+    transform 0.34s var(--ease-mai);
+}
+
+.mai-scroll-top-circle {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--mai-circle);
+  height: var(--mai-circle);
+  border-radius: 50%;
+  border: 1.5px solid rgba(177, 30, 124, 0.24);
+  background: #fff;
+  box-shadow:
+    0 8px 22px -4px rgba(177, 30, 124, 0.24),
+    0 2px 6px rgba(0, 0, 0, 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.96) inset;
+  box-sizing: border-box;
+  pointer-events: none;
+  transition: border-color 0.2s ease, box-shadow 0.25s ease;
+}
+
+.mai-scroll-top-clip {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image:
+    radial-gradient(circle calc(var(--mai-r) - 1.5px) at var(--mai-r) calc(100% - var(--mai-r)), #000 98%, transparent 100%),
+    linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--mai-r)), transparent calc(100% - var(--mai-r)));
+  mask-image:
+    radial-gradient(circle calc(var(--mai-r) - 1.5px) at var(--mai-r) calc(100% - var(--mai-r)), #000 98%, transparent 100%),
+    linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--mai-r)), transparent calc(100% - var(--mai-r)));
+}
+
+.mai-scroll-top-img {
+  position: absolute;
+  left: 8px;
+  bottom: 0;
+  display: block;
+  width: auto;
+  height: 104px;
+  pointer-events: none;
+  transition: transform 0.25s var(--ease-mai);
+}
+
+.mai-scroll-top-arrow {
+  position: absolute;
+  left: 39px;
+  bottom: 72px;
+  transform: translateX(-50%);
+  display: block;
+  width: 52px;
+  height: 32px;
+  color: var(--color-primary, #B11E7C);
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.96)) drop-shadow(0 3px 6px rgba(177, 30, 124, 0.28));
+  pointer-events: none;
+  transition: transform 0.25s var(--ease-mai), filter 0.25s ease;
+}
+
+.mai-scroll-top-arrow svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 7.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .mai-scroll-top.is-visible {
@@ -1689,31 +1745,68 @@ footer .footer-links {
   pointer-events: auto;
 }
 
-body.menu-open .mai-scroll-top {
+body.menu-open .mai-scroll-top,
+body.lightbox-open .mai-scroll-top {
   opacity: 0;
   pointer-events: none;
 }
 
 .mai-scroll-top:hover {
-  background: #fff;
+  transform: translateY(-5px) scale(1.04);
+}
+
+.mai-scroll-top:hover .mai-scroll-top-circle {
   border-color: rgba(177, 30, 124, 0.5);
-  transform: translateY(-3px) scale(1.05);
   box-shadow:
-    0 14px 30px -6px rgba(177, 30, 124, 0.38),
-    0 4px 14px -3px rgba(138, 79, 255, 0.2);
+    0 12px 26px -4px rgba(177, 30, 124, 0.34),
+    0 4px 10px rgba(0, 0, 0, 0.1);
+}
+
+.mai-scroll-top:hover .mai-scroll-top-img {
+  transform: translateY(-2px);
+}
+
+.mai-scroll-top:hover .mai-scroll-top-arrow {
+  transform: translateX(-50%) translateY(-3px);
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 1)) drop-shadow(0 4px 8px rgba(177, 30, 124, 0.42));
 }
 
 .mai-scroll-top:active {
-  transform: translateY(0) scale(0.95);
+  transform: translateY(-1px) scale(0.95);
+}
+
+.mai-scroll-top:focus-visible {
+  outline: 3px solid var(--color-primary, #B11E7C);
+  outline-offset: 4px;
+  border-radius: 16px;
+}
+
+@media (max-width: 680px) {
+  footer#siteFooter {
+    padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (max-width: 600px) {
   .mai-scroll-top {
-    right: 14px;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-    width: 44px;
-    height: 44px;
-    font-size: 0.98rem;
+    --mai-circle: 64px;
+    --mai-r: 32px;
+    right: 10px;
+    bottom: calc(12px + var(--mai-top-lift, 0px) + env(safe-area-inset-bottom, 0px));
+    width: 74px;
+    height: 92px;
+  }
+
+  .mai-scroll-top-img {
+    left: 7px;
+    height: 85px;
+  }
+
+  .mai-scroll-top-arrow {
+    left: 32px;
+    bottom: 59px;
+    width: 42px;
+    height: 26px;
   }
 }
 
@@ -1728,6 +1821,16 @@ body.menu-open .mai-scroll-top {
     opacity: 1 !important;
     filter: none !important;
     transform: none !important;
+  }
+
+  .mai-scroll-top:hover,
+  .mai-scroll-top:active,
+  .mai-scroll-top:hover .mai-scroll-top-img {
+    transform: none;
+  }
+
+  .mai-scroll-top:hover .mai-scroll-top-arrow {
+    transform: translateX(-50%);
   }
 }
 
@@ -2080,7 +2183,6 @@ html.is-android-app .view-mode-tabs,
 html.is-android-app .carousel-arrow,
 html.is-android-app .week-row,
 html.is-android-app .mai-voice-popup,
-html.is-android-app .mai-scroll-top,
 html.is-android-app .heatmap-tooltip,
 html.is-android-app .ns-tooltip,
 html.is-android-app .sub-tooltip,
