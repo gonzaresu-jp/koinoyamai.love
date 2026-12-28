@@ -886,14 +886,134 @@ module.exports = {
     }
 
     {
-      // B1-4: 連続保存時の PUT 直列化と、PUT 失敗時のエラー通知（握りつぶさない）
-      let inFlightPuts = 0;
-      let maxConcurrentPuts = 0;
+      // B1-4: 通知 ON 時はアカウント同期 PUT 完了までリストをロックし、
+      //       遅延 PUT による端末側サーバー行の巻き戻りと逆表示を防ぐ（#346 B-1' / NB-c）
+      const serverDeviceRow = { youtube: false, twitcasting: false, fanbox: false };
+      const serverAccountRow = { youtube: false, twitcasting: false, fanbox: false };
+      let postCount = 0;
       const puts = [];
       const env = createPlatformSettingsEnv(projectDir, {
-        initialLocalStorage: { clientId: "cid-auth2", platformSettings: JSON.stringify({ youtube: false, twitcasting: false }) },
-        initialOn: { youtube: false, twitcasting: false },
+        initialLocalStorage: { clientId: "cid-auth2", platformSettings: JSON.stringify({ youtube: false, twitcasting: false, fanbox: false }) },
+        initialOn: { youtube: false, twitcasting: false, fanbox: false },
         notifyChecked: true,
+        authUser: { email: "test@example.com" },
+        loadAuthBridge: true,
+        fetchHandler: async (url, opts = {}) => {
+          const u = String(url);
+          const m = (opts.method || "GET").toUpperCase();
+          if (m === "GET" && u.includes("/api/user/notification-settings")) {
+            return { ok: true, status: 200, json: async () => ({ ...serverAccountRow }) };
+          }
+          if (m === "GET" && u.includes("/api/user/oshi")) {
+            return { ok: false, status: 404, json: async () => ({}) };
+          }
+          if (m === "POST" && u.includes("/api/save-platform-settings")) {
+            postCount++;
+            const body = JSON.parse(opts.body);
+            for (const k of ["youtube", "twitcasting", "fanbox"]) {
+              if (k in body.settings) serverDeviceRow[k] = !!body.settings[k];
+            }
+            return { ok: true, status: 200, text: async () => "ok" };
+          }
+          if (m === "PUT" && u.includes("/api/user/notification-settings")) {
+            const body = JSON.parse(opts.body);
+            const d = deferred();
+            puts.push({ body, d });
+            const res = await d.promise;
+            if (res.ok) {
+              // routes/user-profile.js と同様、PUT 成功時はアカウント行と紐づく端末行の両方を上書きする
+              for (const k of ["youtube", "twitcasting", "fanbox"]) {
+                if (k in body) {
+                  serverAccountRow[k] = !!body[k];
+                  serverDeviceRow[k] = !!body[k];
+                }
+              }
+            }
+            return res;
+          }
+          return { ok: true, status: 200, json: async () => ({}) };
+        },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+
+      // 1. YouTube ON → POST #1 即成功、PUT #1 は遅延して in-flight
+      env.clickButton("toggle-youtube");
+      await new Promise((r) => setTimeout(r, 20));
+      const lockedDuringPut1 = env.el("platform-settings").dataset.saving === "1"
+        && env.el("platform-settings").getAttribute("aria-busy") === "true"
+        && env.el("toggle-twitcasting").disabled === true;
+
+      // 2. PUT #1 完了前に TwitCasting ON を試みる → ロック中なので受け付けられないはず
+      env.clickButton("toggle-twitcasting");
+      await new Promise((r) => setTimeout(r, 20));
+      const postCountWhilePut1Pending = postCount;
+      const twitcastingUiWhilePut1Pending = env.el("toggle-twitcasting").classList.contains("is-on");
+
+      // 3. 遅延していた PUT #1 が 200 で完了 → ここで初めてロックが外れる
+      if (puts[0]) puts[0].d.resolve({ ok: true, status: 200, json: async () => ({ success: true }) });
+      await new Promise((r) => setTimeout(r, 20));
+      const unlockedAfterPut1 = env.el("platform-settings").dataset.saving === undefined
+        && env.el("platform-settings").getAttribute("aria-busy") === null
+        && env.el("toggle-twitcasting").disabled === false;
+
+      // 4. ロック解除後に TwitCasting ON → POST #2 成功、PUT #2 が 500 失敗
+      // （未修正時は 2. で既に POST #2 が飛んでおり PUT #1 が端末行を巻き戻しているため、
+      //   ここで puts[1] を 500 失敗させると端末行 OFF / UI ON の食い違いが再現する）
+      if (postCount === 1) {
+        env.clickButton("toggle-twitcasting");
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      if (puts[1]) puts[1].d.resolve({ ok: false, status: 500, json: async () => ({ error: "db error" }) });
+      await new Promise((r) => setTimeout(r, 20));
+
+      const deviceRowAfterPut2Fail = { ...serverDeviceRow };
+      const accountRowAfterPut2Fail = { ...serverAccountRow };
+      const statusAfterPut2Fail = env.el("platform-settings-status").textContent;
+      const authSyncErrAfterPut2Fail = env.el("platform-settings-status").dataset.authSyncError;
+
+      // 5. 続く操作（FANBOX ON）で PUT #3 が成功するとエラー表示が消える（NB-c）
+      env.clickButton("toggle-fanbox");
+      await new Promise((r) => setTimeout(r, 20));
+      if (puts[2]) puts[2].d.resolve({ ok: true, status: 200, json: async () => ({ success: true }) });
+      await new Promise((r) => setTimeout(r, 20));
+      const statusAfterPut3Success = env.el("platform-settings-status").textContent;
+      const authSyncErrAfterPut3Success = env.el("platform-settings-status").dataset.authSyncError;
+
+      ok(
+        "uiController / auth-settings-bridge: アカウント同期 PUT 完了までリストをロックし、遅延 PUT による端末行の巻き戻りと逆表示を防ぐ (B-1')",
+        lockedDuringPut1
+          && postCountWhilePut1Pending === 1
+          && !twitcastingUiWhilePut1Pending
+          && unlockedAfterPut1
+          && deviceRowAfterPut2Fail.youtube === true
+          && deviceRowAfterPut2Fail.twitcasting === true
+          && accountRowAfterPut2Fail.youtube === true
+          && accountRowAfterPut2Fail.twitcasting === false
+          && statusAfterPut2Fail.length > 0
+          && authSyncErrAfterPut2Fail === "1"
+          && statusAfterPut3Success === ""
+          && !authSyncErrAfterPut3Success,
+        JSON.stringify({
+          lockedDuringPut1,
+          postCountWhilePut1Pending,
+          twitcastingUiWhilePut1Pending,
+          unlockedAfterPut1,
+          deviceRowAfterPut2Fail,
+          accountRowAfterPut2Fail,
+          statusAfterPut2Fail,
+          statusAfterPut3Success,
+        })
+      );
+    }
+
+    {
+      // B1-5: 通知 OFF 時のログイン設定同期は端末保存と排他で、PUT 完了までロックし、失敗時に巻き戻し＋エラー通知する（NB-c 強化）
+      let postCount = 0;
+      const puts = [];
+      const env = createPlatformSettingsEnv(projectDir, {
+        initialLocalStorage: { clientId: "cid-auth3", platformSettings: JSON.stringify({ youtube: false, twitcasting: false }) },
+        initialOn: { youtube: false, twitcasting: false },
+        notifyChecked: false,
         authUser: { email: "test@example.com" },
         loadAuthBridge: true,
         fetchHandler: async (url, opts = {}) => {
@@ -906,7 +1026,61 @@ module.exports = {
             return { ok: false, status: 404, json: async () => ({}) };
           }
           if (m === "POST" && u.includes("/api/save-platform-settings")) {
+            postCount++;
             return { ok: true, status: 200, text: async () => "ok" };
+          }
+          if (m === "PUT" && u.includes("/api/user/notification-settings")) {
+            const d = deferred();
+            puts.push({ body: JSON.parse(opts.body), d });
+            return d.promise;
+          }
+          return { ok: true, status: 200, json: async () => ({}) };
+        },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+
+      env.clickButton("toggle-youtube");
+      await new Promise((r) => setTimeout(r, 20));
+      const lockedDuringOffPut = env.el("platform-settings").dataset.saving === "1"
+        && env.el("toggle-twitcasting").disabled === true;
+      // PUT 完了前に別トグルを押しても受け付けられない
+      env.clickButton("toggle-twitcasting");
+      await new Promise((r) => setTimeout(r, 10));
+      const putCountWhileInFlight = puts.length;
+
+      if (puts[0]) puts[0].d.resolve({ ok: false, status: 500, json: async () => ({ error: "fail" }) });
+      await new Promise((r) => setTimeout(r, 20));
+
+      const reverted = !env.el("toggle-youtube").classList.contains("is-on");
+      const status = env.el("platform-settings-status").textContent;
+      const unlockedAfterFail = env.el("toggle-twitcasting").disabled === false;
+      ok(
+        "auth-settings-bridge: 通知 OFF 時は端末保存を呼ばず PUT 完了までロックし、失敗時は元に戻してエラー通知する (B-1 / NB-c)",
+        postCount === 0 && lockedDuringOffPut && putCountWhileInFlight === 1 && puts.length === 1
+          && reverted && status.length > 0 && unlockedAfterFail,
+        JSON.stringify({ postCount, lockedDuringOffPut, putCountWhileInFlight, putCount: puts.length, reverted, status, unlockedAfterFail })
+      );
+    }
+
+    {
+      // B1-6: auth-settings-bridge 単体の直列化（syncQueue）と世代ガード（latestSyncSeq）（NB-c）
+      let inFlightPuts = 0;
+      let maxConcurrentPuts = 0;
+      const puts = [];
+      const env = createPlatformSettingsEnv(projectDir, {
+        initialLocalStorage: { clientId: "cid-auth4", platformSettings: JSON.stringify({ youtube: false, twitcasting: false, fanbox: false }) },
+        initialOn: { youtube: false, twitcasting: false, fanbox: false },
+        notifyChecked: true,
+        authUser: { email: "test@example.com" },
+        loadAuthBridge: true,
+        fetchHandler: async (url, opts = {}) => {
+          const u = String(url);
+          const m = (opts.method || "GET").toUpperCase();
+          if (m === "GET" && u.includes("/api/user/notification-settings")) {
+            return { ok: true, status: 200, json: async () => ({ youtube: false, twitcasting: false, fanbox: false }) };
+          }
+          if (m === "GET" && u.includes("/api/user/oshi")) {
+            return { ok: false, status: 404, json: async () => ({}) };
           }
           if (m === "PUT" && u.includes("/api/user/notification-settings")) {
             inFlightPuts++;
@@ -924,75 +1098,61 @@ module.exports = {
       });
       await new Promise((r) => setTimeout(r, 30));
 
-      // 1 回目（YouTube ON）→ 端末保存即成功 → PUT #1 が in-flight
-      env.clickButton("toggle-youtube");
-      await new Promise((r) => setTimeout(r, 20));
-      // PUT #1 が終わる前に 2 回目（TwitCasting ON）→ 端末保存即成功 → PUT #2 は待機するはず
-      env.clickButton("toggle-twitcasting");
+      // 連続で 2 件の保存イベントを発火 → PUT #1 が終わるまで PUT #2 は開始しない
+      env.sandbox.window.dispatchEvent(new env.sandbox.CustomEvent("platform-settings:saved", {
+        detail: { settings: { youtube: true, twitcasting: false, fanbox: false }, deviceSaved: true },
+      }));
+      env.sandbox.window.dispatchEvent(new env.sandbox.CustomEvent("platform-settings:saved", {
+        detail: { settings: { youtube: true, twitcasting: true, fanbox: false }, deviceSaved: true },
+      }));
       await new Promise((r) => setTimeout(r, 20));
       const putCountWhileFirstInFlight = puts.length;
 
-      // PUT #1 を 200 完了 → その後 PUT #2 が開始される
-      if (puts[0]) puts[0].d.resolve({ ok: true, status: 200, json: async () => ({ success: true }) });
+      // 古い PUT #1 が 500 失敗 → latestSyncSeq(2) と不一致なのでエラー表示を上書きしない
+      if (puts[0]) puts[0].d.resolve({ ok: false, status: 500, json: async () => ({ error: "stale fail" }) });
       await new Promise((r) => setTimeout(r, 20));
-      const secondStartedAfterFirst = puts.length === 2
-        && puts[0].body.youtube === true && puts[0].body.twitcasting === false
-        && puts[1].body.youtube === true && puts[1].body.twitcasting === true;
+      const statusAfterStaleFail = env.el("platform-settings-status").textContent;
+      const secondStartedAfterFirst = puts.length === 2 && puts[1].body.twitcasting === true;
 
-      // PUT #2 を 500 失敗させる → 握りつぶさずステータスにエラーを出す
-      if (puts[1]) puts[1].d.resolve({ ok: false, status: 500, json: async () => ({ error: "db error" }) });
+      // 最新 PUT #2 が 200 成功 → エラーなしのまま最新値が反映される
+      if (puts[1]) puts[1].d.resolve({ ok: true, status: 200, json: async () => ({ success: true }) });
       await new Promise((r) => setTimeout(r, 20));
-      const statusAfterPutFail = env.el("platform-settings-status").textContent;
+      const statusAfterLatestSuccess = env.el("platform-settings-status").textContent;
+      const syncedTwitcasting = env.sandbox.__userNotificationSettings?.twitcasting === true;
+
+      // 最新 PUT #3 が失敗したらエラー表示し、続く PUT #4 成功で消える
+      env.sandbox.window.dispatchEvent(new env.sandbox.CustomEvent("platform-settings:saved", {
+        detail: { settings: { youtube: true, twitcasting: true, fanbox: true }, deviceSaved: true },
+      }));
+      await new Promise((r) => setTimeout(r, 15));
+      if (puts[2]) puts[2].d.resolve({ ok: false, status: 500, json: async () => ({ error: "latest fail" }) });
+      await new Promise((r) => setTimeout(r, 15));
+      const statusAfterLatestFail = env.el("platform-settings-status").textContent;
+
+      env.sandbox.window.dispatchEvent(new env.sandbox.CustomEvent("platform-settings:saved", {
+        detail: { settings: { youtube: true, twitcasting: true, fanbox: false }, deviceSaved: true },
+      }));
+      await new Promise((r) => setTimeout(r, 15));
+      if (puts[3]) puts[3].d.resolve({ ok: true, status: 200, json: async () => ({ success: true }) });
+      await new Promise((r) => setTimeout(r, 15));
+      const statusAfterRecovery = env.el("platform-settings-status").textContent;
 
       ok(
-        "auth-settings-bridge: アカウント同期 PUT を直列化し、失敗時はエラーを通知する (B-1)",
+        "auth-settings-bridge: 同期イベントを直列化し、古い PUT の失敗で最新操作の表示を上書きしない (B-1 / NB-c)",
         putCountWhileFirstInFlight === 1 && maxConcurrentPuts === 1
-          && secondStartedAfterFirst && statusAfterPutFail.length > 0,
-        JSON.stringify({ putCountWhileFirstInFlight, maxConcurrentPuts, secondStartedAfterFirst, statusAfterPutFail })
-      );
-    }
-
-    {
-      // B1-5: 通知 OFF 時のログイン設定同期は端末保存と排他で、PUT 失敗時に巻き戻し＋エラー通知する
-      let postCount = 0;
-      let putCount = 0;
-      const env = createPlatformSettingsEnv(projectDir, {
-        initialLocalStorage: { clientId: "cid-auth3", platformSettings: JSON.stringify({ youtube: false }) },
-        initialOn: { youtube: false },
-        notifyChecked: false,
-        authUser: { email: "test@example.com" },
-        loadAuthBridge: true,
-        fetchHandler: async (url, opts = {}) => {
-          const u = String(url);
-          const m = (opts.method || "GET").toUpperCase();
-          if (m === "GET" && u.includes("/api/user/notification-settings")) {
-            return { ok: true, status: 200, json: async () => ({ youtube: false }) };
-          }
-          if (m === "GET" && u.includes("/api/user/oshi")) {
-            return { ok: false, status: 404, json: async () => ({}) };
-          }
-          if (m === "POST" && u.includes("/api/save-platform-settings")) {
-            postCount++;
-            return { ok: true, status: 200, text: async () => "ok" };
-          }
-          if (m === "PUT" && u.includes("/api/user/notification-settings")) {
-            putCount++;
-            return { ok: false, status: 500, json: async () => ({ error: "fail" }) };
-          }
-          return { ok: true, status: 200, json: async () => ({}) };
-        },
-      });
-      await new Promise((r) => setTimeout(r, 30));
-
-      env.clickButton("toggle-youtube");
-      await new Promise((r) => setTimeout(r, 30));
-
-      const reverted = !env.el("toggle-youtube").classList.contains("is-on");
-      const status = env.el("platform-settings-status").textContent;
-      ok(
-        "auth-settings-bridge: 通知 OFF 時は端末保存を呼ばず PUT のみ実行し、失敗時は元に戻してエラー通知する (B-1)",
-        postCount === 0 && putCount === 1 && reverted && status.length > 0,
-        JSON.stringify({ postCount, putCount, reverted, status })
+          && statusAfterStaleFail === "" && secondStartedAfterFirst
+          && statusAfterLatestSuccess === "" && syncedTwitcasting
+          && statusAfterLatestFail.length > 0 && statusAfterRecovery === "",
+        JSON.stringify({
+          putCountWhileFirstInFlight,
+          maxConcurrentPuts,
+          statusAfterStaleFail,
+          secondStartedAfterFirst,
+          statusAfterLatestSuccess,
+          syncedTwitcasting,
+          statusAfterLatestFail,
+          statusAfterRecovery,
+        })
       );
     }
   },

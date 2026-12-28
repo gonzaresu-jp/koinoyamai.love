@@ -476,7 +476,26 @@ export function initPlatformSettingsUI($toggleNotify) {
     lockList();
     setButton(nextOn);
 
-    // 保存（通知ON時は端末保存の成功後にのみ確定、通知OFF時はアカウント同期のみを排他で実行）
+    const dispatchSavedAndWait = async (deviceSaved) => {
+      const syncPromises = [];
+      window.dispatchEvent(new CustomEvent("platform-settings:saved", {
+        detail: {
+          settings: getPlatformSettings(),
+          deviceSaved,
+          buttonId: btn.id,
+          previousOn: wasOn,
+          nextOn,
+          registerSync(promise) {
+            if (promise && typeof promise.then === "function") syncPromises.push(promise);
+          },
+        },
+      }));
+      if (syncPromises.length) {
+        await Promise.allSettled(syncPromises);
+      }
+    };
+
+    // 保存（通知ON時は端末保存の成功後にアカウント同期PUT完了までロックを維持、通知OFF時はアカウント同期のみを排他で実行）
     try {
       const nt = notifyToggle || document.getElementById("toggle-notify");
       if (nt?.checked) {
@@ -499,34 +518,14 @@ export function initPlatformSettingsUI($toggleNotify) {
         }
 
         syncFilterAfterPlatformChange();
-        // 端末側保存が成功した後にのみログインアカウント側（auth-settings-bridge.js）へ同期する
-        window.dispatchEvent(new CustomEvent("platform-settings:saved", {
-          detail: {
-            settings: getPlatformSettings(),
-            deviceSaved: true,
-            buttonId: btn.id,
-            previousOn: wasOn,
-            nextOn,
-          },
-        }));
+        // 端末側保存が成功した後にのみログインアカウント側（auth-settings-bridge.js）へ同期し、
+        // PUT 完了を待ってからロックを解除することで遅延 PUT による端末行の巻き戻りを防ぐ
+        await dispatchSavedAndWait(true);
       } else {
+        // 通常は通知OFF時に #platform-settings が非表示になるため到達しないが、
+        // フェード中などのクリックでも端末保存と競合させずアカウント同期のみ排他実行する
         syncFilterAfterPlatformChange();
-        const syncPromises = [];
-        window.dispatchEvent(new CustomEvent("platform-settings:saved", {
-          detail: {
-            settings: getPlatformSettings(),
-            deviceSaved: false,
-            buttonId: btn.id,
-            previousOn: wasOn,
-            nextOn,
-            registerSync(promise) {
-              if (promise && typeof promise.then === "function") syncPromises.push(promise);
-            },
-          },
-        }));
-        if (syncPromises.length) {
-          await Promise.allSettled(syncPromises);
-        }
+        await dispatchSavedAndWait(false);
       }
     } finally {
       unlockList();
