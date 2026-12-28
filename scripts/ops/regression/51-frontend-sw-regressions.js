@@ -7,6 +7,7 @@
  * - render-pages: 不正な {{dl:…}}・閉じられていない <!--dl-if:…-->・プレースホルダ重複を拒否する（N1）
  * - Service Worker: 同時 Push の両方表示、60 秒窓の内容ベース重複排除（N2）
  * - Service Worker: 画像キャッシュの cache.put 失敗・206 部分応答で 503 にしない（EDGE-07）
+ * - archive.js: 「さらに読み込む」での重複・条件クリアの戻し忘れ（#343）
  * - archive.js: 外部由来 URL（javascript: 等）のフォールバックとクエリ付与（BUG-10）
  */
 
@@ -110,7 +111,8 @@ function loadArchiveInSandbox(projectDir, { search, fetchHandler }) {
     dataset: {},
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
     style: { setProperty() {} },
-    addEventListener() {},
+    listeners: {},
+    addEventListener(type, fn) { this.listeners[type] = fn; },
     removeEventListener() {},
     appendChild() {},
     querySelector() { return null; },
@@ -371,6 +373,53 @@ module.exports = {
           && html.includes('href="https://example.com/v?x=1&amp;t=5s"')
           && html.includes("lc=abc%26lc%3Devil"),
         html.slice(0, 400)
+      );
+    }
+    {
+      // 1 ページ目は上限ちょうど（続きあり）。2 ページ目は既存の動画 v1 と新しい動画 v9 に 1 件ずつ追記する
+      const page1 = Array.from({ length: 100 }, (_, i) => ({ video_id: "v1", start_ms: 1000 * (i + 1), snippet: `first-${i}` }));
+      const page2 = [
+        { video_id: "v1", start_ms: 900000, snippet: "appended-known" },
+        { video_id: "v9", start_ms: 900000, snippet: "appended-new" },
+      ];
+      const requested = [];
+      const env = loadArchiveInSandbox(projectDir, {
+        search: "?q=test",
+        fetchHandler: async (url) => {
+          const u = String(url);
+          if (u.startsWith("/archive-snapshot.json")) return { ok: true, json: async () => null };
+          if (u.startsWith("/api/archive/search")) {
+            requested.push(u);
+            const more = !/[?&]offset=0(&|$)/.test(u);
+            return { ok: true, json: async () => ({ videos: {}, transcript: more ? page2 : page1, semantic: more ? [{ video_id: "v9", start_ms: 1000, text: "appended-minutes" }] : [] }) };
+          }
+          return { ok: true, status: 200, json: async () => ({ categories: {} }) };
+        },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      env.el("ar-load-more").listeners.click();
+      await new Promise((r) => setTimeout(r, 50));
+      const html = env.el("ar-results").innerHTML;
+      const count = (s) => html.split(s).length - 1;
+      ok(
+        "archive: 「さらに読み込む」で追記したヒットを 1 回だけ表示する (#343)",
+        count("appended-known") === 1 && count("appended-new") === 1 && count("appended-minutes") === 1 && count("first-0<") === 1,
+        `known=${count("appended-known")} new=${count("appended-new")} minutes=${count("appended-minutes")}`
+      );
+
+      env.el("ar-author").value = "@someone";
+      env.el("ar-form").listeners.submit({ preventDefault() {} });
+      await new Promise((r) => setTimeout(r, 50));
+      const forced = env.el("ar-kind").value === "chat" && env.el("ar-mode").value === "keyword" && env.el("ar-mode").disabled;
+      env.el("ar-clear").listeners.click();
+      env.el("ar-q").value = "again";
+      env.el("ar-form").listeners.submit({ preventDefault() {} });
+      await new Promise((r) => setTimeout(r, 50));
+      const last = requested[requested.length - 1];
+      ok(
+        "archive: 条件をクリアすると検索対象の固定（ライブチャット）も外れ、検索方式は元の選択に戻る (#343)",
+        forced && /[?&]kind=all(&|$)/.test(last) && /[?&]mode=hybrid(&|$)/.test(last) && !env.el("ar-mode").disabled,
+        last
       );
     }
   },

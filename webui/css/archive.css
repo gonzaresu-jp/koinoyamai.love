@@ -103,6 +103,24 @@
             color: #666;
         }
 
+        /* 検索・クリアのボタンは入力欄の下端に揃える（空の label で高さを合わせない） */
+        .ar-field-action {
+            align-self: flex-end;
+        }
+
+        .ar-mode-note {
+            flex: 1 1 100%;
+            margin: 0;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--color-secondary);
+        }
+
+        .ar-form select:disabled {
+            background: #f1edf0;
+            color: #6b5f68;
+        }
+
         .ar-form input[type="search"],
         .ar-form select {
             padding: 9px 12px;
@@ -348,6 +366,16 @@
         }
         .ar-badge-chapters:hover {
             background: rgba(240,166,33,.25);
+        }
+
+        /* 押せるバッジは枠線と矢印を付け、表示だけの「字幕あり」と見分けられるようにする */
+        .ar-badges .ar-badge[role="button"] {
+            padding: 3px 9px;
+            border: 1px solid currentColor;
+        }
+        .ar-badge-go {
+            font-size: 0.55rem;
+            opacity: 0.8;
         }
 
         /* タイムスタンプ ポップアップ */
@@ -689,6 +717,23 @@
             background: var(--color-highlight-bg);
             color: var(--color-secondary);
             font-weight: 700;
+            font-family: inherit;
+            line-height: 1.5;
+            border: 1px solid rgba(177, 30, 124, 0.25);
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
+        }
+
+        .ar-cat:hover,
+        .ar-cat.is-active {
+            background: var(--color-primary);
+            color: #fff;
+        }
+
+        .ar-cat:focus-visible,
+        .ar-badge[role="button"]:focus-visible {
+            outline: 2px solid var(--color-primary);
+            outline-offset: 2px;
         }
 
         .ar-meta {
@@ -707,17 +752,14 @@
         }
 
         .ar-url {
-            font-size: 0.72rem;
+            font-size: 0.8rem;
+            font-weight: 700;
             color: #0b66c3;
             text-decoration: none;
             display: flex;
             align-items: flex-start;
             gap: 5px;
             line-height: 1.4;
-        }
-
-        .ar-url span {
-            word-break: break-all;
         }
 
         .ar-url:hover {
@@ -868,9 +910,9 @@
         }
 
         .ar-hit-url {
-            font-size: 0.68rem;
+            font-size: 0.8rem;
+            font-weight: 700;
             color: #0b66c3;
-            word-break: break-all;
             text-decoration: none;
             display: inline-flex;
             align-items: flex-start;
@@ -1237,4 +1279,19 @@
         .ar-cat-links a:hover {
             background: var(--color-primary);
             color: #fff;
+        }
+
+        @media (max-width: 800px) {
+            .ar-cat,
+            .ar-badges .ar-badge[role="button"] {
+                min-height: 32px;
+                padding: 4px 12px;
+                font-size: 0.75rem;
+            }
+
+            .ar-url,
+            .ar-hit-url {
+                min-height: 32px;
+                align-items: center;
+            }
         }

@@ -77,6 +77,12 @@
     return n.toLocaleString('ja-JP');
   }
 
+  function formatBytes(n) {
+    if (typeof n !== 'number' || !isFinite(n) || n <= 0) return '';
+    var gb = n / 1024 / 1024 / 1024;
+    return gb >= 1 ? gb.toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1024 / 1024)) + ' MB';
+  }
+
   function videoUrl(id) {
     return 'https://www.youtube.com/watch?v=' + encodeURIComponent(String(id == null ? '' : id));
   }
@@ -146,12 +152,19 @@
     if (views) bits.push('<span><i class="fa-regular fa-eye"></i> ' + esc(views) + '</span>');
     var likes = formatCount(video.like_count);
     if (likes) bits.push('<span><i class="fa-regular fa-heart"></i> ' + esc(likes) + '</span>');
+    // 動画サイズは、サイズ順に並べているときだけ基準として見せる
+    if (state.sort.indexOf('size_') === 0) {
+      bits.push('<span title="保存している動画のサイズ"><i class="fa-regular fa-hard-drive" aria-hidden="true"></i> '
+        + (formatBytes(video.file_size_bytes) || 'サイズ不明') + '</span>');
+    }
     return '<div class="ar-meta">' + bits.join('') + '</div>';
   }
 
   function catsHtml(cats) {
     var items = (cats || []).map(function (c) {
-      return '<span class="ar-cat">' + esc(c) + '</span>';
+      var on = state.category === c;
+      return '<button type="button" class="ar-cat' + (on ? ' is-active' : '') + '" data-category="' + esc(c) + '"'
+        + ' aria-pressed="' + on + '" title="' + (on ? 'カテゴリの絞り込みを解除' : 'このカテゴリで絞り込む') + '">' + esc(c) + '</button>';
     });
     return '<div class="ar-cats">' + items.join('') + '</div>';
   }
@@ -173,6 +186,7 @@
         : videoUrl(id);
       label = 'コメント';
     }
+    var action = label === 'コメント' ? 'コメントを YouTube で開く' : label + ' から YouTube で再生';
     var kindBadge = '<span class="ar-hit-kind ar-kind-' + esc(hit.kind) + '">' + esc(KIND_LABEL[hit.kind] || hit.kind) + '</span>';
     var badge = '';
     var isChat = hit.kind === 'chat';
@@ -194,7 +208,7 @@
       + '</div>'
       + '<p class="ar-hit-text">' + (hit.kind === 'minutes' ? esc(hit.snippet || hit.text || '') : highlight(hit.snippet || hit.text || '')) + '</p>'
       + '<a class="ar-hit-url" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">'
-      + '<i class="fa-solid fa-link"></i> ' + esc(url) + '</a>'
+      + '<i class="fa-solid fa-play" aria-hidden="true"></i> ' + esc(action) + '</a>'
       + '</li>';
   }
 
@@ -240,7 +254,7 @@
       + '<div class="ar-badges"></div>'
       + metaHtml(video)
       + '<a class="ar-url" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">'
-      + '<i class="fa-brands fa-youtube"></i><span>' + esc(url) + '</span></a>'
+      + '<i class="fa-brands fa-youtube" aria-hidden="true"></i><span>YouTube で開く</span></a>'
       + hits
       + '</div></article>';
   }
@@ -290,13 +304,13 @@
       var info = badgeCache[id];
       if (!info) return;
       var parts = [];
-      if (info.has_minutes) parts.push('<span class="ar-badge ar-badge-minutes" data-minutes="1" role="button" tabindex="0" title="要約を表示"><i class="fa-solid fa-file-lines"></i> 要約</span>');
-      if (info.has_chapters) parts.push('<span class="ar-badge ar-badge-chapters" data-chapters="1" role="button" tabindex="0" title="タイムスタンプを表示"><i class="fa-solid fa-list-ul"></i> タイムスタンプ</span>');
+      if (info.has_minutes) parts.push('<span class="ar-badge ar-badge-minutes" data-minutes="1" role="button" tabindex="0" title="要約を表示"><i class="fa-solid fa-file-lines"></i> 要約<i class="fa-solid fa-chevron-right ar-badge-go" aria-hidden="true"></i></span>');
+      if (info.has_chapters) parts.push('<span class="ar-badge ar-badge-chapters" data-chapters="1" role="button" tabindex="0" title="タイムスタンプを表示"><i class="fa-solid fa-list-ul"></i> タイムスタンプ<i class="fa-solid fa-chevron-right ar-badge-go" aria-hidden="true"></i></span>');
       if (info.has_transcript) {
         // YouTube自動字幕は赤、whisper など生成字幕は従来の緑で色を分ける。
         var yt = info.transcript_source === 'youtube_auto';
         var trTitle = yt ? 'YouTube自動字幕' : (info.transcript_source ? '生成字幕（' + info.transcript_source + '）' : '字幕');
-        parts.push('<span class="ar-badge ar-badge-transcript' + (yt ? ' ar-badge-transcript-yt' : '') + '" title="' + trTitle + '"><i class="fa-solid fa-closed-captioning"></i> 字幕</span>');
+        parts.push('<span class="ar-badge ar-badge-transcript' + (yt ? ' ar-badge-transcript-yt' : '') + '" title="' + trTitle + '"><i class="fa-solid fa-closed-captioning"></i> 字幕あり</span>');
       }
       var slot = card.querySelector('.ar-badges');
       var current = slot ? slot.innerHTML : '';
@@ -418,6 +432,8 @@
       .catch(function (err) { chapDataCache[vid] = null; throw err; });
   }
 
+  var badgeOpener = null; // モーダルを開いたバッジ { el, vid, cls }
+
   /** モーダルの共通枠を作る。本文要素を返す */
   function openModalShell(vid, headLabel, headIcon) {
     var card = el.results.querySelector('.ar-card[data-video="' + CSS.escape(vid) + '"]');
@@ -433,6 +449,7 @@
     chapModal.className = 'ar-chap';
     chapModal.setAttribute('role', 'dialog');
     chapModal.setAttribute('aria-modal', 'true');
+    chapModal.setAttribute('aria-label', headLabel + (title ? ': ' + title : ''));
 
     // サムネイル（YouTube CDN。失敗したらローカルアーカイブ画像へフォールバック）
     var scene = '';
@@ -480,6 +497,14 @@
     // Esc で閉じる
     chapModal._esc = function (e) { if (e.key === 'Escape') closeChapterPopup(); };
     document.addEventListener('keydown', chapModal._esc);
+
+    // フォーカスを閉じるボタンへ移し、閉じたら押したバッジへ戻す（modal-focus.js）
+    var closeBtn = chapModal.querySelector('.ar-chap-close');
+    if (typeof window.maiModalFocus === 'function') {
+      chapModal._release = window.maiModalFocus(chapModal, { initialFocus: closeBtn });
+    } else {
+      closeBtn.focus();
+    }
 
     return chapModal.querySelector('.ar-chap-body');
   }
@@ -787,11 +812,19 @@
   function closeChapterPopup() {
     if (chapModal) {
       chapModal.dataset.done = '1';
+      var release = chapModal._release;
       if (chapModal._esc) document.removeEventListener('keydown', chapModal._esc);
       var overlay = chapModal.parentNode;
       chapModal.remove();
       if (overlay && overlay.parentNode) overlay.remove();
       chapModal = null;
+      if (release) release();
+      // バッジが描き直されて元の要素が無くなっていたら、同じカードの同じバッジへ戻す
+      if (badgeOpener && !badgeOpener.el.isConnected) {
+        var again = el.results.querySelector('.ar-card[data-video="' + CSS.escape(badgeOpener.vid) + '"] .' + badgeOpener.cls);
+        if (again) again.focus({ preventScroll: true });
+      }
+      badgeOpener = null;
     }
     document.documentElement.classList.remove('ar-chap-lock');
     document.body.classList.remove('ar-chap-lock');
@@ -809,10 +842,22 @@
       var card = b.closest('.ar-card[data-video]');
       if (!card) return;
       var vid = card.getAttribute('data-video');
-      if (b.classList.contains('ar-badge-minutes')) showSummaryPopup(vid);
+      var isMinutes = b.classList.contains('ar-badge-minutes');
+      if (isMinutes) showSummaryPopup(vid);
       else showChapterPopup(vid);
+      badgeOpener = { el: b, vid: vid, cls: isMinutes ? 'ar-badge-minutes' : 'ar-badge-chapters' };
     }
     el.results.addEventListener('click', function (e) {
+      var cat = e.target.closest('.ar-cat[data-category]');
+      if (cat) {
+        var name = cat.getAttribute('data-category');
+        state.category = state.category === name ? '' : name;
+        state.page = 0;
+        apply();
+        scrollToForm();
+        el.category.focus({ preventScroll: true }); // 押したボタンは描き直しで消えるため、同じ条件を操作できる欄へ移す
+        return;
+      }
       var b = e.target.closest('.ar-badge-chapters, .ar-badge-minutes');
       if (!b) return;
       e.preventDefault();
@@ -1034,8 +1079,13 @@
     });
   }
 
+  /** ユーザー名・コメント・チャットの検索はキーワード一致でしか行えない */
+  function isKeywordForced() {
+    return !!(state.author || state.kind === 'comment' || state.kind === 'chat');
+  }
+
   function effectiveRequestMode() {
-    if (state.author || !state.q || state.kind === 'comment' || state.kind === 'chat') return 'keyword';
+    if (!state.q || isKeywordForced()) return 'keyword';
     return VALID_MODES.indexOf(state.mode) >= 0 ? state.mode : 'hybrid';
   }
 
@@ -1176,7 +1226,7 @@
         searchCache._titleHits = titleHits;
         searchCache._byVideo = byVideo;
       } else {
-        // 追記 — 既存の Map にマージ
+        // 追記 — 既存の Map にマージ。groups[].hits は _byVideo の配列と同じ参照なので、追加は Map 側へ 1 回だけ行う
         var byVideo2 = searchCache._byVideo;
         var titleHits2 = searchCache._titleHits;
         var meta2 = meta;
@@ -1200,7 +1250,7 @@
             // 新規動画
             var video = meta2[hit.video_id] || { video_id: hit.video_id, url: videoUrl(hit.video_id), title: hit.title || '' };
             video.video_id = hit.video_id;
-            searchCache.groups.push({ video: video, hits: [], titleSnippet: titleHits2.get(hit.video_id) || '' });
+            searchCache.groups.push({ video: video, hits: byVideo2.get(hit.video_id), titleSnippet: titleHits2.get(hit.video_id) || '' });
           }
           // 既存動画の titleSnippet を補完
           var g2 = searchCache.groups.find(function (x) { return x.video.video_id === hit.video_id; });
@@ -1215,11 +1265,9 @@
               var video2 = meta2[hit.video_id] || { video_id: hit.video_id, url: videoUrl(hit.video_id), title: hit.title || '' };
               video2.video_id = hit.video_id;
               var th = titleHits2.get(hit.video_id) || '';
-              searchCache.groups.push({ video: video2, hits: [], titleSnippet: th });
+              searchCache.groups.push({ video: video2, hits: byVideo2.get(hit.video_id), titleSnippet: th });
             }
             byVideo2.get(hit.video_id).push(hit);
-            var gg = searchCache.groups.find(function (x) { return x.video.video_id === hit.video_id; });
-            if (gg) gg.hits.push(hit);
           });
         });
         (data.semantic || []).forEach(function (hit) {
@@ -1231,11 +1279,9 @@
             var video3 = meta2[hit.video_id] || { video_id: hit.video_id, url: videoUrl(hit.video_id), title: hit.title || '' };
             video3.video_id = hit.video_id;
             var th3 = titleHits2.get(hit.video_id) || '';
-            searchCache.groups.push({ video: video3, hits: [], titleSnippet: th3 });
+            searchCache.groups.push({ video: video3, hits: byVideo2.get(hit.video_id), titleSnippet: th3 });
           }
           byVideo2.get(hit.video_id).push(hit);
-          var gg3 = searchCache.groups.find(function (x) { return x.video.video_id === hit.video_id; });
-          if (gg3) gg3.hits.push(hit);
         });
       }
 
@@ -1363,10 +1409,12 @@
     el.author.value = state.author;
     el.kind.value = state.kind;
     if (el.mode) {
-      el.mode.value = state.mode;
-      el.mode.disabled = !!(state.author || state.kind === 'comment' || state.kind === 'chat');
+      // 実際に使われる方式を表示する（選んだ方式は state.mode に残り、固定が外れれば元へ戻る）
+      var forced = isKeywordForced();
+      el.mode.value = forced ? 'keyword' : state.mode;
+      el.mode.disabled = forced;
     }
-    if (el.category.querySelector('option[value="' + CSS.escape(state.category) + '"]')) {
+    if (!state.category || el.category.querySelector('option[value="' + CSS.escape(state.category) + '"]')) {
       el.category.value = state.category;
     }
     // ヒット件数順は検索時のみ選べる
@@ -1375,7 +1423,16 @@
     el.sortHits.disabled = !hasQuery;
     el.sort.value = state.sort;
     el.kindWrap.hidden = !hasQuery;
-    el.clearWrap.hidden = !hasQuery;
+    // AI 要約の意味検索は要約だけを見るので、検索対象の指定は使われない
+    var semanticOnly = !isKeywordForced() && state.mode === 'semantic';
+    el.kind.disabled = semanticOnly;
+    if (el.modeNote) {
+      el.modeNote.textContent = isKeywordForced()
+        ? (state.author ? 'ユーザー名' : KIND_LABEL[state.kind]) + 'の検索は「キーワード一致」で行います。'
+        : (semanticOnly && hasQuery ? '「AI 要約（意味検索）」では、検索対象の指定は使われません。' : '');
+      el.modeNote.hidden = !el.modeNote.textContent;
+    }
+    el.clearWrap.hidden = !hasQuery && !state.category;
   }
 
   function apply() {
@@ -1389,6 +1446,10 @@
     if (page === state.page || page < 0) return;
     state.page = page;
     apply();
+    scrollToForm();
+  }
+
+  function scrollToForm() {
     var top = el.form.getBoundingClientRect().top + window.scrollY - 12;
     window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   }
@@ -1445,6 +1506,7 @@
     el.kind = document.getElementById('ar-kind');
     el.kindWrap = document.getElementById('ar-kind-wrap');
     el.mode = document.getElementById('ar-mode');
+    el.modeNote = document.getElementById('ar-mode-note');
     el.category = document.getElementById('ar-category');
     el.sort = document.getElementById('ar-sort');
     el.sortHits = document.getElementById('ar-sort-hits');
@@ -1473,6 +1535,8 @@
     el.clear.addEventListener('click', function () {
       state.q = '';
       state.author = '';
+      state.kind = 'all'; // ユーザー名検索で「ライブチャット」に固定された分も戻す
+      state.category = '';
       state.page = 0;
       el.q.value = '';
       el.author.value = '';

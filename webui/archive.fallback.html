@@ -76,7 +76,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="/css/archive.css?v=42749c6046" />
+<link rel="stylesheet" href="/css/archive.css?v=a96b919295" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -438,8 +438,8 @@
         <section class="ar-intro">
             <h1>配信アーカイブ検索</h1>
             <p>
-                恋乃夜まいの配信アーカイブを検索できます。サムネイルまたはカード内のURLからYouTubeの該当動画が開きます。<br>
-                キーワード検索では<strong>タイトル・文字起こし・コメント・ライブチャット</strong>を検索し、該当箇所のタイムスタンプ付きURLを表示します（「かわいい / 可愛い / カワイイ」のような表記ゆれも同じ結果になります）。
+                恋乃夜まいの配信アーカイブを検索できます。サムネイルまたは「YouTube で開く」から該当の動画が開きます。<br>
+                キーワード検索では<strong>タイトル・文字起こし・コメント・ライブチャット</strong>を検索し、見つかった場面の時刻からそのまま再生できます（「かわいい / 可愛い / カワイイ」のような表記ゆれも同じ結果になります）。
 </p>
             </section>
 
@@ -467,7 +467,7 @@
 
             <div class="ar-field" id="ar-mode-wrap">
                 <label for="ar-mode">検索方式</label>
-                <select id="ar-mode">
+                <select id="ar-mode" aria-describedby="ar-mode-note">
                     <option value="hybrid">ハイブリッド（おすすめ）</option>
                     <option value="keyword">キーワード一致</option>
                     <option value="semantic">AI 要約（意味検索）</option>
@@ -496,15 +496,15 @@
                 </select>
             </div>
 
-            <div class="ar-field">
-                <label>&nbsp;</label>
+            <div class="ar-field ar-field-action">
                 <button type="submit" class="ar-btn"><i class="fa-solid fa-magnifying-glass"></i> 検索</button>
             </div>
 
-            <div class="ar-field" id="ar-clear-wrap" hidden>
-                <label>&nbsp;</label>
-                <button type="button" class="ar-btn ghost" id="ar-clear">検索を解除</button>
+            <div class="ar-field ar-field-action" id="ar-clear-wrap" hidden>
+                <button type="button" class="ar-btn ghost" id="ar-clear">条件をクリア</button>
             </div>
+
+            <p class="ar-mode-note" id="ar-mode-note" role="status" hidden></p>
         </form>
 
         <p class="ar-status" id="ar-status" aria-live="polite"></p>
@@ -664,7 +664,7 @@
     </div>
 
     <script src="/ios-helper.js" defer></script>
-    <script src="/dist/archive.min.js?v=19891de923" defer></script>
+    <script src="/dist/archive.min.js?v=d90589a78b" defer></script>
     <script type="module" src="/dist/main.bundle.min.js?v=6d26c2ba64" defer></script>
 
 </body>
