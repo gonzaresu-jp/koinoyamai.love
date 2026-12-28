@@ -300,6 +300,8 @@ function initHamburgerMenu() {
     function onPointerDown(e) {
 
       if (e.target.closest('.stats-carousel')) return;
+      // 画像の拡大表示中の横スワイプは画像送りなので、メニューを開かない
+      if (document.body.classList.contains('lightbox-open')) return;
 
       const x = e.clientX || (e.touches && e.touches[0].clientX);
       const y = e.clientY || (e.touches && e.touches[0].clientY);

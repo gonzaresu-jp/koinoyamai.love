@@ -7,6 +7,7 @@
  * - render-pages: 不正な {{dl:…}}・閉じられていない <!--dl-if:…-->・プレースホルダ重複を拒否する（N1）
  * - Service Worker: 同時 Push の両方表示、60 秒窓の内容ベース重複排除（N2）
  * - Service Worker: 画像キャッシュの cache.put 失敗・206 部分応答で 503 にしない（EDGE-07）
+ * - Service Worker: オフライン案内・通知タップで開く URL（#344）
  * - archive.js: 「さらに読み込む」での重複・条件クリアの戻し忘れ（#343）
  * - archive.js: 外部由来 URL（javascript: 等）のフォールバックとクエリ付与（BUG-10）
  */
@@ -97,6 +98,16 @@ async function fireFetch(env, request) {
   const response = responded ? await responded : null;
   await Promise.all(waits);
   return response;
+}
+
+async function clickNotification(env, url) {
+  const waits = [];
+  env.listeners.notificationclick[0]({
+    notification: { data: { url }, close() {} },
+    waitUntil: (p) => { waits.push(p); },
+  });
+  await Promise.all(waits);
+  return env.opened;
 }
 
 function loadArchiveInSandbox(projectDir, { search, fetchHandler }) {
@@ -298,6 +309,62 @@ module.exports = {
       let res = null;
       try { res = await fireFetch(env, imageReq); } catch (e) { err = e; }
       ok("SW fetch: キャッシュ済み画像の再検証で put が失敗しても cached を返す", !err && res && res.status === 200 && cache.puts === 1, err && err.message);
+    }
+
+    // ---- 3b. Service Worker: オフライン案内・通知タップで開く URL（#344） ----
+    {
+      const offlinePage = { ...fakeResponse(200), offline: true };
+      const cache = {
+        async match(req) { return req === "/offline.html" ? offlinePage : undefined; },
+        async put() {},
+      };
+      const env = createSwSandbox(projectDir, { cache, fetchImpl: async () => { throw new TypeError("offline"); } });
+      const base = { method: "GET", destination: "document", url: "https://koinoyamai.love/guide/" };
+      const page = await fireFetch(env, { ...base, mode: "navigate" });
+      const sub = await fireFetch(env, { ...base, mode: "cors", destination: "", url: "https://koinoyamai.love/api/history" });
+      ok(
+        "SW fetch: オフラインで未保存のページを開くと案内ページを返す（API は 503 のまま）",
+        page === offlinePage && sub && sub.status === 503,
+        JSON.stringify({ page: page && page.status, sub: sub && sub.status })
+      );
+      const listed = fs.readFileSync(path.join(projectDir, "webui", "service-worker.js"), "utf8");
+      const html = fs.readFileSync(path.join(projectDir, "webui", "offline.html"), "utf8");
+      const assets = [...html.matchAll(/(?:href|src)="(\/[^"]+\.(?:css|js|webp|ico))"/g)].map((m) => m[1]);
+      ok(
+        "offline.html が使うファイルはすべて Service Worker の保存対象にあり、実在する",
+        assets.length > 0 && assets.every((a) => listed.includes(`'${a}'`) && fs.existsSync(path.join(projectDir, "webui", a))),
+        assets.join(", ")
+      );
+    }
+    {
+      const ios = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)";
+      const android = "Mozilla/5.0 (Linux; Android 15) Chrome/140";
+      const cases = [
+        [ios, "https://www.youtube.com/watch?v=abc_123-XYZ", "youtube://abc_123-XYZ"],
+        [ios, "https://youtu.be/abc123", "youtube://abc123"],
+        [ios, "https://www.youtube.com/live/abc123?feature=share", "youtube://abc123"],
+        [ios, "https://youtube.com/shorts/abc123", "youtube://abc123"],
+        [ios, "https://www.youtube.com/@koinoyamaich", "https://www.youtube.com/@koinoyamaich"],
+        [android, "https://www.youtube.com/live/abc123", "https://www.youtube.com/live/abc123"],
+        [android, "https://twitcasting.tv/example/movie/1", "https://twitcasting.tv/example/movie/1"],
+        [android, "https://youtube.com.evil.example/watch?v=1", "https://youtube.com.evil.example/watch?v=1"],
+        [android, "javascript:alert(1)", "https://koinoyamai.love/"],
+      ];
+      const wrong = [];
+      for (const [ua, url, expected] of cases) {
+        const env = createSwSandbox(projectDir);
+        env.sandbox.self.navigator.userAgent = ua;
+        const opened = await clickNotification(env, url);
+        if (opened.length !== 1 || opened[0] !== expected) wrong.push(`${url} -> ${opened.join("|")}`);
+      }
+      // 配信の通知は、サイトのタブが開いていても、そのタブを書き換えずに配信を開く
+      const env = createSwSandbox(projectDir);
+      env.sandbox.self.navigator.userAgent = android;
+      const messages = [];
+      env.sandbox.self.clients.matchAll = async () => [{ focus: async () => {}, postMessage: (m) => messages.push(m.type) }];
+      const opened = await clickNotification(env, "https://youtu.be/abc123");
+      if (opened[0] !== "https://youtu.be/abc123" || messages.includes("NAVIGATE")) wrong.push("既存タブあり");
+      ok("SW notificationclick: iOS は live / shorts も YouTube アプリへ、Android は対象の URL を直接開く", wrong.length === 0, wrong.join(", "));
     }
 
     // ---- 4. archive.js: URL サニタイズ ----

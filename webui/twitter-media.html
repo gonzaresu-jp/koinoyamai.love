@@ -76,7 +76,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="/css/twitter-media.css?v=83b21be57e" />
+<link rel="stylesheet" href="/css/twitter-media.css?v=30cd6ec09b" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -452,22 +452,34 @@
 
       <!-- フィルター -->
       <div class="media-filter-tabs">
-        <button class="media-filter-btn is-active" data-filter="all">すべて</button>
-        <button class="media-filter-btn" data-filter="image"><i class="fa-solid fa-image"></i> 画像</button>
-        <button class="media-filter-btn" data-filter="video"><i class="fa-solid fa-video"></i> 動画</button>
+        <button type="button" class="media-filter-btn is-active" data-filter="all" aria-pressed="true">すべて</button>
+        <button type="button" class="media-filter-btn" data-filter="image" aria-pressed="false"><i class="fa-solid fa-image"></i> 画像</button>
+        <button type="button" class="media-filter-btn" data-filter="video" aria-pressed="false"><i class="fa-solid fa-video"></i> 動画</button>
       </div>
+
+      <!-- 本文・年月での絞り込み -->
+      <form class="media-search" id="media-search" role="search">
+        <input type="search" id="media-q" maxlength="100" placeholder="ツイートの本文で探す" aria-label="ツイートの本文で探す" autocomplete="off">
+        <select id="media-month" aria-label="年月で絞り込む" hidden>
+          <option value="">すべての時期</option>
+        </select>
+      </form>
 
       <!-- グリッド -->
       <div class="media-grid" id="media-grid"></div>
 
+      <p class="media-status" id="media-status" role="status"></p>
+
       <!-- もっと読み込む -->
-      <button class="media-load-more u-hidden" id="media-load-more">もっと読み込む</button>
+      <button type="button" class="media-load-more u-hidden" id="media-load-more">もっと読み込む</button>
     </div>
   </main>
 
   <!-- ライトボックス -->
-  <div class="media-lightbox" id="media-lightbox">
-    <button class="media-lightbox-close" id="lightbox-close"><i class="fa-solid fa-xmark"></i></button>
+  <div class="media-lightbox" id="media-lightbox" role="dialog" aria-modal="true" aria-label="メディアの拡大表示">
+    <button type="button" class="media-lightbox-close" id="lightbox-close" aria-label="閉じる"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    <button type="button" class="media-lightbox-nav is-prev" id="lightbox-prev" aria-label="前のメディアへ"><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
+    <button type="button" class="media-lightbox-nav is-next" id="lightbox-next" aria-label="次のメディアへ"><i class="fa-solid fa-angle-right" aria-hidden="true"></i></button>
     <div class="media-lightbox-content" id="lightbox-content"></div>
   </div>
 
@@ -611,10 +623,10 @@
   </div>
 
   <script src="/ios-helper.js" defer></script>
-  <script type="module" src="/dist/main.bundle.min.js?v=6d26c2ba64" defer></script>
+  <script type="module" src="/dist/main.bundle.min.js?v=d04001fc01" defer></script>
   <script src="/dist/ui-misc.min.js?v=3d711de22e" defer></script>
 
-  <script src="/js/twitter-media-dashboard.js?v=5af794c211"></script>
+  <script src="/js/twitter-media-dashboard.js?v=3198474a86"></script>
 
 </body>
 

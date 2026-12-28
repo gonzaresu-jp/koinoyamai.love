@@ -88,14 +88,25 @@
     }
   }
 
+  // 押したままマウスを載せていても分かるよう、色だけでなく文言とアイコンも変える
+  function setCopied(on) {
+    var icon = copyBtn.querySelector('i');
+    var label = document.getElementById('api-key-copy-label');
+    var status = document.getElementById('api-key-copy-status');
+    copyBtn.classList.toggle('copied', on);
+    if (icon) icon.className = on ? 'fa-solid fa-check' : 'fa-regular fa-clipboard';
+    if (label) label.textContent = on ? 'コピーしました' : 'コピー';
+    if (status) status.textContent = on ? 'APIキーをコピーしました' : '';
+  }
+
   function onCopyClick() {
     if (!valueEl || !copyBtn) return;
     var text = valueEl.textContent || '';
     if (!text) return;
     copyToClipboard(text);
-    copyBtn.classList.add('copied');
+    setCopied(true);
     if (copyTimer) clearTimeout(copyTimer);
-    copyTimer = setTimeout(function () { copyBtn.classList.remove('copied'); }, 1500);
+    copyTimer = setTimeout(function () { setCopied(false); }, 1800);
   }
 
   if (issueBtn) issueBtn.addEventListener('click', issueKey);

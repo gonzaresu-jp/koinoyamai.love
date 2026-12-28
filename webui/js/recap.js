@@ -170,6 +170,24 @@
       '<span class="recap-video-meta">' + esc(meta) + '</span></span></a>';
   }
 
+  /** 年の切り替え */
+  function renderYears(years, current) {
+    $('recap-years').innerHTML = (years || []).slice().reverse().map(function (y) {
+      y = Number(y);
+      return '<a href="/recap/' + y + '/"' + (y === current ? ' aria-current="page"' : '') + '>' + y + '</a>';
+    }).join('');
+  }
+
+  /** X の投稿画面を、本文とこの年の URL を入れて開くリンク */
+  function renderShare(d) {
+    var text = '恋乃夜まいの' + d.year + '年のまとめ';
+    if (d.streams.count) text += '\nYouTube の配信 ' + fmt(d.streams.count) + '回・' + fmt(hours(d.streams.totalSec)) + '時間';
+    var a = $('recap-share');
+    a.href = 'https://x.com/intent/post?text=' + encodeURIComponent(text + '\n') +
+      '&url=' + encodeURIComponent('https://koinoyamai.love/recap/' + d.year + '/');
+    a.hidden = false;
+  }
+
   function render(d) {
     var s = d.streams;
     document.title = d.year + '年のまとめ | まいちゃん通知';
@@ -177,10 +195,8 @@
     $('recap-range').innerHTML = esc(d.rangeStart.replace(/-/g, '.') + ' 〜 ' + d.rangeEnd.replace(/-/g, '.')) +
       (d.final ? '' : '<span class="recap-badge">' + esc(jpDate(d.rangeEnd)) + '時点・年末まで更新</span>');
 
-    // 年の切り替え
-    $('recap-years').innerHTML = (d.availableYears || []).slice().reverse().map(function (y) {
-      return '<a href="/recap/' + y + '/"' + (y === d.year ? ' aria-current="page"' : '') + '>' + y + '</a>';
-    }).join('');
+    renderYears(d.availableYears, d.year);
+    renderShare(d);
 
     var views = short(s.totalViews), likes = short(s.totalLikes);
     var n = d.notify || null;
@@ -502,20 +518,39 @@
     download(blob, name);
   }
 
-  function showError(msg) {
+  /** @param {string} msg @param {number[]} [years] まとめのある年（分かるときだけ） */
+  function showError(msg, years) {
     var el = $('recap-error');
-    el.textContent = msg;
+    var latest = years && years.length ? Math.max.apply(null, years.map(Number)) : 0;
+    el.innerHTML = '<p>' + esc(msg) + '</p><div class="recap-error-links">' +
+      (latest ? '<a href="/recap/' + latest + '/">最新の年（' + latest + '年）を見る</a>' : '<a href="' + esc(location.pathname + location.search) + '">もう一度読み込む</a>') +
+      '<a href="/">トップへ戻る</a></div>';
     el.hidden = false;
+    renderYears(years, year);
+    $('recap').classList.add('is-error');
     $('recap-range').textContent = '';
     $('recap').setAttribute('aria-busy', 'false');
+  }
+
+  /** そのまま画面に出してよい文のエラー */
+  function fail(msg, years) {
+    var err = new Error(msg);
+    err.shown = true;
+    err.years = years;
+    return err;
   }
 
   var year = pickYear();
   $('recap-year').textContent = year;
   fetch('/api/recap/' + year, { credentials: 'omit' })
+    .catch(function () { throw fail('読み込めませんでした。通信状況を確認してください。'); })
     .then(function (r) {
-      if (r.status === 404) throw new Error(year + '年のまとめはありません。');
-      if (!r.ok) throw new Error('読み込みに失敗しました。時間をおいて開き直してください。');
+      if (r.status === 404) {
+        return r.json().catch(function () { return {}; }).then(function (body) {
+          throw fail(year + '年のまとめはありません。', body.availableYears);
+        });
+      }
+      if (!r.ok) throw fail('読み込みに失敗しました。時間をおいて開き直してください。');
       return r.json();
     })
     .then(function (d) {
@@ -527,5 +562,8 @@
         btn.addEventListener('click', function () { saveImage(d, blob); });
       });
     })
-    .catch(function (e) { showError(e.message || '読み込みに失敗しました。'); });
+    .catch(function (e) {
+      if (!e.shown) console.error('[recap]', e);
+      showError(e.shown ? e.message : '読み込みに失敗しました。時間をおいて開き直してください。', e.years);
+    });
 })();

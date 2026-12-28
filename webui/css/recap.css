@@ -93,6 +93,10 @@ body.recap-page::after {
   outline-offset: 2px;
 }
 .recap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
   margin-top: 20px;
 }
 .recap-save {
@@ -111,6 +115,22 @@ body.recap-page::after {
 .recap-save:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.recap-share {
+  border: 1px solid var(--rc-accent);
+  background: #fff;
+  color: var(--rc-accent);
+  text-decoration: none;
+}
+.recap-save[hidden] {
+  display: none;
+}
+
+/* 読み込めなかったときは、空の見出しを並べずに案内だけを出す */
+.recap.is-error .recap-section,
+.recap.is-error .recap-actions,
+.recap.is-error .recap-footer-note {
+  display: none;
 }
 
 /* ---- 各セクション ---- */
@@ -496,4 +516,20 @@ body.recap-page footer .icon-link img[src$="twitter.svg"] { filter: invert(1); }
   background: #fff3f3;
   color: #a01b1b;
   text-align: center;
+}
+.recap-error p {
+  margin: 0;
+  font-weight: 700;
+}
+.recap-error-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  margin-top: 10px;
+}
+.recap-error-links a {
+  padding: 6px 4px;
+  color: var(--rc-accent);
+  font-weight: 700;
 }

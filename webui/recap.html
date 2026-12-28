@@ -76,7 +76,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="/css/recap.css?v=c804144ef5" />
+<link rel="stylesheet" href="/css/recap.css?v=2ab8d4362a" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -431,11 +431,15 @@
       <p class="recap-kicker">恋乃夜まい</p>
       <h1 class="recap-title"><span id="recap-year">----</span><span class="recap-title-sub">年のまとめ</span></h1>
       <p class="recap-range" id="recap-range">読み込み中…</p>
+      <div class="recap-error" id="recap-error" role="alert" hidden></div>
       <nav class="recap-years" id="recap-years" aria-label="ほかの年"></nav>
       <div class="recap-actions">
         <button type="button" class="recap-save" id="recap-save" disabled>
           <i class="fa-solid fa-image" aria-hidden="true"></i> 画像で保存
         </button>
+        <a class="recap-save recap-share" id="recap-share" target="_blank" rel="noopener noreferrer" hidden>
+          <i class="fa-brands fa-x-twitter" aria-hidden="true"></i> X でシェア
+        </a>
       </div>
     </section>
 
@@ -512,7 +516,6 @@
     </section>
 
     <p class="recap-footer-note" id="recap-generated"></p>
-    <p class="recap-error" id="recap-error" role="alert" hidden></p>
   </main>
 
   <div id="footer-slot">
@@ -655,8 +658,8 @@
   </div>
 
   <script src="/ios-helper.js" defer></script>
-  <script type="module" src="/dist/main.bundle.min.js?v=6d26c2ba64" defer></script>
-  <script src="/js/recap.js?v=3d03135dce" defer></script>
+  <script type="module" src="/dist/main.bundle.min.js?v=d04001fc01" defer></script>
+  <script src="/js/recap.js?v=ea855ef1b8" defer></script>
 
 </body>
 

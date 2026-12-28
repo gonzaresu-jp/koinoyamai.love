@@ -51,19 +51,42 @@
     statusBanner.replaceChildren();
   }
 
+  // 専用アプリの判定は、サイト本体（webui/js/header-app-info.js）と同じ手がかりを使う
+  function detectApp(ua) {
+    const uaVersion = (ua.match(/MaiApp\/v?([0-9]+(?:\.[0-9]+){1,2})/i) || [])[1] || "";
+    const isAndroidApp = (() => {
+      try {
+        return !!window.MaiApp?.isAndroidApp?.();
+      } catch {
+        return false;
+      }
+    })();
+    if (isAndroidApp || uaVersion) {
+      let version = uaVersion;
+      try {
+        const raw = window.MaiApp?.getAppVersion?.();
+        const info = typeof raw === "string" ? JSON.parse(raw) : raw;
+        if (info?.versionName) version = `${info.versionName}${info.versionCode ? ` / code ${info.versionCode}` : ""}`;
+      } catch {
+        // UA から読めたバージョンを使う
+      }
+      return `Androidアプリ (${version || "バージョン不明"})`;
+    }
+    if (window.__WEBVIEW2_HOST__) {
+      return `Windowsアプリ (${window.__WEBVIEW2_APP_VERSION__ || "バージョン不明"})`;
+    }
+    return "";
+  }
+
   async function collectDiagnostics() {
     const lines = [];
     const ua = navigator.userAgent || "unknown";
-    const isAndroidApp =
-      typeof window.Android !== "undefined" ||
-      document.documentElement.classList.contains("is-android-app") ||
-      /MaiPushAndroid|; wv\)/i.test(ua);
     const isStandalone =
       (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
       window.navigator.standalone === true;
 
     lines.push(`日時(JST): ${new Date().toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}`);
-    lines.push(`アプリ判定: ${isAndroidApp ? "Androidアプリ(WebView)" : isStandalone ? "PWA(スタンドアロン)" : "通常ブラウザ"}`);
+    lines.push(`アプリ判定: ${detectApp(ua) || (isStandalone ? "PWA(スタンドアロン)" : "通常ブラウザ")}`);
     lines.push(`画面サイズ: ${window.innerWidth}x${window.innerHeight} (dpr=${window.devicePixelRatio || 1})`);
 
     if (typeof Notification !== "undefined") {
