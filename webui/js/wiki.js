@@ -309,6 +309,7 @@
     const lb = document.getElementById("media-lightbox");
     if (!lb || !lb.classList.contains("is-open")) return;
     const items = lb.querySelectorAll("button, a[href]");
+    if (!items.length) return;
     const first = items[0];
     const last = items[items.length - 1];
     const active = document.activeElement;

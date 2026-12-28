@@ -616,10 +616,12 @@ function openScheduleModal(mode, schedule) {
 // =====================
 
 let _popupCurrentCard = null;
+let _releasePopupFocus = null;
 
 function closeEventPopup() {
   const existing = document.getElementById('event-popup');
   const overlay = document.getElementById('event-popup-overlay');
+  const prevCard = _popupCurrentCard;
   if (existing) {
     existing.classList.add('closing');
     existing.addEventListener('animationend', () => existing.remove(), { once: true });
@@ -628,6 +630,13 @@ function closeEventPopup() {
   if (_popupCurrentCard) {
     _popupCurrentCard.classList.remove('is-expanded');
     _popupCurrentCard = null;
+  }
+  if (_releasePopupFocus) {
+    const release = _releasePopupFocus;
+    _releasePopupFocus = null;
+    release();
+  } else if (prevCard && prevCard.isConnected && typeof prevCard.focus === 'function') {
+    try { prevCard.focus({ preventScroll: true }); } catch { prevCard.focus(); }
   }
 }
 
@@ -711,6 +720,10 @@ function openEventPopup(card) {
 
   card.classList.add('is-expanded');
   _popupCurrentCard = card;
+  _releasePopupFocus = window.maiModalFocus?.(popup, {
+    initialFocus: popup.querySelector('.popup-link-btn') || popup,
+    returnFocus: card,
+  }) || null;
 }
 
 document.addEventListener('keydown', (e) => {

@@ -16,7 +16,7 @@ import {
   loadPlatformSettingsUI,
   fetchPlatformSettingsFromServer,
   hasEnabledPlatformSetting,
-} from "./settingsService.js?v=20260312d";
+} from "./settingsService.js?v=20261228a";
 
 // =========================
 // 共通ユーティリティ
@@ -390,12 +390,26 @@ function initHamburgerMenu() {
 // プラットフォーム設定（ボタン）
 // - header が後挿入でも動くよう「デリゲーション」
 // =========================
-// 保存に失敗したとき、端末に残した設定も画面（元に戻した状態）に合わせる
-function restoreLocalPlatformSettings() {
-  const json = JSON.stringify(getPlatformSettings());
-  try { localStorage.setItem("platformSettings", json); } catch { /* 保存できない環境では何もしない */ }
-  if (isAndroidApp()) {
-    try { window.MaiApp.updateSettings(json); } catch (e) { console.warn("[platform-settings] revert error", e); }
+let platformSettingsSaving = false;
+
+function syncFilterAfterPlatformChange() {
+  try {
+    if (
+      typeof window.syncFilterWithNotificationSettings === "function" &&
+      typeof window.applyFilterSettingsToUI === "function" &&
+      typeof window.saveFilterSettings === "function" &&
+      typeof window.applyLogFiltering === "function"
+    ) {
+      const syncButton = document.getElementById("filter-sync-notification");
+      if (syncButton?.checked) {
+        const synced = window.syncFilterWithNotificationSettings();
+        window.applyFilterSettingsToUI(synced);
+        window.saveFilterSettings(synced);
+        window.applyLogFiltering();
+      }
+    }
+  } catch (err) {
+    console.warn("[platform-settings] filter sync error", err);
   }
 }
 
@@ -409,7 +423,42 @@ export function initPlatformSettingsUI($toggleNotify) {
 
   document.addEventListener("click", async (e) => {
     const btn = e.target?.closest?.("#platform-settings > .platform-settings-list > li > button.platform-setting-button");
-    if (!btn || btn.dataset.saving === "1") return;
+    if (!btn || platformSettingsSaving || btn.dataset.saving === "1") return;
+
+    const listContainer = document.getElementById("platform-settings");
+    const listButtons = listContainer
+      ? Array.from(listContainer.querySelectorAll("button.platform-setting-button"))
+      : [btn];
+    const lockedButtons = [];
+
+    const lockList = () => {
+      platformSettingsSaving = true;
+      if (listContainer) {
+        listContainer.dataset.saving = "1";
+        listContainer.setAttribute("aria-busy", "true");
+      }
+      for (const b of listButtons) {
+        b.dataset.saving = "1";
+        if (!b.disabled) {
+          b.disabled = true;
+          lockedButtons.push(b);
+        }
+      }
+    };
+
+    const unlockList = () => {
+      platformSettingsSaving = false;
+      if (listContainer) {
+        delete listContainer.dataset.saving;
+        listContainer.removeAttribute("aria-busy");
+      }
+      for (const b of listButtons) {
+        delete b.dataset.saving;
+      }
+      for (const b of lockedButtons) {
+        b.disabled = false;
+      }
+    };
 
     // UI 切り替え
     const setButton = (isOn) => {
@@ -417,53 +466,70 @@ export function initPlatformSettingsUI($toggleNotify) {
       btn.textContent = `${safeTextPrefix(btn.textContent)}: ${isOn ? "ON" : "OFF"}`;
     };
     const wasOn = btn.classList.contains("is-on");
+    const nextOn = !wasOn;
     const $saveStatus = document.getElementById("platform-settings-status");
-    if ($saveStatus) $saveStatus.textContent = "";
-    setButton(!wasOn);
+    if ($saveStatus) {
+      $saveStatus.textContent = "";
+      delete $saveStatus.dataset.authSyncError;
+    }
 
-    // 保存（通知ON時のみサーバー保存、というあなたの仕様を踏襲）
+    lockList();
+    setButton(nextOn);
+
+    // 保存（通知ON時は端末保存の成功後にのみ確定、通知OFF時はアカウント同期のみを排他で実行）
     try {
       const nt = notifyToggle || document.getElementById("toggle-notify");
       if (nt?.checked) {
-        btn.dataset.saving = "1";
-        const saved = await savePlatformSettings();
+        let saved = false;
+        try {
+          saved = await savePlatformSettings();
+        } catch (err) {
+          console.error("[platform-settings] save error", err);
+          saved = false;
+        }
         if (!saved) {
           // 保存できていないのに切り替わって見えると誤解を招くため、元の状態へ戻して知らせる
           setButton(wasOn);
-          restoreLocalPlatformSettings();
           if ($saveStatus) {
             $saveStatus.textContent = `${safeTextPrefix(btn.textContent)} の設定を保存できませんでした。元に戻したので、時間をおいてもう一度お試しください。`;
             // 下の方のボタンを押したときも見えるようにする
-            $saveStatus.scrollIntoView({ block: "nearest" });
+            $saveStatus.scrollIntoView?.({ block: "nearest" });
           }
-          // ログイン中のアカウント側（auth-settings-bridge.js）にも元の状態を送り直す
-          window.dispatchEvent(new CustomEvent("platform-settings:reverted"));
+          return;
         }
-      }
-    } catch (err) {
-      console.error("[platform-settings] save error", err);
-    } finally {
-      delete btn.dataset.saving;
-    }
 
-    // フィルター連動（既存仕様）
-    try {
-      if (
-        typeof window.syncFilterWithNotificationSettings === "function" &&
-        typeof window.applyFilterSettingsToUI === "function" &&
-        typeof window.saveFilterSettings === "function" &&
-        typeof window.applyLogFiltering === "function"
-      ) {
-        const syncButton = document.getElementById("filter-sync-notification");
-        if (syncButton?.checked) {
-          const synced = window.syncFilterWithNotificationSettings();
-          window.applyFilterSettingsToUI(synced);
-          window.saveFilterSettings(synced);
-          window.applyLogFiltering();
+        syncFilterAfterPlatformChange();
+        // 端末側保存が成功した後にのみログインアカウント側（auth-settings-bridge.js）へ同期する
+        window.dispatchEvent(new CustomEvent("platform-settings:saved", {
+          detail: {
+            settings: getPlatformSettings(),
+            deviceSaved: true,
+            buttonId: btn.id,
+            previousOn: wasOn,
+            nextOn,
+          },
+        }));
+      } else {
+        syncFilterAfterPlatformChange();
+        const syncPromises = [];
+        window.dispatchEvent(new CustomEvent("platform-settings:saved", {
+          detail: {
+            settings: getPlatformSettings(),
+            deviceSaved: false,
+            buttonId: btn.id,
+            previousOn: wasOn,
+            nextOn,
+            registerSync(promise) {
+              if (promise && typeof promise.then === "function") syncPromises.push(promise);
+            },
+          },
+        }));
+        if (syncPromises.length) {
+          await Promise.allSettled(syncPromises);
         }
       }
-    } catch (err) {
-      console.warn("[platform-settings] filter sync error", err);
+    } finally {
+      unlockList();
     }
   });
 }

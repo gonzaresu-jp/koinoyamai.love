@@ -172,8 +172,7 @@
 
   /** 年の切り替え */
   function renderYears(years, current) {
-    $('recap-years').innerHTML = (years || []).slice().reverse().map(function (y) {
-      y = Number(y);
+    $('recap-years').innerHTML = (years || []).map(Number).filter(Number.isInteger).reverse().map(function (y) {
       return '<a href="/recap/' + y + '/"' + (y === current ? ' aria-current="page"' : '') + '>' + y + '</a>';
     }).join('');
   }
@@ -521,7 +520,8 @@
   /** @param {string} msg @param {number[]} [years] まとめのある年（分かるときだけ） */
   function showError(msg, years) {
     var el = $('recap-error');
-    var latest = years && years.length ? Math.max.apply(null, years.map(Number)) : 0;
+    var validYears = (years || []).map(Number).filter(Number.isInteger);
+    var latest = validYears.length ? Math.max.apply(null, validYears) : 0;
     el.innerHTML = '<p>' + esc(msg) + '</p><div class="recap-error-links">' +
       (latest ? '<a href="/recap/' + latest + '/">最新の年（' + latest + '年）を見る</a>' : '<a href="' + esc(location.pathname + location.search) + '">もう一度読み込む</a>') +
       '<a href="/">トップへ戻る</a></div>';

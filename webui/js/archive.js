@@ -310,7 +310,7 @@
         // YouTube自動字幕は赤、whisper など生成字幕は従来の緑で色を分ける。
         var yt = info.transcript_source === 'youtube_auto';
         var trTitle = yt ? 'YouTube自動字幕' : (info.transcript_source ? '生成字幕（' + info.transcript_source + '）' : '字幕');
-        parts.push('<span class="ar-badge ar-badge-transcript' + (yt ? ' ar-badge-transcript-yt' : '') + '" title="' + trTitle + '"><i class="fa-solid fa-closed-captioning"></i> 字幕あり</span>');
+        parts.push('<span class="ar-badge ar-badge-transcript' + (yt ? ' ar-badge-transcript-yt' : '') + '" title="' + esc(trTitle) + '"><i class="fa-solid fa-closed-captioning"></i> 字幕あり</span>');
       }
       var slot = card.querySelector('.ar-badges');
       var current = slot ? slot.innerHTML : '';

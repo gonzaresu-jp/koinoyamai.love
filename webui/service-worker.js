@@ -446,7 +446,7 @@ self.addEventListener('notificationclick', event => {
 
       if (isExternal) {
         console.log(`[SW ${VERSION}] PC external -> open new tab: ${fullUrl}`);
-        await self.clients.openWindow(fullUrl);
+        if (self.clients.openWindow) await self.clients.openWindow(fullUrl);
         return;
       }
       // PC内部リンクは従来通り（既存タブ優先）
@@ -457,27 +457,18 @@ self.addEventListener('notificationclick', event => {
 
     // ===== Android =====
     if (isAndroid && targetUrl) {
-      const directDomains = [
-        'youtube.com',
-        'youtu.be',
-        'x.com',
-        'twitter.com',
-        'twitcasting.tv',
-        'fanbox.cc'
-      ];
-
-      // 配信・投稿の通知は、1 タップでその配信・投稿を開く（以前はトップページを開いていた）
+      // 外部オリジンの配信・投稿通知は既存タブを上書きせず直接開く（PC と挙動を統一）
       let shouldOpenDirectly = false;
       try {
         const parsedTarget = new URL(targetUrl, self.location.origin);
         if ((parsedTarget.protocol === 'http:' || parsedTarget.protocol === 'https:')
-          && hostMatches(parsedTarget, directDomains)) {
+          && parsedTarget.origin !== self.location.origin) {
           shouldOpenDirectly = true;
         }
       } catch { /* 不正 URL は下の focusOrOpen 側で検証する */ }
 
       console.log(`[SW ${VERSION}] Android: opening -> ${fullUrl}`);
-      if (shouldOpenDirectly) await self.clients.openWindow(fullUrl);
+      if (shouldOpenDirectly && self.clients.openWindow) await self.clients.openWindow(fullUrl);
       else await focusOrOpen(fullUrl);
       return;
     }

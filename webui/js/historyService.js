@@ -790,7 +790,16 @@ document.addEventListener('click', (event) => {
   // Open lightbox when a media thumbnail is clicked
   const thumb = event.target.closest('.log-media-thumb');
   if (thumb && content) {
-    const mediaUrl = thumb.dataset.mediaUrl;
+    const rawMediaUrl = thumb.dataset.mediaUrl || '';
+    let safeMediaUrl = '';
+    try {
+      const parsed = new URL(rawMediaUrl, window.location.origin);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        safeMediaUrl = parsed.href;
+      }
+    } catch { /* 不正URLは無視 */ }
+    if (!safeMediaUrl) return;
+
     const mediaType = thumb.dataset.mediaType;
     resetZoomState();
     // Android WebViewでvh単位が0として計算される既知の不具合があるため、
@@ -799,17 +808,22 @@ document.addEventListener('click', (event) => {
     const maxH = Math.round(window.innerHeight * 0.9);
     content.style.maxWidth = maxW + 'px';
     content.style.maxHeight = maxH + 'px';
+    content.textContent = '';
     if (mediaType === 'video') {
-      content.innerHTML = `<video src="${mediaUrl}" controls autoplay></video>`;
+      const video = document.createElement('video');
+      video.src = safeMediaUrl;
+      video.controls = true;
+      video.autoplay = true;
+      content.appendChild(video);
     } else {
-      content.innerHTML = `<img src="${mediaUrl}" />`;
-      const img = content.querySelector('img');
-      if (img) {
-        img.addEventListener('error', () => {
-          if (!img.isConnected) return; // もう閉じている
-          content.innerHTML = `<div class="lightbox-error">画像を読み込めませんでした<br><a href="${mediaUrl}" target="_blank" rel="noopener">別タブで開く</a></div>`;
-        }, { once: true });
-      }
+      const img = document.createElement('img');
+      img.src = safeMediaUrl;
+      img.alt = '';
+      img.addEventListener('error', () => {
+        if (!img.isConnected) return; // もう閉じている
+        content.innerHTML = `<div class="lightbox-error">画像を読み込めませんでした<br><a href="${escapeHtml(safeMediaUrl)}" target="_blank" rel="noopener">別タブで開く</a></div>`;
+      }, { once: true });
+      content.appendChild(img);
     }
     const mediaEl = content.querySelector('video, img');
     if (mediaEl) {

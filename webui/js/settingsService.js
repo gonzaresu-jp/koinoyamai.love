@@ -45,13 +45,12 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
   if (isAndroidApp()) {
     try {
       const platformSettings = getPlatformSettings();
+      const json = JSON.stringify(platformSettings);
       console.log('[Android] updateSettings', platformSettings);
-      window.MaiApp.updateSettings(JSON.stringify(platformSettings));
-      try { localStorage.setItem('platformSettings', JSON.stringify(platformSettings)); } catch(e){}
-      let serverSaved = true;
-      try {
-        const androidClientId = window.MaiApp.getAndroidClientId && window.MaiApp.getAndroidClientId();
-        if (androidClientId) {
+      const androidClientId = window.MaiApp.getAndroidClientId && window.MaiApp.getAndroidClientId();
+      if (androidClientId) {
+        let serverSaved = false;
+        try {
           await fetch('/api/android/link-user', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -67,12 +66,18 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
             body: JSON.stringify({ clientId: androidClientId, settings: platformSettings })
           });
           serverSaved = res.ok;
+        } catch (e) {
+          console.warn('[Android] link-user/settings failed', e);
+          serverSaved = false;
         }
-      } catch (e) {
-        console.warn('[Android] link-user/settings failed', e);
-        serverSaved = false;
+        if (!serverSaved) {
+          return false;
+        }
       }
-      return serverSaved;
+      // サーバー保存成功後（または androidClientId 未設定時）にのみ端末側へ書き込む
+      window.MaiApp.updateSettings(json);
+      try { localStorage.setItem('platformSettings', json); } catch(e){}
+      return true;
     } catch (e) {
       console.error('Android settings update failed:', e);
       return false;
@@ -85,13 +90,13 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
   }
 
   const platformSettings = getPlatformSettings();
+  const json = JSON.stringify(platformSettings);
   console.log('プラットフォーム設定保存:', platformSettings);
-  // 通知未購読のブラウザでも通知履歴のカスタムリンク等を反映できるよう、先にローカル保存する
-  try { localStorage.setItem('platformSettings', JSON.stringify(platformSettings)); } catch(e){}
 
   try {
     if (!('serviceWorker' in navigator)) {
       if (allowLocalOnly) {
+        try { localStorage.setItem('platformSettings', json); } catch(e){}
         console.log('ServiceWorker 未対応のためローカル保存のみ完了');
         return true;
       }
@@ -101,6 +106,7 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
     const sub = await sw.pushManager.getSubscription();
     if (!sub) {
       if (allowLocalOnly) {
+        try { localStorage.setItem('platformSettings', json); } catch(e){}
         console.log('Push 未購読のためローカル保存のみ完了');
         return true;
       }
@@ -125,7 +131,7 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
       throw new Error(`サーバーエラー: ${res.status} ${text}`);
     }
 
-    try { localStorage.setItem('platformSettings', JSON.stringify(platformSettings)); } catch(e){}
+    try { localStorage.setItem('platformSettings', json); } catch(e){}
 
     console.log('プラットフォーム設定保存成功');
     return true;

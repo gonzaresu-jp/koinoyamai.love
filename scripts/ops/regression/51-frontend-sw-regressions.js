@@ -179,6 +179,245 @@ function loadArchiveInSandbox(projectDir, { search, fetchHandler }) {
   return { elements, el: (id) => elements.get(id) };
 }
 
+function stripEsmSyntax(code, exportNames) {
+  let out = code
+    .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, "")
+    .replace(/^\s*import\s+['"][^'"]+['"];?\s*$/gm, "")
+    .replace(/\bexport\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/g, "");
+  return `${out}\nreturn { ${exportNames.join(", ")} };`;
+}
+
+function createPlatformSettingsEnv(projectDir, {
+  fetchHandler,
+  notifyChecked = true,
+  androidApp = null,
+  hasSubscription = true,
+  authUser = null,
+  initialLocalStorage = {},
+  initialOn = {},
+  loadAuthBridge = false,
+} = {}) {
+  const storage = new Map(Object.entries(initialLocalStorage));
+  const localStorage = {
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => { storage.set(k, String(v)); },
+    removeItem: (k) => { storage.delete(k); },
+  };
+
+  function makeClassList(initial = []) {
+    const set = new Set(initial);
+    return {
+      add(...cls) { cls.forEach((c) => set.add(c)); },
+      remove(...cls) { cls.forEach((c) => set.delete(c)); },
+      toggle(c, force) {
+        if (force === undefined) {
+          if (set.has(c)) { set.delete(c); return false; }
+          set.add(c); return true;
+        }
+        if (force) set.add(c); else set.delete(c);
+        return !!force;
+      },
+      contains: (c) => set.has(c),
+    };
+  }
+
+  function makeEventTarget() {
+    const capture = {};
+    const bubble = {};
+    return {
+      _capture: capture,
+      _bubble: bubble,
+      addEventListener(type, fn, opts) {
+        const isCap = typeof opts === "boolean" ? opts : !!opts?.capture;
+        const map = isCap ? capture : bubble;
+        (map[type] || (map[type] = [])).push(fn);
+      },
+      removeEventListener(type, fn, opts) {
+        const isCap = typeof opts === "boolean" ? opts : !!opts?.capture;
+        const map = isCap ? capture : bubble;
+        if (!map[type]) return;
+        map[type] = map[type].filter((f) => f !== fn);
+      },
+      dispatchEvent(ev) {
+        for (const fn of (capture[ev.type] || []).slice()) fn(ev);
+        for (const fn of (bubble[ev.type] || []).slice()) fn(ev);
+        return true;
+      },
+    };
+  }
+
+  const keyToBtn = {
+    twitcasting: ["toggle-twitcasting", "TwitCasting"],
+    youtube: ["toggle-youtube", "YouTube"],
+    youtubeCommunity: ["toggle-youtube-community", "YouTube コミュニティ"],
+    fanbox: ["toggle-fanbox", "FANBOX"],
+    twitterMain: ["toggle-twitter-main", "X メイン"],
+    twitterSub: ["toggle-twitter-sub", "X サブ"],
+    milestone: ["toggle-milestone", "記念日"],
+    schedule: ["toggle-schedule", "スケジュール"],
+    gipt: ["toggle-gipt", "Gipt"],
+    twitch: ["toggle-twitch", "Twitch"],
+    bilibili: ["toggle-bilibili", "bilibili"],
+  };
+
+  const elements = new Map();
+  const makeEl = (id, extras = {}) => {
+    const attrs = {};
+    const et = makeEventTarget();
+    const el = {
+      id,
+      dataset: {},
+      style: {},
+      disabled: false,
+      textContent: "",
+      value: "",
+      classList: makeClassList(extras.classes || []),
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+      removeAttribute(k) { delete attrs[k]; },
+      scrollIntoView() {},
+      closest() { return null; },
+      querySelectorAll() { return []; },
+      ...et,
+      ...extras,
+    };
+    if (id) elements.set(id, el);
+    return el;
+  };
+
+  const toggleNotify = makeEl("toggle-notify", { checked: notifyChecked });
+  const saveStatus = makeEl("platform-settings-status");
+  const buttons = [];
+  const platformSettingsEl = makeEl("platform-settings", {
+    querySelectorAll: (sel) => (sel.includes("platform-setting-button") ? buttons : []),
+  });
+
+  for (const [key, [btnId, label]] of Object.entries(keyToBtn)) {
+    const isOn = !!initialOn[key];
+    const btn = makeEl(btnId, {
+      classes: isOn ? ["platform-setting-button", "is-on"] : ["platform-setting-button"],
+      textContent: `${label}: ${isOn ? "ON" : "OFF"}`,
+    });
+    btn.closest = (sel) => (sel.includes("platform-setting-button") ? btn : null);
+    buttons.push(btn);
+  }
+
+  const docTarget = makeEventTarget();
+  const winTarget = makeEventTarget();
+  const document = {
+    readyState: "complete",
+    body: makeEl("__body__"),
+    getElementById: (id) => elements.get(id) || null,
+    querySelector: (sel) => {
+      const m = sel.match(/^#([\w-]+)$/);
+      return m ? (elements.get(m[1]) || null) : null;
+    },
+    querySelectorAll: (sel) => (sel.includes("platform-setting-button") ? buttons : []),
+    ...docTarget,
+  };
+
+  class FakeCustomEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      this.detail = init.detail;
+    }
+  }
+
+  const sandbox = {
+    console: { log() {}, warn() {}, error() {} },
+    URL,
+    URLSearchParams,
+    AbortController,
+    AbortSignal,
+    CustomEvent: FakeCustomEvent,
+    Event: FakeCustomEvent,
+    localStorage,
+    document,
+    fetch: fetchHandler,
+    setTimeout: (fn, ms, ...args) => setTimeout(fn, ms === 400 ? 0 : ms, ...args),
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    crypto: { randomUUID: () => "test-client-id" },
+    navigator: hasSubscription === null
+      ? {}
+      : {
+          serviceWorker: {
+            ready: Promise.resolve({
+              pushManager: {
+                getSubscription: async () => (hasSubscription ? {
+                  endpoint: "https://push.example/sub",
+                  toJSON() { return { endpoint: "https://push.example/sub", keys: { p256dh: "k", auth: "a" } }; },
+                } : null),
+              },
+            }),
+          },
+        },
+    ...winTarget,
+  };
+  if (androidApp) sandbox.MaiApp = androidApp;
+  if (authUser !== null) sandbox.__authUser = authUser;
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+
+  const configCode = fs.readFileSync(path.join(projectDir, "webui", "js", "config.js"), "utf8");
+  const settingsCode = fs.readFileSync(path.join(projectDir, "webui", "js", "settingsService.js"), "utf8");
+  const uiCode = fs.readFileSync(path.join(projectDir, "webui", "js", "uiController.js"), "utf8");
+
+  sandbox.__config = vm.runInContext(
+    `(function(){\n${stripEsmSyntax(configCode, ["API", "PAGING", "getClientId", "fetchWithTimeout", "mergeSettings"])}\n})()`,
+    sandbox
+  );
+  sandbox.__settings = vm.runInContext(
+    `(function(){ const { API, getClientId, fetchWithTimeout, mergeSettings } = globalThis.__config;\n${stripEsmSyntax(settingsCode, [
+      "PLATFORM_SETTING_KEYS", "hasEnabledPlatformSetting", "getPlatformSettings",
+      "savePlatformSettings", "applySettingsToUI", "loadPlatformSettingsUI", "fetchPlatformSettingsFromServer",
+    ])}\n})()`,
+    sandbox
+  );
+  sandbox.__ui = vm.runInContext(
+    `(function(){ const { getPlatformSettings, savePlatformSettings, applySettingsToUI, loadPlatformSettingsUI, fetchPlatformSettingsFromServer, hasEnabledPlatformSetting } = globalThis.__settings;\n${stripEsmSyntax(uiCode, [
+      "initPlatformSettingsUI", "updateToggleImage", "updatePlatformSettingsVisibility",
+    ])}\n})()`,
+    sandbox
+  );
+
+  sandbox.__ui.initPlatformSettingsUI(toggleNotify);
+
+  if (loadAuthBridge) {
+    vm.runInContext(
+      fs.readFileSync(path.join(projectDir, "webui", "js", "auth-settings-bridge.js"), "utf8"),
+      sandbox
+    );
+  }
+
+  function clickButton(btnId) {
+    const btn = elements.get(btnId);
+    if (!btn || btn.disabled) return;
+    const ev = { type: "click", target: btn };
+    // Simulate DOM event propagation: capture on document -> platformSettings -> target, then bubble back up
+    for (const fn of (document._capture.click || []).slice()) fn(ev);
+    for (const fn of (platformSettingsEl._capture.click || []).slice()) fn(ev);
+    for (const fn of (platformSettingsEl._bubble.click || []).slice()) fn(ev);
+    for (const fn of (document._bubble.click || []).slice()) fn(ev);
+  }
+
+  return {
+    sandbox,
+    storage,
+    el: (id) => elements.get(id),
+    clickButton,
+    settings: sandbox.__settings,
+  };
+}
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
 module.exports = {
   id: 51,
   async run(ctx) {
@@ -487,6 +726,273 @@ module.exports = {
         "archive: 条件をクリアすると検索対象の固定（ライブチャット）も外れ、検索方式は元の選択に戻る (#343)",
         forced && /[?&]kind=all(&|$)/.test(last) && /[?&]mode=hybrid(&|$)/.test(last) && !env.el("ar-mode").disabled,
         last
+      );
+    }
+
+    // ---- 5. 通知設定保存の巻き戻し・同時操作・ログイン同期（#346 B-1） ----
+    {
+      // B1-1: API 失敗時に localStorage / Android MaiApp を書き換えない（allowLocalOnly は未購読でもローカル保存可）
+      const prevJson = JSON.stringify({ youtube: false, twitcasting: false });
+      const webEnv = createPlatformSettingsEnv(projectDir, {
+        initialLocalStorage: { clientId: "cid-1", platformSettings: prevJson },
+        initialOn: { youtube: true },
+        fetchHandler: async () => ({ ok: false, status: 500, text: async () => "fail" }),
+      });
+      const webSaved = await webEnv.settings.savePlatformSettings();
+      const webStored = JSON.parse(webEnv.storage.get("platformSettings") || "{}");
+
+      const androidCalls = [];
+      const androidEnv = createPlatformSettingsEnv(projectDir, {
+        initialLocalStorage: { clientId: "cid-and", platformSettings: prevJson },
+        initialOn: { youtube: true },
+        androidApp: {
+          isAndroidApp: () => true,
+          getAndroidClientId: () => "and-1",
+          updateSettings: (json) => { androidCalls.push(json); },
+        },
+        fetchHandler: async (url) => {
+          if (String(url).includes("/api/android/settings")) return { ok: false, status: 500 };
+          return { ok: true, status: 200 };
+        },
+      });
+      const androidSaved = await androidEnv.settings.savePlatformSettings();
+      const androidStored = JSON.parse(androidEnv.storage.get("platformSettings") || "{}");
+
+      const localOnlyEnv = createPlatformSettingsEnv(projectDir, {
+        initialLocalStorage: { clientId: "cid-local", platformSettings: prevJson },
+        initialOn: { youtube: true },
+        hasSubscription: false,
+        fetchHandler: async () => ({ ok: true, status: 200 }),
+      });
+      const localOnlySaved = await localOnlyEnv.settings.savePlatformSettings({ allowLocalOnly: true });
+      const localOnlyStored = JSON.parse(localOnlyEnv.storage.get("platformSettings") || "{}");
+
+      ok(
+        "settingsService: サーバー保存失敗時に localStorage / MaiApp を上書きしない（allowLocalOnly 未購読時はローカル保存する） (B-1)",
+        webSaved === false && webStored.youtube === false
+          && androidSaved === false && androidCalls.length === 0 && androidStored.youtube === false
+          && localOnlySaved === true && localOnlyStored.youtube === true,
+        JSON.stringify({ webSaved, webStored, androidSaved, androidCalls: androidCalls.length, androidStored, localOnlySaved, localOnlyStored })
+      );
+    }
+
+    {
+      // B1-2: 保存失敗中の同時操作で、失敗した変更が別トグルのリクエスト経由でサーバーに確定しない
+      const reqs = [];
+      const env = createPlatformSettingsEnv(projectDir, {
+        initialLocalStorage: { clientId: "cid-race", platformSettings: JSON.stringify({ youtube: false, twitcasting: false }) },
+        initialOn: { youtube: false, twitcasting: false },
+        notifyChecked: true,
+        fetchHandler: async (url, opts) => {
+          const d = deferred();
+          reqs.push({ url: String(url), body: JSON.parse(opts.body), d });
+          return d.promise;
+        },
+      });
+
+      env.clickButton("toggle-youtube");
+      await new Promise((r) => setTimeout(r, 5));
+      // YouTube 保存が未完了のあいだに TwitCasting を押す
+      env.clickButton("toggle-twitcasting");
+      await new Promise((r) => setTimeout(r, 5));
+
+      // 1 件目（YouTube）は 500 失敗、もし 2 件目が飛んでいれば 200 成功させる
+      const succeededPayloads = [];
+      if (reqs[1]) {
+        succeededPayloads.push(reqs[1].body.settings);
+        reqs[1].d.resolve({ ok: true, status: 200, text: async () => "ok" });
+      }
+      if (reqs[0]) {
+        reqs[0].d.resolve({ ok: false, status: 500, text: async () => "err" });
+      }
+      await new Promise((r) => setTimeout(r, 20));
+      // キュー方式の場合に備えて後から飛んだ 2 件目があれば 200 で返す
+      for (let i = 1; i < reqs.length; i++) {
+        if (!succeededPayloads.includes(reqs[i].body.settings)) {
+          succeededPayloads.push(reqs[i].body.settings);
+          reqs[i].d.resolve({ ok: true, status: 200, text: async () => "ok" });
+        }
+      }
+      await new Promise((r) => setTimeout(r, 20));
+
+      const leakedYoutube = succeededPayloads.some((s) => s.youtube === true);
+      const ytReverted = !env.el("toggle-youtube").classList.contains("is-on");
+      const stored = JSON.parse(env.storage.get("platformSettings") || "{}");
+      const hasErrMsg = env.el("platform-settings-status").textContent.length > 0;
+      ok(
+        "uiController: 保存失敗中の別トグル同時操作で、失敗した変更がサーバーに確定しない (B-1)",
+        reqs.length >= 1 && !leakedYoutube && ytReverted && stored.youtube === false && hasErrMsg,
+        JSON.stringify({ reqCount: reqs.length, leakedYoutube, ytReverted, stored, status: env.el("platform-settings-status").textContent })
+      );
+    }
+
+    {
+      // B1-3: ログイン同期 PUT は端末側保存成功後にのみ送られ、失敗時は一度も送られない
+      const posts = [];
+      const puts = [];
+      const env = createPlatformSettingsEnv(projectDir, {
+        initialLocalStorage: { clientId: "cid-auth1", platformSettings: JSON.stringify({ youtube: false }) },
+        initialOn: { youtube: false },
+        notifyChecked: true,
+        authUser: { email: "test@example.com" },
+        loadAuthBridge: true,
+        fetchHandler: async (url, opts = {}) => {
+          const u = String(url);
+          const m = (opts.method || "GET").toUpperCase();
+          if (m === "GET" && u.includes("/api/user/notification-settings")) {
+            return { ok: true, status: 200, json: async () => ({ youtube: false, twitcasting: false }) };
+          }
+          if (m === "GET" && u.includes("/api/user/oshi")) {
+            return { ok: false, status: 404, json: async () => ({}) };
+          }
+          if (m === "POST" && u.includes("/api/save-platform-settings")) {
+            const d = deferred();
+            posts.push({ body: JSON.parse(opts.body), d });
+            return d.promise;
+          }
+          if (m === "PUT" && u.includes("/api/user/notification-settings")) {
+            puts.push({ body: JSON.parse(opts.body) });
+            return { ok: true, status: 200, json: async () => ({ success: true }) };
+          }
+          return { ok: true, status: 200, json: async () => ({}) };
+        },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+
+      // 1 回目: 端末保存を未完了で止める → まだ PUT されない
+      env.clickButton("toggle-youtube");
+      await new Promise((r) => setTimeout(r, 20));
+      const putsWhilePending = puts.length;
+
+      // 端末保存が失敗 → PUT は 0 件のまま、UI は戻る
+      posts[0].d.resolve({ ok: false, status: 500, text: async () => "fail" });
+      await new Promise((r) => setTimeout(r, 20));
+      const putsAfterFail = puts.length;
+      const revertedAfterFail = !env.el("toggle-youtube").classList.contains("is-on");
+
+      // 2 回目: 端末保存が成功 → 成功後に初めて PUT が 1 回送られる
+      env.clickButton("toggle-youtube");
+      await new Promise((r) => setTimeout(r, 10));
+      const putsBeforeSuccess = puts.length;
+      posts[1].d.resolve({ ok: true, status: 200, text: async () => "ok" });
+      await new Promise((r) => setTimeout(r, 20));
+
+      ok(
+        "auth-settings-bridge: 端末側保存の成功後にのみアカウント同期 PUT を送り、保存失敗時は送らない (B-1)",
+        putsWhilePending === 0 && putsAfterFail === 0 && revertedAfterFail
+          && putsBeforeSuccess === 0 && puts.length === 1 && puts[0].body.youtube === true,
+        JSON.stringify({ putsWhilePending, putsAfterFail, revertedAfterFail, putsBeforeSuccess, puts })
+      );
+    }
+
+    {
+      // B1-4: 連続保存時の PUT 直列化と、PUT 失敗時のエラー通知（握りつぶさない）
+      let inFlightPuts = 0;
+      let maxConcurrentPuts = 0;
+      const puts = [];
+      const env = createPlatformSettingsEnv(projectDir, {
+        initialLocalStorage: { clientId: "cid-auth2", platformSettings: JSON.stringify({ youtube: false, twitcasting: false }) },
+        initialOn: { youtube: false, twitcasting: false },
+        notifyChecked: true,
+        authUser: { email: "test@example.com" },
+        loadAuthBridge: true,
+        fetchHandler: async (url, opts = {}) => {
+          const u = String(url);
+          const m = (opts.method || "GET").toUpperCase();
+          if (m === "GET" && u.includes("/api/user/notification-settings")) {
+            return { ok: true, status: 200, json: async () => ({ youtube: false, twitcasting: false }) };
+          }
+          if (m === "GET" && u.includes("/api/user/oshi")) {
+            return { ok: false, status: 404, json: async () => ({}) };
+          }
+          if (m === "POST" && u.includes("/api/save-platform-settings")) {
+            return { ok: true, status: 200, text: async () => "ok" };
+          }
+          if (m === "PUT" && u.includes("/api/user/notification-settings")) {
+            inFlightPuts++;
+            if (inFlightPuts > maxConcurrentPuts) maxConcurrentPuts = inFlightPuts;
+            const d = deferred();
+            puts.push({ body: JSON.parse(opts.body), d });
+            try {
+              return await d.promise;
+            } finally {
+              inFlightPuts--;
+            }
+          }
+          return { ok: true, status: 200, json: async () => ({}) };
+        },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+
+      // 1 回目（YouTube ON）→ 端末保存即成功 → PUT #1 が in-flight
+      env.clickButton("toggle-youtube");
+      await new Promise((r) => setTimeout(r, 20));
+      // PUT #1 が終わる前に 2 回目（TwitCasting ON）→ 端末保存即成功 → PUT #2 は待機するはず
+      env.clickButton("toggle-twitcasting");
+      await new Promise((r) => setTimeout(r, 20));
+      const putCountWhileFirstInFlight = puts.length;
+
+      // PUT #1 を 200 完了 → その後 PUT #2 が開始される
+      if (puts[0]) puts[0].d.resolve({ ok: true, status: 200, json: async () => ({ success: true }) });
+      await new Promise((r) => setTimeout(r, 20));
+      const secondStartedAfterFirst = puts.length === 2
+        && puts[0].body.youtube === true && puts[0].body.twitcasting === false
+        && puts[1].body.youtube === true && puts[1].body.twitcasting === true;
+
+      // PUT #2 を 500 失敗させる → 握りつぶさずステータスにエラーを出す
+      if (puts[1]) puts[1].d.resolve({ ok: false, status: 500, json: async () => ({ error: "db error" }) });
+      await new Promise((r) => setTimeout(r, 20));
+      const statusAfterPutFail = env.el("platform-settings-status").textContent;
+
+      ok(
+        "auth-settings-bridge: アカウント同期 PUT を直列化し、失敗時はエラーを通知する (B-1)",
+        putCountWhileFirstInFlight === 1 && maxConcurrentPuts === 1
+          && secondStartedAfterFirst && statusAfterPutFail.length > 0,
+        JSON.stringify({ putCountWhileFirstInFlight, maxConcurrentPuts, secondStartedAfterFirst, statusAfterPutFail })
+      );
+    }
+
+    {
+      // B1-5: 通知 OFF 時のログイン設定同期は端末保存と排他で、PUT 失敗時に巻き戻し＋エラー通知する
+      let postCount = 0;
+      let putCount = 0;
+      const env = createPlatformSettingsEnv(projectDir, {
+        initialLocalStorage: { clientId: "cid-auth3", platformSettings: JSON.stringify({ youtube: false }) },
+        initialOn: { youtube: false },
+        notifyChecked: false,
+        authUser: { email: "test@example.com" },
+        loadAuthBridge: true,
+        fetchHandler: async (url, opts = {}) => {
+          const u = String(url);
+          const m = (opts.method || "GET").toUpperCase();
+          if (m === "GET" && u.includes("/api/user/notification-settings")) {
+            return { ok: true, status: 200, json: async () => ({ youtube: false }) };
+          }
+          if (m === "GET" && u.includes("/api/user/oshi")) {
+            return { ok: false, status: 404, json: async () => ({}) };
+          }
+          if (m === "POST" && u.includes("/api/save-platform-settings")) {
+            postCount++;
+            return { ok: true, status: 200, text: async () => "ok" };
+          }
+          if (m === "PUT" && u.includes("/api/user/notification-settings")) {
+            putCount++;
+            return { ok: false, status: 500, json: async () => ({ error: "fail" }) };
+          }
+          return { ok: true, status: 200, json: async () => ({}) };
+        },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+
+      env.clickButton("toggle-youtube");
+      await new Promise((r) => setTimeout(r, 30));
+
+      const reverted = !env.el("toggle-youtube").classList.contains("is-on");
+      const status = env.el("platform-settings-status").textContent;
+      ok(
+        "auth-settings-bridge: 通知 OFF 時は端末保存を呼ばず PUT のみ実行し、失敗時は元に戻してエラー通知する (B-1)",
+        postCount === 0 && putCount === 1 && reverted && status.length > 0,
+        JSON.stringify({ postCount, putCount, reverted, status })
       );
     }
   },

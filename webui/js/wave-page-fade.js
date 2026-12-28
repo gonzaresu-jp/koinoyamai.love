@@ -11,7 +11,7 @@
         const delayIncrement = 100; 
 
         menuItems.forEach((item, index) => {
-            const delay = index * delayIncrement;
+            const delay = Math.min(index * delayIncrement, 320);
             setTimeout(() => {
                 item.classList.add('is-faded-in');
             }, delay);
@@ -43,7 +43,7 @@
     function applyHamburgerSequentialFadeIn() {
         const delayIncrement = 100;
         menuItems.forEach((item, index) => {
-            const delay = index * delayIncrement;
+            const delay = Math.min(index * delayIncrement, 320);
             setTimeout(() => {
                 item.classList.add('is-faded-in');
             }, delay);
