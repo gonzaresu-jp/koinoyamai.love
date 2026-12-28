@@ -14,7 +14,6 @@ import './modal-focus.js';
     { path: '/', name: 'トップページ', keys: ['top', 'home', 'トップ', 'ほーむ', 'とっぷ'] },
     { path: '/archive/', name: '配信アーカイブ検索', keys: ['archive', 'アーカイブ', '検索', '動画', 'はいしん', 'けんさく', 'どうが'] },
     { path: '/recap/', name: '1年のまとめ', keys: ['recap', 'まとめ', '年間', '振り返り', '流行語', 'ふりかえり', 'ねんかん'] },
-    { path: '/mai-room/', name: 'まいちゃんのお部屋', keys: ['room', 'mai-room', '部屋', 'へや', '3d', 'vr', 'ar'] },
     { path: '/logs/', name: 'アップデート履歴', keys: ['logs', 'log', 'ログ', '履歴', '更新', 'りれき', 'こうしん'] },
     { path: '/status/', name: 'ステータス', keys: ['status', 'ステータス', '稼働', 'かどう'] },
     { path: '/twitter-media/', name: 'メディアアーカイブ', keys: ['media', 'メディア', '画像', 'がぞう'] },
