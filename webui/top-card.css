@@ -449,34 +449,68 @@
   will-change: transform;
 }
 
-.carousel-dots {
+/* 表示切り替えタブ（carousel.js が生成。.view-mode-tabs と同じ見た目） */
+.carousel-tabs {
   display: flex;
-  justify-content: center;
-  gap: 16px;
-  margin-top: 12px;
+  flex-wrap: nowrap;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 16px -4px rgba(177, 30, 124, 0.18);
 }
 
-.carousel-dots button {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.carousel-tab {
+  min-height: 38px;
+  padding: 6px 16px;
   border: none;
-  background: #b4b4b4;
-  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #664d5d;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
-  transition: transform 0.2s cubic-bezier(0.22, 0.61, 0.36, 1), background 0.2s ease, width 0.2s ease;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
 
-.carousel-dots button.active {
-  background: var(--color-primary);
-  transform: scale(1.5);
-  width: 20px;
-  border-radius: 4px;
-  box-shadow: 0 0 10px rgba(177, 30, 124, 0.45);
+.carousel-tab:hover:not([aria-selected="true"]) {
+  background: rgba(177, 30, 124, 0.08);
+  color: var(--color-primary);
+}
+
+.carousel-tab[aria-selected="true"] {
+  background: linear-gradient(135deg, #c22488, var(--color-primary));
+  color: #fff;
+  box-shadow: 0 4px 12px -3px rgba(177, 30, 124, 0.42);
+}
+
+.carousel-tab:focus-visible,
+.carousel-arrow:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 800px) {
+  .carousel-tab {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 400px) {
+  .carousel-tab {
+    padding: 6px 9px;
+    font-size: 0.78rem;
+  }
 }
 
 /* カルーセル矢印 */
 .carousel-dots {
+  /* 左のまいちゃん画像（脚の先）がタブの文字に重ならないよう手前に出す */
+  position: relative;
+  z-index: 4;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -498,7 +532,8 @@
   height: 34px !important;
   background-color: rgba(255, 255, 255, 0.86) !important;
   font-size: 16px;
-  margin: 0 18px;
+  flex-shrink: 0;
+  margin: 0;
   border-radius: 50%;
   box-shadow:
     0 6px 16px -4px rgba(177, 30, 124, 0.18),
@@ -2341,5 +2376,62 @@
 
   #logs .sns-body {
     font-size: 0.88rem;
+  }
+}
+
+/* 週間 / 月間の切り替えと「今週に戻る」（weekly-schedule.js が表示を切り替える） */
+.week-mode-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.view-mode-btn {
+  white-space: nowrap;
+}
+
+.week-today-btn {
+  min-height: 36px;
+  padding: 4px 14px;
+  border: 1px solid rgba(177, 30, 124, 0.3);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.week-today-btn[hidden] {
+  display: none;
+}
+
+.week-today-btn:hover {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.week-today-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.user-schedule-modal .btn:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+@media (max-width: 800px) {
+  .week-today-btn {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 400px) {
+  .view-mode-btn {
+    padding: 5px 10px;
   }
 }

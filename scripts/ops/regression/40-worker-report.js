@@ -35,6 +35,15 @@ module.exports = {
       `inlineScript=${hasInlineScript} styleTag=${hasInlineStyleTag} styleAttr=${hasStyleAttr}`
     );
 
+    // 1b. 選択肢はサーバー側のカテゴリと一致し、アプリ判定はサイト本体と同じブリッジを使う（#344）
+    const optionValues = [...indexHtml.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
+    ok(
+      "カテゴリの選択肢が CATEGORIES と一致し、環境情報が MaiApp / __WEBVIEW2_HOST__ でアプリを判定する",
+      optionValues.join() === Object.keys(mod.CATEGORIES).join() &&
+        appJs.includes("window.MaiApp?.isAndroidApp") && appJs.includes("window.__WEBVIEW2_HOST__") && !appJs.includes("window.Android"),
+      optionValues.join()
+    );
+
     // 2. wrangler.jsonc 必須設定＆機密値非混入確認
     ok(
       "wrangler.jsonc に compatibility_date / nodejs_compat / assets(html_handling:none) / routes / ratelimits がある",

@@ -172,7 +172,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `scraper-status.js` | `/api/scraper-status`, `/api/internal/scraper-status` |
 | `subscriptions.js` | プラットフォーム購読設定、VAPID 公開鍵、テスト送信 |
 | `system.js` | `/api/system-info`（公開・リソースのみ） |
-| `twitter-media.js` | `/api/twitter-media*`（一覧・`/file/:id` ともにメイン `@koinoya_mai` に厳格限定） |
+| `twitter-media.js` | `/api/twitter-media*`（一覧〔`type`・本文 `q`・年月 `month=YYYY-MM`（日本時間）で絞り込み〕・`/months`・`/file/:id` ともにメイン `@koinoya_mai` に厳格限定） |
 | `user-auth.js` | `/auth/google|discord`(OAuth), `/auth/token-exchange`, `/auth/logout` |
 | `user-profile.js` | `/api/user/me|oshi|notification-settings|devices|link-subscription` |
 | `user-schedules.js` | `/api/user/schedules*` |

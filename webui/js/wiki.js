@@ -267,6 +267,7 @@
     const img = content.querySelector("img");
     if (img) {
       img.addEventListener("error", () => {
+        if (!img.isConnected) return; // もう閉じている
         content.innerHTML = `<div class="lightbox-error">画像を読み込めませんでした<br><a href="${safeSrc}" target="_blank" rel="noopener">別タブで開く</a></div>`;
       }, { once: true });
     }
@@ -303,6 +304,19 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeLightbox();
+    if (e.key !== "Tab") return;
+    // 拡大表示中は、Tab でうしろのページへ移らないようにする
+    const lb = document.getElementById("media-lightbox");
+    if (!lb || !lb.classList.contains("is-open")) return;
+    const items = lb.querySelectorAll("button, a[href]");
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (!lb.contains(active) || active === (e.shiftKey ? first : last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
   });
 
   document.addEventListener("click", (e) => {
@@ -329,7 +343,11 @@
   // （配信スケジュールのカードのような体験）。カード表示(.wk-video-card)とチャンネルは対象外。
   // タイトルは YouTube oEmbed (CORS許可) から実行時取得し videoId 単位でキャッシュ。
   function setupStreamPopups() {
+    const SCROLL_CLOSE_PX = 80; // タップのときの小さなスクロールでは閉じない
     let pop = null;
+    let opener = null;
+    let openScrollY = 0;
+    let openWidth = 0;
     const titleCache = Object.create(null);
 
     function extractVideoId(href) {
@@ -357,17 +375,20 @@
         '<div class="wk-sm-body">' +
         '<p class="wk-sm-title"></p>' +
         '<p class="wk-sm-channel"></p>' +
-        '<p class="wk-sm-hint">クリックで YouTube を開く</p>' +
+        '<a class="wk-sm-link" target="_blank" rel="noopener noreferrer">YouTube で開く</a>' +
         "</div></div>";
       document.body.appendChild(pop);
       return pop;
     }
 
-    function hidePop() {
+    /** @param {boolean} [returnFocus] 開いたリンクへフォーカスを戻すか */
+    function hidePop(returnFocus) {
       if (!pop || !pop.classList.contains("is-open")) return;
+      const hadFocus = pop.contains(document.activeElement);
       pop.classList.remove("is-open");
-      pop._url = "";
       pop._videoId = "";
+      if (returnFocus === true && hadFocus && opener) opener.focus({ preventScroll: true });
+      opener = null;
     }
 
     function positionPop(link) {
@@ -396,7 +417,8 @@
 
     function openPop(link, videoId) {
       const p = ensurePop();
-      p._url = link.href;
+      const go = p.querySelector(".wk-sm-link");
+      go.href = link.href;
       p._videoId = videoId;
       const img = p.querySelector(".wk-sm-thumb img");
       img.src = "https://img.youtube.com/vi/" + encodeURIComponent(videoId) + "/hqdefault.jpg";
@@ -421,6 +443,7 @@
             titleCache[videoId] = { title: d.title || "", author: d.author_name || "" };
             titleEl.textContent = d.title || "YouTube 動画";
             chEl.textContent = d.author_name || "";
+            if (opener) positionPop(opener); // タイトルの行数で高さが変わるので、はみ出さない位置に直す
           })
           .catch(() => {
             if (pop && pop._videoId === videoId && titleEl.textContent === "読み込み中…") {
@@ -430,6 +453,10 @@
       }
       p.classList.add("is-open");
       positionPop(link);
+      opener = link;
+      openScrollY = window.scrollY;
+      openWidth = window.innerWidth;
+      go.focus({ preventScroll: true });
     }
 
     document.addEventListener("click", (e) => {
@@ -438,13 +465,11 @@
       if (pop && pop.classList.contains("is-open") && !inPop) hidePop();
       if (inPop) {
         if (e.target.closest(".wk-sm-close")) {
-          hidePop();
+          hidePop(true);
           return;
         }
-        if (e.target.closest(".wk-sm-card") && pop._url) {
-          window.open(pop._url, "_blank", "noopener");
-          hidePop();
-        }
+        // リンク自体はブラウザの既定動作（新しいタブ）で開く
+        if (e.target.closest(".wk-sm-link")) hidePop(true);
         return;
       }
       const link = e.target.closest("a[href]");
@@ -458,10 +483,23 @@
     });
 
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") hidePop();
+      if (e.key === "Escape") hidePop(true);
+      if (e.key !== "Tab" || !pop || !pop.contains(document.activeElement)) return;
+      // ポップアップの端から出たら閉じて、元のリンクの位置から続けられるようにする
+      if (e.shiftKey && e.target.closest(".wk-sm-close")) {
+        e.preventDefault();
+        hidePop(true);
+      } else if (!e.shiftKey && e.target.closest(".wk-sm-link")) {
+        hidePop(true);
+      }
     });
-    window.addEventListener("scroll", hidePop, { passive: true });
-    window.addEventListener("resize", hidePop, { passive: true });
+    window.addEventListener("scroll", () => {
+      if (Math.abs(window.scrollY - openScrollY) > SCROLL_CLOSE_PX) hidePop(true);
+    }, { passive: true });
+    // スマホではアドレスバーの出し入れでも resize が起きるので、幅が変わったときだけ閉じる
+    window.addEventListener("resize", () => {
+      if (window.innerWidth !== openWidth) hidePop(true);
+    }, { passive: true });
   }
 
   // ---- 読み上げボタン（.wk-say）：同梱音声（data-audio）を優先再生し、無ければ Web Speech API で再生

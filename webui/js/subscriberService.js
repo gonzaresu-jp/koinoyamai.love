@@ -1,6 +1,6 @@
 // subscriberService.js - 購読者名管理（統合API版）
 import { API, getClientId } from './config.js';
-import { getPlatformSettings } from './settingsService.js?v=20260312b';
+import { getPlatformSettings } from './settingsService.js?v=20261228a';
 
 export async function saveNameToServer(clientId, name) {
   if (!clientId) {
@@ -164,26 +164,14 @@ export async function initSubscriberNameUI() {
     wrapper.appendChild(input);
   }
 
-  const ICON_URL = 'https://img.icons8.com/?size=100&id=sz8cPVwzLrMP&format=png&color=000000';
   if (!linkedEl) {
-    linkedEl = document.createElement('img');
+    linkedEl = document.createElement('i');
     linkedEl.id = 'subscriber-linked-icon';
-    linkedEl.className = 'subscriber-linked';
-    linkedEl.src = ICON_URL;
-    linkedEl.alt = '保存済み';
+    linkedEl.className = 'fa-solid fa-circle-check subscriber-linked';
+    linkedEl.setAttribute('role', 'img');
+    linkedEl.setAttribute('aria-label', '保存済み');
     linkedEl.style.display = 'none';
     input.insertAdjacentElement('afterend', linkedEl);
-  } else if (linkedEl.tagName.toLowerCase() !== 'img') {
-    const newImg = document.createElement('img');
-    newImg.id = linkedEl.id;
-    newImg.className = linkedEl.className || 'subscriber-linked';
-    newImg.src = ICON_URL;
-    newImg.alt = '保存済み';
-    newImg.style.display = linkedEl.style.display || 'none';
-    linkedEl.parentNode.replaceChild(newImg, linkedEl);
-    linkedEl = newImg;
-  } else {
-    linkedEl.src = ICON_URL;
   }
 
   // 非同期で名前を取得（UIブロックしない）

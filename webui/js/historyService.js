@@ -215,7 +215,7 @@ export function createLogItem(log) {
   const safeThumbUrl = thumbUrl ? escapeHtml(thumbUrl) : '';
   const thumbType = thumbUrl ? (log.media_url ? log.media_type : 'image') : null;
   const mediaThumbHtml = (safeThumbUrl && thumbType) ? `
-    <div class="log-media-thumb" data-media-url="${safeThumbUrl}" data-media-type="${escapeHtml(thumbType)}">
+    <div class="log-media-thumb" role="button" tabindex="0" aria-label="${thumbType === 'video' ? '動画' : '画像'}を拡大表示" data-media-url="${safeThumbUrl}" data-media-type="${escapeHtml(thumbType)}">
       ${thumbType === 'video'
         ? `<div class="media-thumb-content"><video src="${safeThumbUrl}" preload="metadata" muted></video><div class="video-badge"><i class="fa-solid fa-play"></i> 動画</div></div>`
         : `<div class="media-thumb-content"><img src="${safeThumbUrl}" alt="" loading="lazy"></div>`}
@@ -266,17 +266,17 @@ export function applySequentialFadeIn() {
 // =========================
 function getCurrentFilterSettingsFallback() {
   return {
-    twitcasting: document.getElementById('filter-twitcasting')?.classList.contains('is-on') || false,
-    youtube: document.getElementById('filter-youtube')?.classList.contains('is-on') || false,
-    youtubeCommunity: document.getElementById('filter-youtube-community')?.classList.contains('is-on') || false,
-    fanbox: document.getElementById('filter-fanbox')?.classList.contains('is-on') || false,
-    twitterMain: document.getElementById('filter-twitter-main')?.classList.contains('is-on') || false,
-    twitterSub: document.getElementById('filter-twitter-sub')?.classList.contains('is-on') || false,
-    milestone: document.getElementById('filter-milestone')?.classList.contains('is-on') || false,
-    schedule: document.getElementById('filter-schedule')?.classList.contains('is-on') || false,
-    gipt: document.getElementById('filter-gipt')?.classList.contains('is-on') || false,
-    twitch: document.getElementById('filter-twitch')?.classList.contains('is-on') || false,
-    bilibili: document.getElementById('filter-bilibili')?.classList.contains('is-on') | false,
+    twitcasting: document.getElementById('filter-twitcasting')?.checked || false,
+    youtube: document.getElementById('filter-youtube')?.checked || false,
+    youtubeCommunity: document.getElementById('filter-youtube-community')?.checked || false,
+    fanbox: document.getElementById('filter-fanbox')?.checked || false,
+    twitterMain: document.getElementById('filter-twitter-main')?.checked || false,
+    twitterSub: document.getElementById('filter-twitter-sub')?.checked || false,
+    milestone: document.getElementById('filter-milestone')?.checked || false,
+    schedule: document.getElementById('filter-schedule')?.checked || false,
+    gipt: document.getElementById('filter-gipt')?.checked || false,
+    twitch: document.getElementById('filter-twitch')?.checked || false,
+    bilibili: document.getElementById('filter-bilibili')?.checked || false,
   };
 }
 
@@ -537,17 +537,29 @@ export const clearHistoryCache = clearJsonCache;
   } catch {}
 })();
 
+let releaseLightboxFocus = null;
+
+function closeLightbox() {
+  const lb = document.getElementById('media-lightbox');
+  const ct = document.getElementById('lightbox-content');
+  if (!lb?.classList.contains('is-open')) return;
+  lb.classList.remove('is-open');
+  lb.style.touchAction = '';
+  document.body.classList.remove('lightbox-open');
+  if (ct) ct.innerHTML = '';
+  resetZoomState();
+  if (releaseLightboxFocus) {
+    releaseLightboxFocus();
+    releaseLightboxFocus = null;
+  }
+}
+
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    const lb = document.getElementById('media-lightbox');
-    const ct = document.getElementById('lightbox-content');
-    if (lb?.classList.contains('is-open')) {
-      lb.classList.remove('is-open');
-      lb.style.touchAction = '';
-      document.body.classList.remove('lightbox-open');
-      if (ct) ct.innerHTML = '';
-      resetZoomState();
-    }
+  if (e.key === 'Escape') closeLightbox();
+  // サムネイルは role=button なので、Enter / Space でも開けるようにする
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.log-media-thumb')) {
+    e.preventDefault();
+    e.target.click();
   }
 });
 
@@ -770,19 +782,7 @@ document.addEventListener('click', (event) => {
   // Close when clicking overlay background or close button
   if (lightbox.classList.contains('is-open')) {
     if (event.target === lightbox || event.target.closest('#lightbox-close')) {
-      lightbox.classList.remove('is-open');
-      lightbox.style.touchAction = '';
-      document.body.classList.remove('lightbox-open');
-      if (content) {
-        const media = content.querySelector('img, video');
-        if (media) {
-          media.removeAttribute('style');
-          media.style.maxWidth = '90vw';
-          media.style.maxHeight = '90vh';
-        }
-        content.innerHTML = '';
-      }
-      resetZoomState();
+      closeLightbox();
       return;
     }
   }
@@ -790,7 +790,16 @@ document.addEventListener('click', (event) => {
   // Open lightbox when a media thumbnail is clicked
   const thumb = event.target.closest('.log-media-thumb');
   if (thumb && content) {
-    const mediaUrl = thumb.dataset.mediaUrl;
+    const rawMediaUrl = thumb.dataset.mediaUrl || '';
+    let safeMediaUrl = '';
+    try {
+      const parsed = new URL(rawMediaUrl, window.location.origin);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        safeMediaUrl = parsed.href;
+      }
+    } catch { /* 不正URLは無視 */ }
+    if (!safeMediaUrl) return;
+
     const mediaType = thumb.dataset.mediaType;
     resetZoomState();
     // Android WebViewでvh単位が0として計算される既知の不具合があるため、
@@ -799,16 +808,22 @@ document.addEventListener('click', (event) => {
     const maxH = Math.round(window.innerHeight * 0.9);
     content.style.maxWidth = maxW + 'px';
     content.style.maxHeight = maxH + 'px';
+    content.textContent = '';
     if (mediaType === 'video') {
-      content.innerHTML = `<video src="${mediaUrl}" controls autoplay></video>`;
+      const video = document.createElement('video');
+      video.src = safeMediaUrl;
+      video.controls = true;
+      video.autoplay = true;
+      content.appendChild(video);
     } else {
-      content.innerHTML = `<img src="${mediaUrl}" />`;
-      const img = content.querySelector('img');
-      if (img) {
-        img.addEventListener('error', () => {
-          content.innerHTML = `<div class="lightbox-error">画像を読み込めませんでした<br><a href="${mediaUrl}" target="_blank" rel="noopener">別タブで開く</a></div>`;
-        }, { once: true });
-      }
+      const img = document.createElement('img');
+      img.src = safeMediaUrl;
+      img.alt = '';
+      img.addEventListener('error', () => {
+        if (!img.isConnected) return; // もう閉じている
+        content.innerHTML = `<div class="lightbox-error">画像を読み込めませんでした<br><a href="${escapeHtml(safeMediaUrl)}" target="_blank" rel="noopener">別タブで開く</a></div>`;
+      }, { once: true });
+      content.appendChild(img);
     }
     const mediaEl = content.querySelector('video, img');
     if (mediaEl) {
@@ -818,5 +833,9 @@ document.addEventListener('click', (event) => {
     lightbox.classList.add('is-open');
     document.body.classList.add('lightbox-open');
     setupZoomPan(content.querySelector('img, video'));
+    releaseLightboxFocus = window.maiModalFocus?.(lightbox, {
+      initialFocus: document.getElementById('lightbox-close'),
+      returnFocus: thumb,
+    }) || null;
   }
 });

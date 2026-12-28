@@ -1,14 +1,17 @@
 // service-worker.js (iOS対応版 v3.60 - 履歴Invalidate/互換メッセージ付き)
 
-const VERSION = 'v3.74'; // キャッシュ管理用バージョン
+const VERSION = 'v3.75'; // キャッシュ管理用バージョン
 const CACHE_NAME = `mai-notification-${VERSION}`;
 const ALWAYS_OPEN_NEW_TAB = false;
+const OFFLINE_URL = '/offline.html';
 
 // iOS対応: キャッシュ設定
 const urlsToCache = [
   '/',
   './js/main.js',
   './ios-helper.js',
+  OFFLINE_URL,
+  '/css/offline.css',
   '/icon.ico',
   '/icon-192.webp',
   '/icon-512.webp'
@@ -93,6 +96,16 @@ function isAllowedAppSchemeUrl(targetUrl) {
 function hostMatches(urlObj, domains) {
   const host = String(urlObj.hostname || '').toLowerCase();
   return domains.some((domain) => host === domain || host.endsWith('.' + domain));
+}
+
+/** YouTube の URL から動画 ID を取り出す（watch?v= / youtu.be / live / shorts / embed） */
+function youtubeVideoId(urlObj) {
+  const parts = urlObj.pathname.split('/').filter(Boolean);
+  let id = null;
+  if (hostMatches(urlObj, ['youtu.be'])) id = parts[0];
+  else if (['live', 'shorts', 'embed'].includes(parts[0])) id = parts[1];
+  else id = urlObj.searchParams.get('v');
+  return id && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : null;
 }
 
 // ---------- install & activate ----------
@@ -211,6 +224,11 @@ self.addEventListener('fetch', (event) => {
           const cache = await caches.open(CACHE_NAME);
           const cached = await cache.match(req);
           if (cached) return cached;
+          // 保存していないページを開いたときは、真っ白な画面ではなく案内を出す
+          if (req.mode === 'navigate') {
+            const offline = await cache.match(OFFLINE_URL);
+            if (offline) return offline;
+          }
         } catch {
           // ignore
         }
@@ -428,7 +446,7 @@ self.addEventListener('notificationclick', event => {
 
       if (isExternal) {
         console.log(`[SW ${VERSION}] PC external -> open new tab: ${fullUrl}`);
-        await self.clients.openWindow(fullUrl);
+        if (self.clients.openWindow) await self.clients.openWindow(fullUrl);
         return;
       }
       // PC内部リンクは従来通り（既存タブ優先）
@@ -439,27 +457,19 @@ self.addEventListener('notificationclick', event => {
 
     // ===== Android =====
     if (isAndroid && targetUrl) {
-      const pushWebDomains = [
-        'youtube.com',
-        'youtu.be',
-        'x.com',
-        'twitter.com',
-        'twitcasting.tv',
-        'fanbox.cc'
-      ];
-
-      let shouldOpenPushWeb = false;
+      // 外部オリジンの配信・投稿通知は既存タブを上書きせず直接開く（PC と挙動を統一）
+      let shouldOpenDirectly = false;
       try {
         const parsedTarget = new URL(targetUrl, self.location.origin);
         if ((parsedTarget.protocol === 'http:' || parsedTarget.protocol === 'https:')
-          && hostMatches(parsedTarget, pushWebDomains)) {
-          shouldOpenPushWeb = true;
+          && parsedTarget.origin !== self.location.origin) {
+          shouldOpenDirectly = true;
         }
       } catch { /* 不正 URL は下の focusOrOpen 側で検証する */ }
-      const finalUrl = shouldOpenPushWeb ? '/' : targetUrl;
 
-      console.log(`[SW ${VERSION}] Android: opening -> ${safeMakeAbsoluteUrl(finalUrl)}`);
-      await focusOrOpen(safeMakeAbsoluteUrl(finalUrl));
+      console.log(`[SW ${VERSION}] Android: opening -> ${fullUrl}`);
+      if (shouldOpenDirectly && self.clients.openWindow) await self.clients.openWindow(fullUrl);
+      else await focusOrOpen(fullUrl);
       return;
     }
 
@@ -472,13 +482,8 @@ self.addEventListener('notificationclick', event => {
             const match = parsedTarget.pathname.match(/^\/[^/]+\/status\/(\d+)/);
             if (match) targetUrl = `x://status?id=${match[1]}`;
           } else if (hostMatches(parsedTarget, ['youtube.com', 'youtu.be'])) {
-            let vId = null;
-            if (parsedTarget.hostname.toLowerCase() === 'youtu.be') {
-              vId = parsedTarget.pathname.split('/')[1] || null;
-            } else {
-              vId = parsedTarget.searchParams.get('v');
-            }
-            if (vId && /^[A-Za-z0-9_-]{1,64}$/.test(vId)) targetUrl = `youtube://${vId}`;
+            const vId = youtubeVideoId(parsedTarget);
+            if (vId) targetUrl = `youtube://${vId}`;
           }
         }
       } catch { /* 不正 URL は通常 URL 経路で安全側へフォールバック */ }

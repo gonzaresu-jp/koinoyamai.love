@@ -37,22 +37,34 @@
 
       <!-- フィルター -->
       <div class="media-filter-tabs">
-        <button class="media-filter-btn is-active" data-filter="all">すべて</button>
-        <button class="media-filter-btn" data-filter="image"><i class="fa-solid fa-image"></i> 画像</button>
-        <button class="media-filter-btn" data-filter="video"><i class="fa-solid fa-video"></i> 動画</button>
+        <button type="button" class="media-filter-btn is-active" data-filter="all" aria-pressed="true">すべて</button>
+        <button type="button" class="media-filter-btn" data-filter="image" aria-pressed="false"><i class="fa-solid fa-image"></i> 画像</button>
+        <button type="button" class="media-filter-btn" data-filter="video" aria-pressed="false"><i class="fa-solid fa-video"></i> 動画</button>
       </div>
+
+      <!-- 本文・年月での絞り込み -->
+      <form class="media-search" id="media-search" role="search">
+        <input type="search" id="media-q" maxlength="100" placeholder="ツイートの本文で探す" aria-label="ツイートの本文で探す" autocomplete="off">
+        <select id="media-month" aria-label="年月で絞り込む" hidden>
+          <option value="">すべての時期</option>
+        </select>
+      </form>
 
       <!-- グリッド -->
       <div class="media-grid" id="media-grid"></div>
 
+      <p class="media-status" id="media-status" role="status"></p>
+
       <!-- もっと読み込む -->
-      <button class="media-load-more u-hidden" id="media-load-more">もっと読み込む</button>
+      <button type="button" class="media-load-more u-hidden" id="media-load-more">もっと読み込む</button>
     </div>
   </main>
 
   <!-- ライトボックス -->
-  <div class="media-lightbox" id="media-lightbox">
-    <button class="media-lightbox-close" id="lightbox-close"><i class="fa-solid fa-xmark"></i></button>
+  <div class="media-lightbox" id="media-lightbox" role="dialog" aria-modal="true" aria-label="メディアの拡大表示">
+    <button type="button" class="media-lightbox-close" id="lightbox-close" aria-label="閉じる"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    <button type="button" class="media-lightbox-nav is-prev" id="lightbox-prev" aria-label="前のメディアへ"><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
+    <button type="button" class="media-lightbox-nav is-next" id="lightbox-next" aria-label="次のメディアへ"><i class="fa-solid fa-angle-right" aria-hidden="true"></i></button>
     <div class="media-lightbox-content" id="lightbox-content"></div>
   </div>
 

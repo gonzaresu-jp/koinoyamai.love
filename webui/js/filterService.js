@@ -1,5 +1,5 @@
 // filterService.js - ログフィルター管理（トグルスイッチ版）
-import { getPlatformSettings } from './settingsService.js?v=20260312b';
+import { getPlatformSettings } from './settingsService.js?v=20261228a';
 
 export function initLogFilterSettings($toggleNotify) {
   const syncInput = document.getElementById('filter-sync-notification');
@@ -23,7 +23,12 @@ export function initLogFilterSettings($toggleNotify) {
   function loadFilterSettings() {
     try {
       const saved = localStorage.getItem('logFilterSettings');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const settings = JSON.parse(saved);
+        // 「スケジュール」の項目が画面に無かった頃は、常に false で保存されていた（#342）
+        if (!settings.hasScheduleFilter) settings.schedule = true;
+        return settings;
+      }
     } catch (e) {
       console.warn('フィルター設定の読み込みに失敗', e);
     }
@@ -38,7 +43,7 @@ export function initLogFilterSettings($toggleNotify) {
 
   function saveFilterSettings(settings) {
     try {
-      localStorage.setItem('logFilterSettings', JSON.stringify(settings));
+      localStorage.setItem('logFilterSettings', JSON.stringify({ ...settings, hasScheduleFilter: true }));
       console.log('[saveFilterSettings] 保存:', settings);
     } catch (e) {
       console.error('フィルター設定の保存に失敗', e);

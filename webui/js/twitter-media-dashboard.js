@@ -5,12 +5,24 @@
       let currentOffset = 0;
       let isLoading = false;
       let hasMore = true;
+      let searchText = '';
+      let searchMonth = '';
+      let requestId = 0; // 条件を変えたら、前の条件の応答は捨てる
+      let items = []; // 表示中のメディア（ライトボックスの前後送りに使う）
 
       const grid = document.getElementById('media-grid');
       const loadMoreBtn = document.getElementById('media-load-more');
       const lightbox = document.getElementById('media-lightbox');
       const lightboxContent = document.getElementById('lightbox-content');
       const lightboxClose = document.getElementById('lightbox-close');
+      const lightboxPrev = document.getElementById('lightbox-prev');
+      const lightboxNext = document.getElementById('lightbox-next');
+      const statusEl = document.getElementById('media-status');
+
+      function setStatus(text, isError) {
+        statusEl.textContent = text;
+        statusEl.classList.toggle('is-error', !!isError);
+      }
 
       // Android WebViewはbackdrop-filterのGPU合成が不安定で画像が隠れることがあるため無効化
       try {
@@ -69,7 +81,7 @@
         document.getElementById('stat-size').textContent = formatSize(stats.total_size || 0);
       }
 
-      function renderCard(item) {
+      function renderCard(item, index) {
         const isVideo = item.media_type === 'video';
         const safeFileUrl = toSafeHttpUrl(item.file_url);
         const safeTweetUrl = toSafeHttpUrl(item.tweet_url);
@@ -101,7 +113,15 @@
 
         const thumbEl = card.querySelector('.media-card-thumb');
         if (thumbEl && safeFileUrl) thumbEl.style.setProperty('--bg-url', toSafeCssUrl(safeFileUrl));
-        card.addEventListener('click', () => openLightbox(item));
+        card.setAttribute('role', 'button');
+        card.tabIndex = 0;
+        card.setAttribute('aria-label', `${isVideo ? '動画' : '画像'}を拡大表示: ${(item.tweet_text || '恋乃夜まい メディア').slice(0, 80)}`);
+        card.addEventListener('click', () => openLightbox(index));
+        card.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          openLightbox(index);
+        });
         return card;
       }
 
@@ -115,52 +135,60 @@
       }
 
       async function loadMedia(reset = false) {
-        if (isLoading) return;
+        if (isLoading && !reset) return;
         isLoading = true;
+        const id = ++requestId;
 
         if (reset) {
           currentOffset = 0;
           hasMore = true;
+          items = [];
           showSkeleton();
         }
 
         loadMoreBtn.disabled = true;
         loadMoreBtn.textContent = '読み込み中...';
+        setStatus('', false);
 
         try {
           let url = `/api/twitter-media?limit=${PAGE_SIZE}&offset=${currentOffset}`;
           if (currentFilter) url += `&type=${currentFilter}`;
+          if (searchText) url += `&q=${encodeURIComponent(searchText)}`;
+          if (searchMonth) url += `&month=${encodeURIComponent(searchMonth)}`;
 
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
+          if (id !== requestId) return;
 
           if (reset) {
             grid.innerHTML = '';
             updateStats(data.stats || {});
           }
 
-          const items = data.media || [];
-          if (items.length === 0 && currentOffset === 0) {
+          const loaded = data.media || [];
+          if (loaded.length === 0 && currentOffset === 0) {
             grid.innerHTML = `
               <div class="media-empty">
                 <i class="fa-regular fa-image"></i>
-                <div>まだメディアがありません</div>
+                <div>${searchText || searchMonth || currentFilter ? '条件に合うメディアはありません' : 'まだメディアがありません'}</div>
               </div>`;
             loadMoreBtn.style.display = 'none';
             return;
           }
 
-          items.forEach(item => {
-            grid.appendChild(renderCard(item));
+          loaded.forEach(item => {
+            items.push(item);
+            grid.appendChild(renderCard(item, items.length - 1));
           });
 
-          currentOffset += items.length;
-          hasMore = items.length >= PAGE_SIZE;
+          currentOffset += loaded.length;
+          hasMore = loaded.length >= PAGE_SIZE;
           loadMoreBtn.style.display = hasMore ? 'block' : 'none';
           loadMoreBtn.textContent = 'もっと読み込む';
           loadMoreBtn.disabled = false;
         } catch (err) {
+          if (id !== requestId) return;
           console.error('Media load error:', err);
           if (currentOffset === 0) {
             grid.innerHTML = `
@@ -168,10 +196,16 @@
                 <i class="fa-solid fa-triangle-exclamation"></i>
                 <div>読み込みに失敗しました</div>
               </div>`;
+          } else {
+            setStatus('続きを読み込めませんでした。通信状況を確認して、もう一度お試しください。', true);
           }
-          loadMoreBtn.style.display = 'none';
+          // 押し直せるよう、ボタンは残す
+          loadMoreBtn.style.display = 'block';
+          loadMoreBtn.textContent = '再試行';
+          loadMoreBtn.disabled = false;
         } finally {
-          isLoading = false;
+          if (id === requestId) isLoading = false;
+          syncLightboxNav();
         }
       }
 
@@ -403,7 +437,38 @@
         };
       }
 
-      function openLightbox(item) {
+      let currentIndex = -1;
+      let releaseFocus = null;
+
+      function isLightboxOpen() {
+        return lightbox.classList.contains('is-open');
+      }
+
+      function syncLightboxNav() {
+        if (!isLightboxOpen()) return;
+        lightboxPrev.disabled = currentIndex <= 0;
+        lightboxNext.disabled = currentIndex >= items.length - 1 && !hasMore;
+      }
+
+      /** 前後のメディアへ送る。読み込み済みの最後まで来たら続きを読み込む */
+      async function stepLightbox(delta) {
+        const next = currentIndex + delta;
+        if (next < 0 || !isLightboxOpen()) return;
+        if (next >= items.length) {
+          if (!hasMore || isLoading) return;
+          const from = currentIndex;
+          await loadMedia(false);
+          if (!isLightboxOpen() || currentIndex !== from || next >= items.length) return;
+        }
+        openLightbox(next);
+      }
+
+      function openLightbox(index) {
+        const item = items[index];
+        if (!item) return;
+        const wasOpen = isLightboxOpen();
+        document.body.classList.add('lightbox-open'); // 背景のスクロールを止める
+        currentIndex = index;
         const isVideo = item.media_type === 'video';
         const safeFileUrl = toSafeHttpUrl(item.file_url);
         const safeTweetUrl = toSafeHttpUrl(item.tweet_url);
@@ -426,6 +491,7 @@
         }
         html += `
           <div class="media-lightbox-actions">
+            <span class="media-lightbox-count">${index + 1}${hasMore ? '' : ` / ${items.length}`}</span>
             ${safeTweetUrl ? `<a href="${escapeHtml(safeTweetUrl)}" target="_blank" rel="noopener"><i class="fa-brands fa-x-twitter"></i> ツイートを見る</a>` : ''}
             ${safeFileUrl ? `<a href="${escapeHtml(safeFileUrl)}" download><i class="fa-solid fa-download"></i> ダウンロード</a>` : ''}
           </div>
@@ -441,7 +507,11 @@
           const img = lightboxContent.querySelector('img');
           if (img) {
             img.addEventListener('error', () => {
-              lightboxContent.innerHTML = `<div class="lightbox-error">画像を読み込めませんでした<br><a href="${escapeHtml(safeFileUrl)}" target="_blank" rel="noopener">別タブで開く</a></div>`;
+              if (!img.isConnected) return; // もう次の画像へ送っている
+              const failed = document.createElement('div');
+              failed.className = 'lightbox-error';
+              failed.innerHTML = `画像を読み込めませんでした<br><a href="${escapeHtml(safeFileUrl)}" target="_blank" rel="noopener">別タブで開く</a>`;
+              img.replaceWith(failed);
             }, { once: true });
           }
         }
@@ -449,10 +519,18 @@
         resetZoomState();
         lightbox.classList.add('is-open');
         setupZoomPan(lightboxContent.querySelector('img, video'));
+        syncLightboxNav();
+        if (!wasOpen) {
+          releaseFocus = window.maiModalFocus ? window.maiModalFocus(lightbox, { initialFocus: lightboxClose }) : null;
+        } else if (document.activeElement === document.body || document.activeElement.disabled) {
+          lightboxClose.focus();
+        }
       }
 
       function closeLightbox() {
+        if (!isLightboxOpen()) return;
         lightbox.classList.remove('is-open');
+        document.body.classList.remove('lightbox-open');
         // 動画を停止
         const video = lightboxContent.querySelector('video');
         if (video) video.pause();
@@ -460,25 +538,87 @@
         lightboxContent.innerHTML = '';
         if (zoomState?.momentumRaf) cancelAnimationFrame(zoomState.momentumRaf);
         resetZoomState();
+        if (releaseFocus) { releaseFocus(); releaseFocus = null; }
+        // 送った先のカードが見えるようにし、続きから見られるようにする
+        const card = grid.querySelectorAll('.media-card')[currentIndex];
+        if (card) card.focus();
+        currentIndex = -1;
       }
 
+      // 横スワイプで前後へ送る（拡大中は画像の移動に使うので送らない）
+      let swipe = null;
+      lightbox.addEventListener('touchstart', (e) => {
+        const zoomed = zoomState && zoomState.scale > 1;
+        swipe = e.touches.length === 1 && !zoomed && e.target.tagName !== 'VIDEO'
+          ? { x: e.touches[0].clientX, y: e.touches[0].clientY }
+          : null;
+      }, { passive: true });
+      lightbox.addEventListener('touchend', (e) => {
+        if (!swipe || !e.changedTouches.length) return;
+        const dx = e.changedTouches[0].clientX - swipe.x;
+        const dy = e.changedTouches[0].clientY - swipe.y;
+        swipe = null;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) stepLightbox(dx < 0 ? 1 : -1);
+      }, { passive: true });
+      lightbox.addEventListener('touchcancel', () => { swipe = null; });
+
       // イベント
+      lightboxPrev.addEventListener('click', () => stepLightbox(-1));
+      lightboxNext.addEventListener('click', () => stepLightbox(1));
       lightboxClose.addEventListener('click', closeLightbox);
       lightbox.addEventListener('click', (e) => {
         if (e.target === lightbox) closeLightbox();
       });
 
       document.addEventListener('keydown', (e) => {
+        if (!isLightboxOpen()) return;
         if (e.key === 'Escape') closeLightbox();
+        // 動画にフォーカスがあるときの左右キーは、再生位置の移動に使われる
+        else if (e.target.tagName === 'VIDEO') return;
+        else if (e.key === 'ArrowLeft') stepLightbox(-1);
+        else if (e.key === 'ArrowRight') stepLightbox(1);
       });
 
-      loadMoreBtn.addEventListener('click', () => loadMedia(false));
+      loadMoreBtn.addEventListener('click', () => loadMedia(currentOffset === 0));
+
+      // 本文・年月の絞り込み
+      const searchForm = document.getElementById('media-search');
+      const searchInput = document.getElementById('media-q');
+      const monthSelect = document.getElementById('media-month');
+      let searchTimer = 0;
+      function applySearch() {
+        clearTimeout(searchTimer);
+        const q = searchInput.value.trim();
+        if (q === searchText && monthSelect.value === searchMonth) return;
+        searchText = q;
+        searchMonth = monthSelect.value;
+        loadMedia(true);
+      }
+      searchForm.addEventListener('submit', (e) => { e.preventDefault(); applySearch(); });
+      searchInput.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(applySearch, 350);
+      });
+      monthSelect.addEventListener('change', applySearch);
+      fetch('/api/twitter-media/months')
+        .then((r) => (r.ok ? r.json() : { months: [] }))
+        .then(({ months }) => {
+          months.forEach(({ month, count }) => {
+            const [y, m] = month.split('-');
+            monthSelect.add(new Option(`${y}年${Number(m)}月（${count}）`, month));
+          });
+          monthSelect.hidden = months.length < 2;
+        })
+        .catch(() => { /* 年月の一覧が取れなくても、本文検索は使える */ });
 
       // フィルタータブ
       document.querySelectorAll('.media-filter-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          document.querySelectorAll('.media-filter-btn').forEach(b => b.classList.remove('is-active'));
-          btn.classList.add('is-active');
+          document.querySelectorAll('.media-filter-btn').forEach(b => {
+            const on = b === btn;
+            b.classList.toggle('is-active', on);
+            b.setAttribute('aria-pressed', String(on));
+          });
           const filter = btn.dataset.filter;
           currentFilter = filter === 'all' ? null : filter;
           loadMedia(true);

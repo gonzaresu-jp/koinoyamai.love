@@ -249,3 +249,52 @@
         padding: 20px;
       }
     }
+
+    /* ページ内目次 */
+    .guide-toc {
+      margin: 18px 0 8px;
+      padding: 14px 18px;
+      border-radius: 12px;
+      background: var(--color-highlight-bg, #f7e0ef);
+    }
+
+    .guide-toc-title {
+      margin: 0 0 6px !important;
+      color: var(--color-secondary, #7F2534);
+      font-weight: 700;
+    }
+
+    .guide-toc-title i {
+      margin-right: 7px;
+    }
+
+    .guide-toc ul {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 0 16px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .guide-toc li {
+      margin: 0;
+    }
+
+    .guide-toc a {
+      display: block;
+      padding: 6px 0;
+      color: var(--color-primary);
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .guide-toc a:hover,
+    .guide-toc a:focus-visible {
+      text-decoration: underline;
+    }
+
+    /* 目次から飛んだとき、上に固定されたヘッダーに見出しが隠れないようにする */
+    .service-intro [id] {
+      scroll-margin-top: 84px;
+    }

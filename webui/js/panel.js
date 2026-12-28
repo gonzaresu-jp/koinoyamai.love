@@ -35,11 +35,19 @@
   const btn = root.querySelector('button.open');
   const imgbtn = root.querySelector('.mask');
 
+  /** 開閉の状態は必ずここで変える（見た目と読み上げの状態を揃えるため） */
+  const setOpen = isOpen => {
+    if (isOpen) root.classList.add('is-open');
+    else root.classList.remove('is-open');
+    btn?.setAttribute('aria-expanded', String(isOpen));
+    btn?.setAttribute('aria-label', isOpen ? 'パネルを閉じる' : 'パネルを開く');
+  };
+
   const toggle = e => {
     // カルーセル内のクリックは無視
     if (e.target.closest('.stats-carousel') || e.target.closest('.carousel-dots')) return;
     e.preventDefault();
-    root.classList.toggle('is-open');
+    setOpen(!root.classList.contains('is-open'));
   };
 
   btn?.addEventListener('click', toggle, { passive: false });
@@ -74,8 +82,8 @@
 
     if (Math.abs(dx) < Math.abs(dy)) return;
 
-    if (dx > THRESHOLD) root.classList.add('is-open');
-    else if (dx < -THRESHOLD) root.classList.remove('is-open');
+    if (dx > THRESHOLD) setOpen(true);
+    else if (dx < -THRESHOLD) setOpen(false);
   };
 
   root.addEventListener('touchstart', onStart, { passive: true });

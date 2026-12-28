@@ -1,18 +1,18 @@
 // main.js - メイン初期化処理（header.html fetch 挿入対応版）
 
 import { PAGING, getClientId } from './config.js?v=20260403';
-import { initPush, unsubscribePush, sendTestToMe, sendSubscriptionToServer } from './pushService.js?v=20260312a';
-import { savePlatformSettings, getPlatformSettings, hasEnabledPlatformSetting } from './settingsService.js?v=20260312c';
-import { saveNameToServer, initSubscriberNameUI } from './subscriberService.js?v=20260312a';
-import { fetchHistory, fetchHistoryMore, clearJsonCache } from './historyService.js?v=20260407a';
-import { initLogFilterSettings } from './filterService.js?v=20260312a';
+import { initPush, unsubscribePush, sendTestToMe, sendSubscriptionToServer } from './pushService.js?v=20261228a';
+import { savePlatformSettings, getPlatformSettings, hasEnabledPlatformSetting } from './settingsService.js?v=20261228a';
+import { saveNameToServer, initSubscriberNameUI } from './subscriberService.js?v=20261228a';
+import { fetchHistory, fetchHistoryMore, clearJsonCache } from './historyService.js?v=20261228a';
+import { initLogFilterSettings } from './filterService.js?v=20261228a';
 import {
   updateToggleImage,
   updatePlatformSettingsVisibility,
   initPlatformSettingsUI,
   initHeaderDependentUI,
   loadPlatformSettingsUIFromServer
-} from './uiController.js?v=20260317a';
+} from './uiController.js?v=20261228a';
 import './palette.js';
 import './mai-motion.js';
 
@@ -125,10 +125,11 @@ if ('serviceWorker' in navigator) {
     if (!data) return;
 
     if (data.type === 'NAVIGATE' && data.url) {
-      // SW からの URL も http(s) のみ許可（javascript:/data: 等での任意実行を防ぐ）
+      // SW からの URL は同一オリジンの http(s) のみ許可（外部サイトへの上書き遷移や javascript:/data: を防ぐ）
       try {
         const parsed = new URL(String(data.url), window.location.origin);
-        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        if ((parsed.protocol === 'http:' || parsed.protocol === 'https:')
+          && parsed.origin === window.location.origin) {
           window.location.href = parsed.href;
         }
       } catch { /* 不正 URL は無視 */ }
@@ -344,9 +345,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if ($btnSendTest) {
     $btnSendTest.addEventListener('click', async () => {
+      const $testStatus = document.getElementById('send-test-status');
+      const show = (message, state) => {
+        if (!$testStatus) return;
+        $testStatus.classList.toggle('is-success', state === 'success');
+        $testStatus.classList.toggle('is-error', state === 'error');
+        $testStatus.textContent = message;
+      };
       $btnSendTest.disabled = true;
-      await sendTestToMe();
-      $btnSendTest.disabled = false;
+      show('送信中…', '');
+      try {
+        const result = await sendTestToMe();
+        show(result.message, result.ok ? 'success' : 'error');
+      } finally {
+        $btnSendTest.disabled = !!$toggleNotify && !$toggleNotify.checked;
+      }
     });
   }
 

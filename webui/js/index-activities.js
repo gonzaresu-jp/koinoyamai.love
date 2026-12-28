@@ -2,8 +2,9 @@
     (function () {
       const PERIOD = { MORNING:'朝', NOON:'昼', EVENING:'夕方', NIGHT:'夜', LATE_NIGHT:'深夜' };
       const pad = n => String(n).padStart(2, '0');
-      function nowNaiveJst() { const d = new Date();
-        return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; }
+      // 端末のタイムゾーンに関係なく日本時間（UTC+9。夏時間なし）の時刻を返す
+      function nowNaiveJst() { const d = new Date(Date.now() + 9 * 60 * 60 * 1000);
+        return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`; }
       function fmtWhen(ev) {
         const dt = new Date(String(ev.start_time||'').replace(' ', 'T'));
         const dstr = Number.isFinite(dt.getTime())

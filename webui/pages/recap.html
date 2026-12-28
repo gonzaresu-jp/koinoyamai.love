@@ -16,11 +16,15 @@
       <p class="recap-kicker">恋乃夜まい</p>
       <h1 class="recap-title"><span id="recap-year">----</span><span class="recap-title-sub">年のまとめ</span></h1>
       <p class="recap-range" id="recap-range">読み込み中…</p>
+      <div class="recap-error" id="recap-error" role="alert" hidden></div>
       <nav class="recap-years" id="recap-years" aria-label="ほかの年"></nav>
       <div class="recap-actions">
         <button type="button" class="recap-save" id="recap-save" disabled>
           <i class="fa-solid fa-image" aria-hidden="true"></i> 画像で保存
         </button>
+        <a class="recap-save recap-share" id="recap-share" target="_blank" rel="noopener noreferrer" hidden>
+          <i class="fa-brands fa-x-twitter" aria-hidden="true"></i> X でシェア
+        </a>
       </div>
     </section>
 
@@ -97,7 +101,6 @@
     </section>
 
     <p class="recap-footer-note" id="recap-generated"></p>
-    <p class="recap-error" id="recap-error" role="alert" hidden></p>
   </main>
 
   <div id="footer-slot">

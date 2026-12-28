@@ -430,3 +430,8 @@
 .resource-value--uptime { font-size: 1.1rem; }
 .resource-sub--uptime { margin-top: 4px; }
 .ai-muted--empty { grid-column: 1 / -1; text-align: center; }
+
+.status-header p a {
+    color: var(--color-primary, #B11E7C);
+    font-weight: 700;
+}

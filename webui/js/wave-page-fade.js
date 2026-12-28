@@ -7,11 +7,11 @@
 
 // 1. フェードイン用関数（定義するだけ。ロード時は呼ばない）
     function applyHamburgerSequentialFadeIn() {
-        const menuItems = document.querySelectorAll('#nav-menu > .nav-list > li');
+        const menuItems = document.querySelectorAll('#nav-menu .nav-list > li');
         const delayIncrement = 100; 
 
         menuItems.forEach((item, index) => {
-            const delay = index * delayIncrement;
+            const delay = Math.min(index * delayIncrement, 320);
             setTimeout(() => {
                 item.classList.add('is-faded-in');
             }, delay);
@@ -36,14 +36,14 @@
     const notifyToggle = document.getElementById('toggle-notify');
 
     // メニュー項目集合
-    const menuItems = document.querySelectorAll('#nav-menu > .nav-list > li');
+    const menuItems = document.querySelectorAll('#nav-menu .nav-list > li');
     // 初期状態として is-faded-in を外しておく（念のため）
     menuItems.forEach(item => item.classList.remove('is-faded-in'));
 
     function applyHamburgerSequentialFadeIn() {
         const delayIncrement = 100;
         menuItems.forEach((item, index) => {
-            const delay = index * delayIncrement;
+            const delay = Math.min(index * delayIncrement, 320);
             setTimeout(() => {
                 item.classList.add('is-faded-in');
             }, delay);
@@ -177,7 +177,7 @@
         const willOpen = toggle.getAttribute('aria-expanded') !== 'true';
         toggleMenu(willOpen);
         if (willOpen) {
-            const first = document.querySelector("#nav-menu a[href], #nav-menu button, #nav-menu input, #nav-menu [tabindex]:not([tabindex='-1'])");
+            const first = document.querySelector("#nav-menu .nav-tab[aria-selected='true']") || document.querySelector("#nav-menu a[href], #nav-menu button, #nav-menu input, #nav-menu [tabindex]:not([tabindex='-1'])");
             if (first) requestAnimationFrame(() => requestAnimationFrame(() => first.focus()));
         }
     });

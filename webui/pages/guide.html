@@ -47,7 +47,24 @@
                 YouTube や TwitCasting などの配信が始まると、PCやスマホへリアルタイムで通知を届けます。
             </p>
 
-            <h2>できること</h2>
+            <nav class="guide-toc" aria-labelledby="guide-toc-title">
+                <p class="guide-toc-title" id="guide-toc-title"><i class="fa-solid fa-list" aria-hidden="true"></i>このページの目次</p>
+                <ul>
+                    <li><a href="#how-to">使い方（3ステップ）</a></li>
+                    <li><a href="#notification-blocked">通知をブロックしたときの戻し方</a></li>
+                    <li><a href="#platforms">対応プラットフォーム</a></li>
+                    <li><a href="#archive-search">過去の配信を探す</a></li>
+                    <li><a href="#calendar-rss">カレンダー・RSS</a></li>
+                    <li><a href="#ios-shortcut">iPhone のショートカット（Siri）</a></li>
+                    <li><a href="#mcp">AI から検索する（MCP）</a></li>
+                    <li><a href="#api-key-issue">API キーの発行</a></li>
+                    <li><a href="#service-info">保存する情報・統計・運営</a></li>
+                    <li><a href="#faq">よくある質問</a></li>
+                    <li><a href="#related">関連ページ</a></li>
+                </ul>
+            </nav>
+
+            <h2 id="features">できること</h2>
             <ul>
                 <li>配信が始まったらすぐに通知（YouTube / TwitCasting）</li>
                 <li>動画の投稿・ツイート（メイン/サブ）も通知</li>
@@ -56,10 +73,10 @@
                 <li>過去の配信を文字起こし・コメントから全文検索できるアーカイブ検索</li>
             </ul>
 
-            <h2>使い方（3ステップ）</h2>
+            <h2 id="how-to">使い方（3ステップ）</h2>
             <ol class="step-list">
                 <li>トップページ（通知ダッシュボード）を開く</li>
-                <li>「通知を受信する」をONにする（ブラウザの許可を求められたら許可する）</li>
+                <li>右上のメニュー（<i class="fa-solid fa-bars" aria-hidden="true"></i><span class="sr-only">三本線のボタン</span>）を開いて、「通知・設定」の「通知を受信する」をONにする（ブラウザの許可を求められたら許可する）</li>
                 <li>受け取りたいプラットフォームだけON/OFFを調整して完了</li>
             </ol>
             <p>ホーム画面に追加（PWA）すれば、アプリのように使えてスマホにもプッシュ通知を送れます。Android向けには専用アプリも配布しています。</p>
@@ -113,22 +130,26 @@
                 <li>通知を ON にする</li>
             </ol>
 
-            <h2>対応プラットフォーム一覧</h2>
+            <h2 id="platforms">対応プラットフォーム一覧</h2>
             <ul>
                 <li><strong>YouTube</strong> ─ 配信・動画（ほぼ無遅延）。コミュニティ投稿の通知は停止中</li>
                 <li><strong>TwitCasting</strong> ─ 配信通知（ほぼ無遅延）</li>
                 <li><strong>Twitter（X）</strong> ─ メイン（@koinoya_mai）・サブ（@koinoyamai17）のツイート（約1分）</li>
                 <li><strong>Pixiv Fanbox</strong> ─ ファンクラブの新着投稿（約3分）</li>
-                <li><strong>記念日（ミルストーン）</strong> ─ 登録者数など節目のお知らせ</li>
+                <li><strong>記念日（マイルストーン）</strong> ─ 登録者数など節目のお知らせ</li>
             </ul>
             <p>bilibili や Twitch は、配信があれば対応する予定です。</p>
 
-            <h2>アーカイブや過去の配信を探したい場合</h2>
+            <h2 id="archive-search">アーカイブや過去の配信を探したい場合</h2>
             <p>
                 恋乃夜まいの過去の配信は、<a href="/archive/">配信アーカイブ検索</a>ページから検索できます。
                 タイトルはもちろん、<strong>配信の文字起こし・コメント・ライブチャット</strong>まで全文検索できるので、
                 「この歌枠で何を歌ってた？」といった探し方もできます。ツイートに載せられたメディア（画像・動画）のアーカイブは
                 <a href="/twitter-media/">メディアアーカイブ</a>をご覧ください。
+            </p>
+            <p>
+                その年の配信やよく出た言葉をふり返りたいときは<a href="/recap/">1年のまとめ</a>、
+                3D のまいちゃんに会いたいときは<a href="/mai-room/">まいちゃんのお部屋</a>もどうぞ。
             </p>
 
             <h2 id="calendar-rss">カレンダー・RSS で配信予定や通知を購読する</h2>
@@ -201,8 +222,9 @@
                     <div class="api-key-value-box">
                         <code id="api-key-value"></code>
                         <button type="button" id="api-key-copy-btn" class="api-key-copy-btn">
-                            <i class="fa-regular fa-clipboard" aria-hidden="true"></i> コピー
+                            <i class="fa-regular fa-clipboard" aria-hidden="true"></i> <span id="api-key-copy-label">コピー</span>
                         </button>
+                        <span id="api-key-copy-status" class="sr-only" aria-live="polite"></span>
                     </div>
                     <p class="api-key-note">
                         キーは再表示できません。紛失した場合は新しいキーを発行し直してください
@@ -217,7 +239,7 @@
             <ul>
                 <li><strong>Web 通知を ON にしたとき</strong>：ブラウザが発行する通知の宛先（送信先の URL と暗号化の鍵）、この端末を見分けるためのランダムな ID、プラットフォームごとの通知 ON / OFF とリンク先の設定、登録日時を保存します。通知を OFF にすると、その端末の宛先は削除されます。宛先が無効になった（ブラウザ側で通知が解除された）場合も、送信時に自動で削除します。</li>
                 <li><strong>Android アプリ</strong>：通知の送信に使う端末のトークン、端末名、通知の設定、最後に接続した日時を保存します。</li>
-                <li><strong>ログインしたとき（Google / Discord）</strong>：アカウントの ID、メールアドレス、表示名、アイコン画像の URL を保存します。あわせて、ログイン中に設定した「推し始めた日」、登録した予定とリマインダー、ひも付けた端末の通知設定を保存します。ログインの状態は Cookie で保ちます。</li>
+                <li><strong>ログインしたとき（Google）</strong>：アカウントの ID、メールアドレス、表示名、アイコン画像の URL を保存します。あわせて、ログイン中に設定した「推し始めた日」、登録した予定とリマインダー、ひも付けた端末の通知設定を保存します。ログインの状態は Cookie で保ちます。</li>
                 <li>これらの情報は、通知の送信と設定の同期のためだけに使います。法令に基づく場合を除き、第三者に提供・販売したり、広告に使ったりすることはありません。通知は各ブラウザやスマホの通知サービス（Android アプリは Google の Firebase Cloud Messaging）を経由して届きます。詳しい取り扱い・外部送信先・削除のご相談は<a href="/privacy/">プライバシーポリシー</a>をご覧ください。</li>
             </ul>
 
@@ -228,16 +250,18 @@
             </ul>
             <p>本サイトはファンによる非公式サービスです。ソースコードや開発状況は <a href="https://github.com/gonzaresu-jp/koinoyamai.love" target="_blank" rel="noopener noreferrer">GitHub</a> で公開しています。</p>
 
-            <h2>よくある質問</h2>
+            <h2 id="faq">よくある質問</h2>
             <div class="faq-list">
                 {{faq}}
             </div>
 
-            <h2>関連ページ</h2>
+            <h2 id="related">関連ページ</h2>
             <div class="link-row">
                 <a href="/">通知ダッシュボード</a>
                 <a href="/archive/">配信アーカイブ検索</a>
                 <a href="/twitter-media/">メディアアーカイブ</a>
+                <a href="/recap/">1年のまとめ</a>
+                <a href="/mai-room/">まいちゃんのお部屋</a>
                 <a href="/logs/">更新履歴</a>
                 <a href="https://status.koinoyamai.love/">システム稼働状況</a>
                 <a href="/future/">今後の開発予定</a>

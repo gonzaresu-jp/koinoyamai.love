@@ -1009,7 +1009,6 @@ ${breadcrumbJsonLd ? `<script type="application/ld+json">${breadcrumbJsonLd}</sc
 <!-- =====================================================
      CSS / 基本アセット
      ===================================================== -->
-<link rel="preconnect" href="https://img.icons8.com" />
 <link rel="stylesheet" href="/style.min.css?v=${v("/style.min.css")}" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
   data-async-style="1" crossorigin="anonymous" />

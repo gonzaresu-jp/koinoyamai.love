@@ -14,6 +14,7 @@ export const CATEGORIES = Object.freeze({
   display: "表示崩れ・動作不良",
   data: "配信情報・アーカイブの誤り",
   app: "Android / Windows アプリ",
+  mai_room: "まいちゃんのお部屋",
   other: "その他・要望",
 });
 

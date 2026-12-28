@@ -138,6 +138,39 @@ module.exports = {
       }).then((r) => r.json());
 
     try {
+      // 0. メディア一覧の本文検索・年月の絞り込み（#344）。月は日本時間で数え、% や _ は文字として扱う
+      {
+        const insert = rawDb.prepare(`
+          INSERT INTO twitter_media (tweet_id, username, media_type, local_path, file_size, tweet_text, tweet_date, created_at)
+          VALUES (?, 'koinoya_mai', 'image', ?, 4, ?, ?, '2026-10-01 00:00:00')
+        `);
+        insert.run("1700000000000000001", mainImgPath, "100%かわいい", "2026-08-31T15:30:00.000Z"); // JST では 9/1
+        insert.run("1700000000000000002", mainImgPath, "1000回かわいい", "2026-08-31T14:30:00.000Z"); // JST では 8/31
+        const list = async (qs) => {
+          const r = await fetch(`http://127.0.0.1:${port}/api/twitter-media?${qs}`);
+          return (await r.json()).media.map((m) => m.tweet_text);
+        };
+        const literal = await list(`q=${encodeURIComponent("100%")}`);
+        const september = await list("month=2026-09");
+        const both = await list(`month=2026-08&q=${encodeURIComponent("かわいい")}`);
+        const injected = await list(`q=${encodeURIComponent("' OR 1=1 --")}`);
+        const ignored = await list("month=2026-13");
+        const months = await (await fetch(`http://127.0.0.1:${port}/api/twitter-media/months`)).json();
+        ok(
+          "GET /api/twitter-media が本文と年月（日本時間）で絞り込める",
+          literal.join() === "100%かわいい" && september.join() === "100%かわいい" && both.join() === "1000回かわいい"
+            && injected.length === 0 && ignored.length === 3,
+          JSON.stringify({ literal, september, both, injected, ignored })
+        );
+        ok(
+          "GET /api/twitter-media/months がメインの年月だけを新しい順に返す",
+          months.months.length === 3 && months.months[1].month === "2026-09" && months.months[2].month === "2026-08"
+            && months.months.every((m) => m.count === 1),
+          JSON.stringify(months)
+        );
+        rawDb.prepare("DELETE FROM twitter_media WHERE tweet_id LIKE '17%'").run();
+      }
+
       // 1. /api/twitter-media/file/:id がサブ画像(id=2)を 404 で拒否し、メイン画像(id=1)を 200 で返すこと
       const mainRes = await fetch(`http://127.0.0.1:${port}/api/twitter-media/file/1`);
       const subRes = await fetch(`http://127.0.0.1:${port}/api/twitter-media/file/2`);

@@ -1,8 +1,11 @@
 // palette.js - コマンドパレット (Ctrl+K / Cmd+K)
 //   通常入力: アーカイブ全文検索 (/archive/?q=)
-//   /xxx    : ページジャンプ (候補表示あり)
+//   /xxx    : ページジャンプ (候補表示あり。未入力のときも候補にページ一覧を出す)
+//   ヘッダーの検索ボタン（data-palette-open）のクリックでも開く
 //   /admin  : 管理画面へ遷移するが候補には出さない (隠しコマンド)
 // main.js から side-effect import され main.bundle.min.js に同梱される。
+import './modal-focus.js';
+
 (function () {
   if (window.__maiPaletteInit) return;
   window.__maiPaletteInit = true;
@@ -10,6 +13,8 @@
   var PAGES = [
     { path: '/', name: 'トップページ', keys: ['top', 'home', 'トップ', 'ほーむ', 'とっぷ'] },
     { path: '/archive/', name: '配信アーカイブ検索', keys: ['archive', 'アーカイブ', '検索', '動画', 'はいしん', 'けんさく', 'どうが'] },
+    { path: '/recap/', name: '1年のまとめ', keys: ['recap', 'まとめ', '年間', '振り返り', '流行語', 'ふりかえり', 'ねんかん'] },
+    { path: '/mai-room/', name: 'まいちゃんのお部屋', keys: ['room', 'mai-room', '部屋', 'へや', '3d', 'vr', 'ar'] },
     { path: '/logs/', name: 'アップデート履歴', keys: ['logs', 'log', 'ログ', '履歴', '更新', 'りれき', 'こうしん'] },
     { path: '/status/', name: 'ステータス', keys: ['status', 'ステータス', '稼働', 'かどう'] },
     { path: '/twitter-media/', name: 'メディアアーカイブ', keys: ['media', 'メディア', '画像', 'がぞう'] },
@@ -17,6 +22,7 @@
     { path: '/future/', name: '今後の開発予定', keys: ['future', '予定', '開発', '計画', 'こんご', 'かいはつ', 'よてい', 'けいかく'] },
     { path: '/guide/', name: '使い方・このサービスについて', keys: ['guide', 'ガイド', '使い方', '対応', 'つかいかた', 'たいおう', 'info', 'について', 'サービス', 'さーびす'] },
     { path: '/report/', name: '不具合報告', keys: ['report', 'bug', '不具合', '報告', 'ばぐ', 'ふぐあい', 'ほうこく', 'お問い合わせ'] },
+    { path: '/privacy/', name: 'プライバシーポリシー', keys: ['privacy', 'プライバシー', '個人情報'] },
   ];
   // 候補に出さない隠しコマンド: 完全一致のみ遷移
   var HIDDEN_PATH = '/admin.html';
@@ -33,6 +39,7 @@
   var list = null;
   var rows = []; // {url, exec?} 選択可能行
   var selIdx = 0;
+  var releaseFocus = null;
 
   // スタイルは webui/style.css（#mai-palette-*）。CSP の style-src から 'unsafe-inline' を外せるよう style 要素の動的注入はしない
 
@@ -45,8 +52,8 @@
     overlay = document.createElement('div');
     overlay.id = 'mai-palette-overlay';
     overlay.style.display = 'none';
-    overlay.innerHTML = '<div id="mai-palette-box" role="dialog" aria-label="検索とページ移動">'
-      + '<input id="mai-palette-input" type="text" placeholder="検索 / ページ移動は / から (例: /archive)" autocomplete="off" />'
+    overlay.innerHTML = '<div id="mai-palette-box" role="dialog" aria-modal="true" aria-label="検索とページ移動">'
+      + '<input id="mai-palette-input" type="text" aria-label="検索キーワード、または / に続けてページ名" placeholder="検索 / ページ移動は / から (例: /archive)" autocomplete="off" />'
       + '<div id="mai-palette-list"></div></div>';
     document.body.appendChild(overlay);
     input = overlay.querySelector('#mai-palette-input');
@@ -95,21 +102,24 @@
       });
     }
     var t = q.trim();
-    if (!t) return [];
+    // 未入力: ページ一覧だけ見せる（何も選ばずに Enter を押しても移動しない）
+    if (!t) return matchPages('').map(function (p) {
+      return { kind: 'page', url: p.path, label: p.name, sub: p.path };
+    });
     return [{ kind: 'search', url: '/archive/?q=' + encodeURIComponent(t), label: '「' + t + '」をアーカイブ検索', sub: '' }];
   }
 
   function render() {
     rows = currentRows();
+    if (!input.value.trim()) selIdx = -1;
+    else if (selIdx < 0) selIdx = 0;
     if (selIdx >= rows.length) selIdx = Math.max(0, rows.length - 1);
     if (!rows.length) {
-      var q = input.value;
-      list.innerHTML = q.charAt(0) === '/'
-        ? '<div class="mai-palette-row hint">一致するページがありません</div>'
-        : '<div class="mai-palette-row hint">キーワードを入力して Enter でアーカイブ検索</div>';
+      list.innerHTML = '<div class="mai-palette-row hint">一致するページがありません</div>';
       return;
     }
-    list.innerHTML = rows.map(function (r, i) {
+    var hint = input.value.trim() ? '' : '<div class="mai-palette-row hint">キーワードを入力して Enter でアーカイブ検索</div>';
+    list.innerHTML = hint + rows.map(function (r, i) {
       var tag = r.kind === 'search'
         ? '<span class="tag search">検索</span>'
         : '<span class="tag page">ページ</span>';
@@ -134,7 +144,7 @@
 
   function moveSel(d) {
     if (!rows.length) return;
-    selIdx = (selIdx + d + rows.length) % rows.length;
+    selIdx = selIdx < 0 ? (d > 0 ? 0 : rows.length - 1) : (selIdx + d + rows.length) % rows.length;
     paintSel();
   }
 
@@ -146,6 +156,7 @@
   function activate() {
     var q = input.value;
     if (rows.length) {
+      if (selIdx < 0) return;
       go(rows[Math.min(selIdx, rows.length - 1)].url);
       return;
     }
@@ -157,15 +168,16 @@
 
   function open() {
     if (!overlay) buildDom();
+    if (isOpen()) return;
     overlay.style.display = 'flex';
     input.value = '';
-    selIdx = 0;
     render();
-    setTimeout(function () { input.focus(); }, 0);
+    releaseFocus = window.maiModalFocus(overlay.querySelector('#mai-palette-box'), { initialFocus: input });
   }
 
   function close() {
     if (overlay) overlay.style.display = 'none';
+    if (releaseFocus) { releaseFocus(); releaseFocus = null; }
   }
 
   function isOpen() {
@@ -189,5 +201,8 @@
       return;
     }
     if (e.key === 'Escape' && isOpen() && !inEditable(document.activeElement)) close();
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.closest && e.target.closest('[data-palette-open]')) open();
   });
 })();

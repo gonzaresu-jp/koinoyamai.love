@@ -14,6 +14,15 @@
     </section>
 
 
+    <!-- 通知がまだ OFF の人向けの案内（header-menu.js / uiController.js が表示を切り替える。ON になったら消える） -->
+    <aside class="notify-cta" id="notify-cta" aria-label="通知の案内" hidden>
+        <p class="notify-cta-text">
+            <strong><i class="fa-solid fa-bell" aria-hidden="true"></i>まいちゃんの配信や投稿を通知で受け取れます</strong>
+            <span>無料・登録なしで使えます。<a href="/guide/">使い方を見る</a></span>
+        </p>
+        <button type="button" class="notify-cta-btn" data-open-menu="settings" data-menu-focus="#toggle-notify">通知を ON にする</button>
+    </aside>
+
     <!-- SEO用 H1（デザインを損なわないよう視覚的に非表示、または整合性を保つ） -->
     <h1 class="sr-only">
         恋乃夜まい 活動通知サービス（Koinoya Mai Notification）</h1>
@@ -269,7 +278,7 @@
                             </div>
 
                             <!-- ===== ページ2：週間予定表 ===== -->
-                            <div class="stats-page" role="tabpanel" aria-label="スケジュール" aria-roledescription="スライド">
+                            <div class="stats-page" role="tabpanel" aria-label="予定表" aria-roledescription="スライド">
                                 <div class="week-head">
                                     <!-- ✅ aria-label を追加（アイコンのみのボタン対応） -->
                                     <button data-schedule-nav="-1" class="week-arrow" type="button"
@@ -284,6 +293,7 @@
                                             <button class="view-mode-btn" id="view-btn-month" type="button"
                                                 data-schedule-view="month">月間</button>
                                         </div>
+                                        <button class="week-today-btn" type="button" data-schedule-today hidden>今週に戻る</button>
                                     </div>
 
                                     <button data-schedule-nav="1" class="week-arrow" type="button"
@@ -313,36 +323,36 @@
                                 <div class="sub-platform-tabs" id="sub-platform-tabs" role="tablist"
                                     aria-label="プラットフォーム選択">
 
-                                    <button class="sub-tab is-active" data-platform="youtube-main" role="tab"
+                                    <button type="button" class="sub-tab is-active" data-platform="youtube-main" role="tab"
                                         aria-selected="true" aria-controls="sub-graph-card">
                                         <span class="sub-tab-icon"><i class="fa-brands fa-youtube"
                                                 aria-hidden="true"></i></span>
                                         <span class="sub-tab-body">
                                             <span class="sub-tab-name">YouTube(@koinoyamaich)</span>
-                                            <span class="sub-tab-count" id="sub-count-youtube-main"
-                                                aria-label="登録者数">--</span>
+                                            <span class="sr-only">登録者数</span>
+                                            <span class="sub-tab-count" id="sub-count-youtube-main">--</span>
                                         </span>
                                     </button>
 
-                                    <button class="sub-tab" data-platform="youtube-sub" role="tab" aria-selected="false"
+                                    <button type="button" class="sub-tab" data-platform="youtube-sub" role="tab" aria-selected="false"
                                         aria-controls="sub-graph-card">
                                         <span class="sub-tab-icon"><i class="fa-brands fa-youtube"
                                                 aria-hidden="true"></i></span>
                                         <span class="sub-tab-body">
                                             <span class="sub-tab-name">YouTube(@koinoyamaisub)</span>
-                                            <span class="sub-tab-count" id="sub-count-youtube-sub"
-                                                aria-label="登録者数">--</span>
+                                            <span class="sr-only">登録者数</span>
+                                            <span class="sub-tab-count" id="sub-count-youtube-sub">--</span>
                                         </span>
                                     </button>
 
-                                    <button class="sub-tab" data-platform="twitch" role="tab" aria-selected="false"
+                                    <button type="button" class="sub-tab" data-platform="twitch" role="tab" aria-selected="false"
                                         aria-controls="sub-graph-card">
                                         <span class="sub-tab-icon"><i class="fa-brands fa-twitch"
                                                 aria-hidden="true"></i></span>
                                         <span class="sub-tab-body">
                                             <span class="sub-tab-name">Twitch</span>
-                                            <span class="sub-tab-count" id="sub-count-twitch"
-                                                aria-label="フォロワー数">--</span>
+                                            <span class="sr-only">フォロワー数</span>
+                                            <span class="sub-tab-count" id="sub-count-twitch">--</span>
                                         </span>
                                     </button>
 
@@ -351,11 +361,11 @@
                                 <!-- グラフカード -->
                                 <div class="sub-graph-card" id="sub-graph-card" role="tabpanel">
                                     <div class="sub-range-row" role="group" aria-label="表示期間">
-                                        <button class="sub-range-btn is-active" data-range="all"
+                                        <button type="button" class="sub-range-btn is-active" data-range="all"
                                             aria-pressed="true">全期間</button>
-                                        <button class="sub-range-btn" data-range="1y" aria-pressed="false">1年</button>
-                                        <button class="sub-range-btn" data-range="6m" aria-pressed="false">6ヶ月</button>
-                                        <button class="sub-range-btn" data-range="3m" aria-pressed="false">3ヶ月</button>
+                                        <button type="button" class="sub-range-btn" data-range="1y" aria-pressed="false">1年</button>
+                                        <button type="button" class="sub-range-btn" data-range="6m" aria-pressed="false">6ヶ月</button>
+                                        <button type="button" class="sub-range-btn" data-range="3m" aria-pressed="false">3ヶ月</button>
                                     </div>
                                     <div class="sub-canvas-wrap">
                                         <!-- ✅ canvas に role="img" + aria-label -->
@@ -397,7 +407,7 @@
                 </div><!-- /.stats-carousel -->
             </div><!-- /.stats-card -->
             <!-- ✅ カルーセルドットに role="group" -->
-            <div class="carousel-dots" role="group" aria-label="スライド切り替え"></div>
+            <div class="carousel-dots" role="group" aria-label="表示内容の切り替え"></div>
 
             <!-- 次の予定（dotsの下／通知履歴風 左サムネ・右詳細／予定なしは非表示） -->
             <a id="next-event" class="ne-card" href="#" target="_blank" rel="noopener" aria-live="polite">
@@ -408,6 +418,13 @@
                     <div class="ne-when"><span id="ne-when">—</span><span class="ne-plat" id="ne-plat"></span></div>
                 </div>
             </a>
+
+            <!-- 主要ページへの近道 -->
+            <nav class="quick-links" aria-label="おすすめのページ">
+                <a href="/archive/"><i class="fa-solid fa-film" aria-hidden="true"></i>アーカイブ検索</a>
+                <a href="/recap/"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a>
+                <a href="/mai-room/"><i class="fa-solid fa-door-open" aria-hidden="true"></i>まいちゃんのお部屋</a>
+            </nav>
             <!-- JavaScript読み込み -->
             <script src="./dist/weekly-schedule.min.js?v={{v:/dist/weekly-schedule.min.js}}" defer></script>
             <script src="/js/index-dashboard.js?v={{v:/js/index-dashboard.js}}"></script>
@@ -557,6 +574,17 @@
                                 </label>
                             </li>
 
+                            <li>
+                                <label class="filter-toggle-row" for="filter-schedule">
+                                    <span class="filter-label">スケジュール</span>
+                                    <span class="filter-switch">
+                                        <input type="checkbox" id="filter-schedule" checked disabled
+                                            aria-label="スケジュール フィルター" role="switch" aria-checked="true">
+                                        <span class="slider"></span>
+                                    </span>
+                                </label>
+                            </li>
+
                         </ul>
                     </div>
 
@@ -623,8 +651,8 @@
                 <div id="notification-stats" class="ns-wrapper fade d3" role="region" aria-label="通知の詳細統計"></div>
 
                 <!-- Lightbox -->
-                <div class="media-lightbox" id="media-lightbox">
-                    <button class="media-lightbox-close" id="lightbox-close"><i class="fa-solid fa-xmark"></i></button>
+                <div class="media-lightbox" id="media-lightbox" role="dialog" aria-modal="true" aria-label="画像の拡大表示">
+                    <button type="button" class="media-lightbox-close" id="lightbox-close" aria-label="閉じる"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     <div class="media-lightbox-content" id="lightbox-content"></div>
                 </div>
 

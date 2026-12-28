@@ -1,0 +1,65 @@
+/* オフライン案内（/offline.html）。通信できないときに出すので、ほかの CSS やフォントに頼らない */
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  margin: 0;
+  padding: 24px;
+  box-sizing: border-box;
+  background: #f7e0ef;
+  color: #2c2c3e;
+  font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+  font-weight: 500;
+  line-height: 1.8;
+}
+
+.offline {
+  max-width: 420px;
+  padding: 32px 24px;
+  border-radius: 16px;
+  background: #fff;
+  text-align: center;
+}
+
+.offline img {
+  border-radius: 50%;
+}
+
+.offline h1 {
+  margin: 12px 0 8px;
+  color: #b11e7c;
+  font-size: 1.4rem;
+}
+
+.offline p {
+  margin: 0;
+}
+
+.offline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 20px;
+  margin-top: 20px;
+}
+
+.offline-btn,
+.offline-link {
+  padding: 10px 20px;
+  border-radius: 999px;
+  color: #b11e7c;
+  font-weight: 700;
+}
+
+.offline-btn {
+  background: #b11e7c;
+  color: #fff;
+  text-decoration: none;
+}
+
+.offline a:focus-visible {
+  outline: 3px solid #7f2534;
+  outline-offset: 2px;
+}

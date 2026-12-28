@@ -24,8 +24,8 @@
         <section class="ar-intro">
             <h1>配信アーカイブ検索</h1>
             <p>
-                恋乃夜まいの配信アーカイブを検索できます。サムネイルまたはカード内のURLからYouTubeの該当動画が開きます。<br>
-                キーワード検索では<strong>タイトル・文字起こし・コメント・ライブチャット</strong>を検索し、該当箇所のタイムスタンプ付きURLを表示します（「かわいい / 可愛い / カワイイ」のような表記ゆれも同じ結果になります）。
+                恋乃夜まいの配信アーカイブを検索できます。サムネイルまたは「YouTube で開く」から該当の動画が開きます。<br>
+                キーワード検索では<strong>タイトル・文字起こし・コメント・ライブチャット</strong>を検索し、見つかった場面の時刻からそのまま再生できます（「かわいい / 可愛い / カワイイ」のような表記ゆれも同じ結果になります）。
 </p>
             </section>
 
@@ -53,7 +53,7 @@
 
             <div class="ar-field" id="ar-mode-wrap">
                 <label for="ar-mode">検索方式</label>
-                <select id="ar-mode">
+                <select id="ar-mode" aria-describedby="ar-mode-note">
                     <option value="hybrid">ハイブリッド（おすすめ）</option>
                     <option value="keyword">キーワード一致</option>
                     <option value="semantic">AI 要約（意味検索）</option>
@@ -82,15 +82,15 @@
                 </select>
             </div>
 
-            <div class="ar-field">
-                <label>&nbsp;</label>
+            <div class="ar-field ar-field-action">
                 <button type="submit" class="ar-btn"><i class="fa-solid fa-magnifying-glass"></i> 検索</button>
             </div>
 
-            <div class="ar-field" id="ar-clear-wrap" hidden>
-                <label>&nbsp;</label>
-                <button type="button" class="ar-btn ghost" id="ar-clear">検索を解除</button>
+            <div class="ar-field ar-field-action" id="ar-clear-wrap" hidden>
+                <button type="button" class="ar-btn ghost" id="ar-clear">条件をクリア</button>
             </div>
+
+            <p class="ar-mode-note" id="ar-mode-note" role="status" hidden></p>
         </form>
 
         <p class="ar-status" id="ar-status" aria-live="polite"></p>

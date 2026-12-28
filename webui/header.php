@@ -15,6 +15,12 @@
             </span>
         </div>
 
+        <!-- 検索・ページ移動（コマンドパレット。palette.js が data-palette-open のクリックで開く） -->
+        <button type="button" class="header-search-btn fade" data-palette-open aria-haspopup="dialog"
+            aria-keyshortcuts="Control+K Meta+K" aria-label="検索・ページ移動" title="検索・ページ移動（Ctrl+K / ⌘K）">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        </button>
+
         <!-- ログインボタン（ヘッダー右側に常時表示） -->
         <div class="header-auth fade" id="header-auth">
             <!-- 未ログイン時 -->
@@ -38,11 +44,12 @@
             </button>
 
             <!-- ログイン済み時 -->
-            <div class="auth-user-chip u-hidden" id="header-user-chip">
+            <button type="button" class="auth-user-chip u-hidden" id="header-user-chip" data-open-menu="settings"
+                aria-label="アカウントと通知の設定を開く" title="アカウントと通知の設定">
                 <!-- src 属性は未ログイン時に空文字のままだと「不正」（一部ブラウザはページURLの再取得を誘発する）。
                      JS（header-auth.js）がログイン後に設定するため、属性自体を持たない -->
-                <img class="auth-avatar" id="header-avatar" alt="ユーザーアバター" width="28" height="28" />
-            </div>
+                <img class="auth-avatar" id="header-avatar" alt="" width="28" height="28" />
+            </button>
 
             <!-- 読み込み中 -->
             <div class="auth-loading" id="header-auth-loading">
@@ -61,9 +68,16 @@
     </div>
 
     <nav id="nav-menu" aria-label="ハンバーガーメニュー">
-        <ul class="nav-list">
-            <li><button id="btn-send-test">テスト通知を送信</button></li>
+        <!-- 「通知・設定」と「ページ一覧」を分ける（切り替えは header-menu.js） -->
+        <div class="nav-tabs" role="tablist" aria-label="メニューの表示切り替え">
+            <button type="button" class="nav-tab" id="nav-tab-settings" role="tab" aria-selected="true"
+                aria-controls="nav-panel-settings" data-nav-panel="settings"><i class="fa-solid fa-bell" aria-hidden="true"></i>通知・設定</button>
+            <button type="button" class="nav-tab" id="nav-tab-pages" role="tab" aria-selected="false" tabindex="-1"
+                aria-controls="nav-panel-pages" data-nav-panel="pages"><i class="fa-solid fa-compass" aria-hidden="true"></i>ページ一覧</button>
+        </div>
 
+        <div class="nav-panel" id="nav-panel-settings" role="tabpanel" aria-labelledby="nav-tab-settings">
+        <ul class="nav-list">
             <li class="menu-notification-toggle">
                 <!-- 画像切り替えコンテナ -->
                 <div class="toggle-image-container">
@@ -78,6 +92,12 @@
                         <span class="slider" aria-hidden="true"></span>
                     </div>
                 </div>
+            </li>
+
+            <!-- 通知が OFF の間は押せない（uiController.js が切り替え、main.js が結果を表示する） -->
+            <li>
+                <button id="btn-send-test" type="button" aria-describedby="send-test-status" disabled>テスト通知を送信</button>
+                <p id="send-test-status" class="nav-inline-status" role="status">通知を ON にするとテスト送信できます</p>
             </li>
 
             <!-- ナビメニュー内のログイン情報（ログイン済み時のみ表示） -->
@@ -130,22 +150,23 @@
 
                     <div class="platform-name-controls">
                         <div class="subscriber-input-wrapper">
-                            <input id="subscriber-name-input" type="text" class="platform-name-input" aria-label="ユーザー名"
+                            <input id="subscriber-name-input" type="text" class="platform-name-input" aria-label="ユーザー名" aria-describedby="subscriber-name-help"
                                 placeholder="ユーザー名を入力">
 
-                            <img id="subscriber-linked-icon" class="subscriber-linked u-hidden"
-                                src="https://img.icons8.com/?size=100&id=sz8cPVwzLrMP&format=png&color=000000"
-                                alt="連携済みアイコン">
+                            <i id="subscriber-linked-icon" class="fa-solid fa-circle-check subscriber-linked u-hidden"
+                                role="img" aria-label="保存済み" title="保存済み"></i>
                         </div>
 
                         <button id="subscriber-name-submit" class="platform-setting-button">保存</button>
                     </div>
 
+                    <p id="subscriber-name-help" class="nav-help-text">通知の登録を見分けるための名前です（任意）。サイトには公開されません。</p>
+
                     <label for="start" class="platform-name-row">推し始め</label>
                     <input type="date" id="start" name="trip-start" min="2020-01-01" max="2099-12-31"
                         title="推し始めの日付を選択してください" />
 
-                    <div id="subscriber-name-status" class="platform-name-status"></div>
+                    <div id="subscriber-name-status" class="platform-name-status" role="status"></div>
                 </div>
             </li>
 
@@ -154,6 +175,7 @@
 
             <li class="nav-setting-item">
                 <div id="platform-settings">
+                    <p id="platform-settings-status" class="nav-inline-status is-error" role="status"></p>
                     <ul class="platform-settings-list">
                         <li>
                             <button id="toggle-twitcasting" class="platform-setting-button is-on">
@@ -165,20 +187,23 @@
                                 YouTube: ON
                             </button>
                         </li>
-                        <li>
-                            <button id="toggle-youtube-community" class="platform-setting-button is-on">
+                        <li class="has-status-badge">
+                            <button id="toggle-youtube-community" class="platform-setting-button is-on" aria-describedby="status-badge-youtube-community">
                                 YouTube Community: ON
                             </button>
+                            <span class="nav-status-badge" id="status-badge-youtube-community">停止中</span>
                         </li>
-                        <li>
-                            <button id="toggle-twitch" class="platform-setting-button is-on">
+                        <li class="has-status-badge">
+                            <button id="toggle-twitch" class="platform-setting-button is-on" aria-describedby="status-badge-twitch">
                                 Twitch: ON
                             </button>
+                            <span class="nav-status-badge" id="status-badge-twitch">準備中</span>
                         </li>
-                        <li>
-                            <button id="toggle-bilibili" class="platform-setting-button is-on">
+                        <li class="has-status-badge">
+                            <button id="toggle-bilibili" class="platform-setting-button is-on" aria-describedby="status-badge-bilibili">
                                 Bilibili: ON
                             </button>
+                            <span class="nav-status-badge" id="status-badge-bilibili">準備中</span>
                         </li>
                         <li>
                             <button id="toggle-fanbox" class="platform-setting-button is-on">
@@ -248,24 +273,6 @@
                 </div>
             </li>
 
-            <li class="nav-section-label"><i class="fa-solid fa-play" aria-hidden="true"></i>コンテンツ</li>
-            <li><a href="/archive/" rel="noopener noreferrer"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
-            <li><a href="/twitter-media/" rel="noopener noreferrer"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
-            <li><a href="/recap/" rel="noopener noreferrer"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
-
-            <li class="nav-section-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>情報</li>
-            <li><a href="/guide/" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i>使い方・このサービスについて</a></li>
-            <li><a href="/logs/" rel="noopener noreferrer"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>Update logs</a></li>
-            <li><a href="/future/" rel="noopener noreferrer"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
-            <li><a href="/privacy/" rel="noopener noreferrer"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>プライバシーポリシー</a></li>
-            <li><a href="/code-signing-policy/" rel="noopener noreferrer"><i class="fa-solid fa-file-signature" aria-hidden="true"></i>コード署名ポリシー</a></li>
-
-            <li class="nav-section-label"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</li>
-            <li><a href="https://status.koinoyamai.love/" rel="noopener noreferrer"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
-            <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
-            <li><a href="/download/" rel="noopener noreferrer"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード<br>（Android / Windows）</a></li>
-            <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ(使用方法)</a></li>
-
             <!-- アプリ情報（Android / Windows アプリ利用時のみ JS が表示。通常ブラウザでは非表示） -->
             <li class="nav-section-label nav-app-only" id="nav-app-info-label" hidden><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i>アプリ情報</li>
             <li class="nav-setting-item nav-app-only" id="nav-app-info" hidden>
@@ -283,8 +290,32 @@
                     </a>
                 </div>
             </li>
-
         </ul>
+        </div>
+
+        <div class="nav-panel" id="nav-panel-pages" role="tabpanel" aria-labelledby="nav-tab-pages" hidden>
+        <ul class="nav-list">
+            <li><a href="/" rel="noopener noreferrer"><i class="fa-solid fa-house" aria-hidden="true"></i>ホーム</a></li>
+            <li class="nav-section-label"><i class="fa-solid fa-play" aria-hidden="true"></i>コンテンツ</li>
+            <li><a href="/archive/" rel="noopener noreferrer"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
+            <li><a href="/twitter-media/" rel="noopener noreferrer"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
+            <li><a href="/recap/" rel="noopener noreferrer"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
+            <li><a href="/mai-room/" rel="noopener noreferrer"><i class="fa-solid fa-door-open" aria-hidden="true"></i>まいちゃんのお部屋</a></li>
+
+            <li class="nav-section-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>情報</li>
+            <li><a href="/guide/" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i>使い方・このサービスについて</a></li>
+            <li><a href="/logs/" rel="noopener noreferrer"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>Update logs</a></li>
+            <li><a href="/future/" rel="noopener noreferrer"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
+            <li><a href="/privacy/" rel="noopener noreferrer"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>プライバシーポリシー</a></li>
+            <li><a href="/code-signing-policy/" rel="noopener noreferrer"><i class="fa-solid fa-file-signature" aria-hidden="true"></i>コード署名ポリシー</a></li>
+
+            <li class="nav-section-label"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</li>
+            <li><a href="https://status.koinoyamai.love/" rel="noopener noreferrer"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
+            <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
+            <li><a href="/download/" rel="noopener noreferrer"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード<br>（Android / Windows）</a></li>
+            <li><a href="https://github.com/gonzaresu-jp/koinoyamai.love" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ(使用方法)</a></li>
+        </ul>
+        </div>
     </nav>
 
     <div id="menu-overlay" class="menu-overlay">
@@ -293,6 +324,7 @@
 
 
 
+<script src="/js/header-menu.js?v=<?= @filemtime(__DIR__ . '/js/header-menu.js') ?: time(); ?>" defer></script>
 <script src="/js/header-auth.js?v=<?= @filemtime(__DIR__ . '/js/header-auth.js') ?: time(); ?>" defer></script>
 <script src="/js/header-jst.js?v=<?= @filemtime(__DIR__ . '/js/header-jst.js') ?: time(); ?>" defer></script>
 <script src="/js/header-app-info.js?v=<?= @filemtime(__DIR__ . '/js/header-app-info.js') ?: time(); ?>" defer></script>

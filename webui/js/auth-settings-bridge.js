@@ -45,6 +45,9 @@
   const OSHI_DATE_STORAGE_KEY = 'maistart_date';
   let initialSettingsSyncComplete = false;
   let isApplyingRemoteState = false;
+  let settingsSyncHookInstalled = false;
+  let syncQueue = Promise.resolve();
+  let latestSyncSeq = 0;
 
   // =========================================================
   // UIから現在の設定を読み取る（settingsService.getPlatformSettings と同等）
@@ -56,6 +59,33 @@
       result[key] = btn ? btn.classList.contains('is-on') : false;
     }
     return result;
+  }
+
+  function pickPlatformSettings(raw) {
+    const src = raw && typeof raw === 'object' ? raw : readSettingsFromUI();
+    const result = {};
+    for (const key of Object.keys(KEY_MAP)) {
+      result[key] = !!src[key];
+    }
+    return result;
+  }
+
+  function syncFilterUI() {
+    try {
+      if (typeof window.syncFilterWithNotificationSettings === 'function' &&
+          typeof window.applyFilterSettingsToUI === 'function') {
+        const synced = window.syncFilterWithNotificationSettings();
+        window.applyFilterSettingsToUI(synced);
+        if (typeof window.saveFilterSettings === 'function') {
+          window.saveFilterSettings(synced);
+        }
+      }
+      if (typeof window.applyLogFiltering === 'function') {
+        window.applyLogFiltering();
+      }
+    } catch (e) {
+      console.warn('[auth-bridge] filter sync failed:', e);
+    }
   }
 
   // =========================================================
@@ -149,37 +179,77 @@
   }
 
   // =========================================================
-  // ② 設定変更時：UIの状態をサーバーに保存
-  // toggle-xxx ボタンのクリックを監視して変更後に同期
+  // ② 設定変更時：端末側保存成功後に発火するイベントを受けてアカウント同期
   // =========================================================
-  function installSettingsSyncHook() {
-    const platformSettingsEl = document.getElementById('platform-settings');
-    if (!platformSettingsEl) return;
+  function showSyncError(message) {
+    const statusEl = document.getElementById('platform-settings-status');
+    if (!statusEl) return;
+    statusEl.textContent = message;
+    statusEl.dataset.authSyncError = '1';
+    if (typeof statusEl.scrollIntoView === 'function') {
+      statusEl.scrollIntoView({ block: 'nearest' });
+    }
+  }
 
-    // platform-settings リスト内のボタンクリックを委譲で監視
-    platformSettingsEl.addEventListener('click', (event) => {
-      const btn = event.target?.closest?.('#platform-settings > .platform-settings-list > li > button.platform-setting-button');
-      if (!btn || !initialSettingsSyncComplete || isApplyingRemoteState) return;
-      // クリック後にUIが更新されるのを1tick待ってから同期
-      setTimeout(syncCurrentSettingsToServer, 0);
-    }, true); // capture で先に受け取る
+  function clearSyncError() {
+    const statusEl = document.getElementById('platform-settings-status');
+    if (!statusEl || statusEl.dataset.authSyncError !== '1') return;
+    statusEl.textContent = '';
+    delete statusEl.dataset.authSyncError;
+  }
+
+  function revertSingleButton(buttonId, previousOn) {
+    const btn = document.getElementById(buttonId);
+    if (!btn) return;
+    isApplyingRemoteState = true;
+    try {
+      const isOn = !!previousOn;
+      btn.classList.toggle('is-on', isOn);
+      const label = (btn.textContent || '').split(':')[0].trim();
+      btn.textContent = `${label}: ${isOn ? 'ON' : 'OFF'}`;
+      syncFilterUI();
+    } finally {
+      isApplyingRemoteState = false;
+    }
+  }
+
+  function handlePlatformSettingsSaved(event) {
+    if (!window.__authUser || !initialSettingsSyncComplete || isApplyingRemoteState) return;
+    const detail = (event && event.detail && typeof event.detail === 'object') ? event.detail : {};
+    const settings = pickPlatformSettings(detail.settings);
+    const seq = ++latestSyncSeq;
+
+    // PUT を直列化し、先発リクエストの遅延による後発値の上書きを防ぐ
+    const task = syncQueue
+      .catch(() => {})
+      .then(() => syncSettingsToServer({ settings, detail, seq }));
+    syncQueue = task;
+
+    if (typeof detail.registerSync === 'function') {
+      detail.registerSync(task);
+    }
+  }
+
+  function installSettingsSyncHook() {
+    if (settingsSyncHookInstalled) return;
+    settingsSyncHookInstalled = true;
+
+    // 端末側の保存成功後（または通知OFF時の排他経路）に uiController.js が発火する単一経路で同期する
+    window.addEventListener('platform-settings:saved', handlePlatformSettingsSaved);
 
     console.log('[auth-bridge] 設定変更フックをインストールしました');
   }
 
-  async function syncCurrentSettingsToServer() {
-    if (!window.__authUser || !initialSettingsSyncComplete || isApplyingRemoteState) return;
+  async function syncSettingsToServer({ settings, detail, seq }) {
+    if (!window.__authUser || !initialSettingsSyncComplete || isApplyingRemoteState) return false;
 
-    const settings  = readSettingsFromUI();
-    const clientId  = localStorage.getItem('clientId') || '';
-    // user_subscriptions 未作成の場合のフォールバック用に clientId も送る
-    const body      = clientId ? { ...settings, clientId } : settings;
-    // ただし PUT の body は settings のみが期待されているので
-    // clientId はクエリパラメータで渡す
+    const clientId = localStorage.getItem('clientId') || '';
+    // clientId はクエリパラメータで渡す（PUT body は settings のみ）
     const url = clientId
       ? `/api/user/notification-settings?clientId=${encodeURIComponent(clientId)}`
       : '/api/user/notification-settings';
 
+    let ok = false;
     try {
       const res = await fetch(url, {
         method: 'PUT',
@@ -187,12 +257,32 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings),
       });
-      if (res.ok) {
-        console.log('[auth-bridge] 設定をサーバーに同期しました:', settings);
+      ok = !!res.ok;
+      if (!ok) {
+        console.warn('[auth-bridge] syncSettingsToServer HTTP error:', res.status);
       }
     } catch (e) {
-      console.warn('[auth-bridge] syncCurrentSettingsToServer failed:', e);
+      console.warn('[auth-bridge] syncSettingsToServer failed:', e);
+      ok = false;
     }
+
+    if (ok) {
+      window.__userNotificationSettings = settings;
+      if (seq === latestSyncSeq) clearSyncError();
+      console.log('[auth-bridge] 設定をサーバーに同期しました:', settings);
+      return true;
+    }
+
+    // 失敗を握りつぶさず、最新操作が失敗したときのみ画面へ通知（通知OFFの単独経路では巻き戻しも行う）
+    if (seq === latestSyncSeq) {
+      if (detail.deviceSaved === false && detail.buttonId && typeof detail.previousOn === 'boolean') {
+        revertSingleButton(detail.buttonId, detail.previousOn);
+        showSyncError('アカウントへの通知設定の同期に失敗しました。元に戻したので、時間をおいてもう一度お試しください。');
+      } else {
+        showSyncError('この端末の設定は保存しましたが、ログイン中のアカウントへの同期に失敗しました。時間をおいてもう一度お試しください。');
+      }
+    }
+    return false;
   }
 
 
@@ -245,16 +335,7 @@
         window.updateOshiDays(oshi_since);
       }
 
-      // #days-to-meet が変わっていなければ自前で計算して更新（フォールバック）
-      const daysEl = document.getElementById('days-to-meet');
-      if (daysEl) {
-        const [year, month, day] = oshi_since.split('-').map(Number);
-        const start = new Date(year, month - 1, day);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const days = Math.floor((today - start) / 86400000);
-        if (days >= 0) daysEl.textContent = days;
-      }
+      // 日数の表示は count-days.js（uiController.js）が change を受けて「N日(X年Yヶ月)」の形で行う
 
       console.log('[auth-bridge] 推し始め日付を反映:', oshi_since);
     } catch (e) {

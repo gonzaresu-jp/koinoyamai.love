@@ -16,7 +16,7 @@ import {
   loadPlatformSettingsUI,
   fetchPlatformSettingsFromServer,
   hasEnabledPlatformSetting,
-} from "./settingsService.js?v=20260312d";
+} from "./settingsService.js?v=20261228a";
 
 // =========================
 // 共通ユーティリティ
@@ -56,6 +56,26 @@ export function updateToggleImage() {
 
   document.body.classList.toggle("notifications-enabled", !!$toggleNotify.checked);
   document.body.classList.toggle("settings-on", !!$toggleNotify.checked);
+
+  // トップの「通知を ON にする」案内は、通知が ON の間は出さない
+  const $cta = document.getElementById("notify-cta");
+  if ($cta) $cta.hidden = !!$toggleNotify.checked;
+
+  syncTestButton(!!$toggleNotify.checked);
+}
+
+// テスト通知は通知が ON のときだけ押せる（OFF のまま押しても届かないため）
+function syncTestButton(enabled) {
+  const $btn = document.getElementById("btn-send-test");
+  const $status = document.getElementById("send-test-status");
+  if (!$btn) return;
+  const changed = $btn.dataset.notify !== String(enabled);
+  $btn.dataset.notify = String(enabled);
+  $btn.disabled = !enabled;
+  if ($status && changed) {
+    $status.classList.remove("is-success", "is-error");
+    $status.textContent = enabled ? "" : "通知を ON にするとテスト送信できます";
+  }
 }
 
 export function updatePlatformSettingsVisibility(isChecked) {
@@ -196,7 +216,7 @@ function initHamburgerMenu() {
   });
 
   function menuItems() {
-    return document.querySelectorAll("#nav-menu > .nav-list > li");
+    return document.querySelectorAll("#nav-menu .nav-list > li");
   }
 
   function applyHamburgerSequentialFadeIn() {
@@ -248,7 +268,7 @@ function initHamburgerMenu() {
     const willOpen = toggle.getAttribute("aria-expanded") !== "true";
     toggleMenu(willOpen);
     if (willOpen) {
-      const first = document.querySelector("#nav-menu a[href], #nav-menu button, #nav-menu input, #nav-menu [tabindex]:not([tabindex='-1'])");
+      const first = document.querySelector("#nav-menu .nav-tab[aria-selected='true']") || document.querySelector("#nav-menu a[href], #nav-menu button, #nav-menu input, #nav-menu [tabindex]:not([tabindex='-1'])");
       // visibility の切り替え（transition）が反映されてからフォーカスする
       if (first) requestAnimationFrame(() => requestAnimationFrame(() => first.focus()));
     }
@@ -280,6 +300,8 @@ function initHamburgerMenu() {
     function onPointerDown(e) {
 
       if (e.target.closest('.stats-carousel')) return;
+      // 画像の拡大表示中の横スワイプは画像送りなので、メニューを開かない
+      if (document.body.classList.contains('lightbox-open')) return;
 
       const x = e.clientX || (e.touches && e.touches[0].clientX);
       const y = e.clientY || (e.touches && e.touches[0].clientY);
@@ -368,6 +390,29 @@ function initHamburgerMenu() {
 // プラットフォーム設定（ボタン）
 // - header が後挿入でも動くよう「デリゲーション」
 // =========================
+let platformSettingsSaving = false;
+
+function syncFilterAfterPlatformChange() {
+  try {
+    if (
+      typeof window.syncFilterWithNotificationSettings === "function" &&
+      typeof window.applyFilterSettingsToUI === "function" &&
+      typeof window.saveFilterSettings === "function" &&
+      typeof window.applyLogFiltering === "function"
+    ) {
+      const syncButton = document.getElementById("filter-sync-notification");
+      if (syncButton?.checked) {
+        const synced = window.syncFilterWithNotificationSettings();
+        window.applyFilterSettingsToUI(synced);
+        window.saveFilterSettings(synced);
+        window.applyLogFiltering();
+      }
+    }
+  } catch (err) {
+    console.warn("[platform-settings] filter sync error", err);
+  }
+}
+
 export function initPlatformSettingsUI($toggleNotify) {
   // 互換：呼び出し側が渡してこなくても取れるようにする
   const notifyToggle = document.getElementById("toggle-notify");
@@ -378,41 +423,112 @@ export function initPlatformSettingsUI($toggleNotify) {
 
   document.addEventListener("click", async (e) => {
     const btn = e.target?.closest?.("#platform-settings > .platform-settings-list > li > button.platform-setting-button");
-    if (!btn) return;
+    if (!btn || platformSettingsSaving || btn.dataset.saving === "1") return;
+
+    const listContainer = document.getElementById("platform-settings");
+    const listButtons = listContainer
+      ? Array.from(listContainer.querySelectorAll("button.platform-setting-button"))
+      : [btn];
+    const lockedButtons = [];
+
+    const lockList = () => {
+      platformSettingsSaving = true;
+      if (listContainer) {
+        listContainer.dataset.saving = "1";
+        listContainer.setAttribute("aria-busy", "true");
+      }
+      for (const b of listButtons) {
+        b.dataset.saving = "1";
+        if (!b.disabled) {
+          b.disabled = true;
+          lockedButtons.push(b);
+        }
+      }
+    };
+
+    const unlockList = () => {
+      platformSettingsSaving = false;
+      if (listContainer) {
+        delete listContainer.dataset.saving;
+        listContainer.removeAttribute("aria-busy");
+      }
+      for (const b of listButtons) {
+        delete b.dataset.saving;
+      }
+      for (const b of lockedButtons) {
+        b.disabled = false;
+      }
+    };
 
     // UI 切り替え
-    btn.classList.toggle("is-on");
-    const prefix = safeTextPrefix(btn.textContent);
-    btn.textContent = `${prefix}: ${btn.classList.contains("is-on") ? "ON" : "OFF"}`;
+    const setButton = (isOn) => {
+      btn.classList.toggle("is-on", isOn);
+      btn.textContent = `${safeTextPrefix(btn.textContent)}: ${isOn ? "ON" : "OFF"}`;
+    };
+    const wasOn = btn.classList.contains("is-on");
+    const nextOn = !wasOn;
+    const $saveStatus = document.getElementById("platform-settings-status");
+    if ($saveStatus) {
+      $saveStatus.textContent = "";
+      delete $saveStatus.dataset.authSyncError;
+    }
 
-    // 保存（通知ON時のみサーバー保存、というあなたの仕様を踏襲）
+    lockList();
+    setButton(nextOn);
+
+    const dispatchSavedAndWait = async (deviceSaved) => {
+      const syncPromises = [];
+      window.dispatchEvent(new CustomEvent("platform-settings:saved", {
+        detail: {
+          settings: getPlatformSettings(),
+          deviceSaved,
+          buttonId: btn.id,
+          previousOn: wasOn,
+          nextOn,
+          registerSync(promise) {
+            if (promise && typeof promise.then === "function") syncPromises.push(promise);
+          },
+        },
+      }));
+      if (syncPromises.length) {
+        await Promise.allSettled(syncPromises);
+      }
+    };
+
+    // 保存（通知ON時は端末保存の成功後にアカウント同期PUT完了までロックを維持、通知OFF時はアカウント同期のみを排他で実行）
     try {
       const nt = notifyToggle || document.getElementById("toggle-notify");
       if (nt?.checked) {
-        await savePlatformSettings();
-      }
-    } catch (err) {
-      console.error("[platform-settings] save error", err);
-    }
-
-    // フィルター連動（既存仕様）
-    try {
-      if (
-        typeof window.syncFilterWithNotificationSettings === "function" &&
-        typeof window.applyFilterSettingsToUI === "function" &&
-        typeof window.saveFilterSettings === "function" &&
-        typeof window.applyLogFiltering === "function"
-      ) {
-        const syncButton = document.getElementById("filter-sync-notification");
-        if (syncButton?.classList.contains("is-on")) {
-          const synced = window.syncFilterWithNotificationSettings();
-          window.applyFilterSettingsToUI(synced);
-          window.saveFilterSettings(synced);
-          window.applyLogFiltering();
+        let saved = false;
+        try {
+          saved = await savePlatformSettings();
+        } catch (err) {
+          console.error("[platform-settings] save error", err);
+          saved = false;
         }
+        if (!saved) {
+          // 保存できていないのに切り替わって見えると誤解を招くため、元の状態へ戻して知らせる
+          setButton(wasOn);
+          if ($saveStatus) {
+            $saveStatus.textContent = `${safeTextPrefix(btn.textContent)} の設定を保存できませんでした。元に戻したので、時間をおいてもう一度お試しください。`;
+            // 下の方のボタンを押したときも見えるようにする
+            $saveStatus.scrollIntoView?.({ block: "nearest" });
+          }
+          return;
+        }
+
+        syncFilterAfterPlatformChange();
+        // 端末側保存が成功した後にのみログインアカウント側（auth-settings-bridge.js）へ同期し、
+        // PUT 完了を待ってからロックを解除することで遅延 PUT による端末行の巻き戻りを防ぐ
+        await dispatchSavedAndWait(true);
+      } else {
+        // 通常は通知OFF時に #platform-settings が非表示になるため到達しないが、
+        // フェード中などのクリックでも端末保存と競合させずアカウント同期のみ排他実行する
+        syncFilterAfterPlatformChange();
+        await dispatchSavedAndWait(false);
       }
-    } catch (err) {
-      console.warn("[platform-settings] filter sync error", err);
+    } finally {
+      unlockList();
     }
   });
 }
