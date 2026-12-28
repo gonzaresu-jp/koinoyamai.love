@@ -120,23 +120,3 @@
 .link-settings-save-btn { margin: 0; padding: 6px 16px; font-size: 0.85rem; width: 100%; }
 
 
-.maintenance-notice {
-  margin: 16px auto;
-  max-width: 720px;
-  padding: 16px 20px;
-  border: 2px solid var(--color-primary, #B11E7C);
-  border-radius: 12px;
-  background: var(--color-highlight-bg, #f7e0ef);
-  box-shadow: 0 4px 20px rgba(177, 30, 124, 0.35);
-  color: var(--color-text, #2c2c3e);
-  text-align: center;
-  line-height: 1.6;
-}
-.maintenance-notice strong {
-  display: block;
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: var(--color-secondary, #7F2534);
-  margin-bottom: 4px;
-}
-.maintenance-notice span { display: block; font-size: 0.95rem; }
