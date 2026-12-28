@@ -128,15 +128,17 @@
     const el = document.getElementById('sub-count-' + platform.id);
     if (!el) return;
     const data = dataCache[platform.id] || [];
-    el.textContent = formatTabCount(data, platform);
+    el.textContent = platform.enabled ? formatTabCount(data, platform) : '準備中';
 
     // データが空のタブは薄くする
     const tab = el.closest('.sub-tab');
     if (tab) {
       if (data.length === 0) {
         tab.classList.add('no-data');
+        tab.setAttribute('aria-disabled', 'true');
       } else {
         tab.classList.remove('no-data');
+        tab.removeAttribute('aria-disabled');
       }
     }
   }
@@ -455,18 +457,45 @@ function roundUpNice(v) {
 
   /* ===== 初期化 ===== */
   function init() {
-    /* タブクリック */
-    document.querySelectorAll('.sub-tab').forEach(btn => {
+    /* タブクリック・矢印キー */
+    const tabs = Array.from(document.querySelectorAll('.sub-tab'));
+    const isSelectable = btn => {
+      const p = PLATFORMS.find(p => p.id === btn.dataset.platform);
+      return !!p && p.enabled && !(dataCache[p.id] && dataCache[p.id].length === 0);
+    };
+    const syncTabs = () => tabs.forEach(b => {
+      const on = b.classList.contains('is-active');
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    syncTabs();
+
+    tabs.forEach(btn => {
+      btn.addEventListener('keydown', e => {
+        // データのない（準備中の）タブは飛ばす
+        const list = tabs.filter(isSelectable);
+        const from = list.indexOf(btn);
+        if (from < 0) return;
+        let next = -1;
+        if (e.key === 'ArrowRight') next = (from + 1) % list.length;
+        else if (e.key === 'ArrowLeft') next = (from - 1 + list.length) % list.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = list.length - 1;
+        if (next < 0) return;
+        e.preventDefault();
+        list[next].click();
+        list[next].focus({ preventScroll: true });
+      });
+
       btn.addEventListener('click', () => {
 
-        const p = PLATFORMS.find(p => p.id === btn.dataset.platform);
-        if (!p || (dataCache[p.id] && dataCache[p.id].length === 0)) return;
+        if (!isSelectable(btn)) return;
 
         // ← ここから状態変更
-        document.querySelectorAll('.sub-tab')
-          .forEach(b => b.classList.remove('is-active'));
+        tabs.forEach(b => b.classList.remove('is-active'));
 
         btn.classList.add('is-active');
+        syncTabs();
 
         activePlatform = btn.dataset.platform;
         redraw();
@@ -476,8 +505,12 @@ function roundUpNice(v) {
     /* 期間ボタン */
     document.querySelectorAll('.sub-range-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.sub-range-btn').forEach(b => b.classList.remove('is-active'));
-        btn.classList.add('is-active');
+        document.querySelectorAll('.sub-range-btn').forEach(b => {
+          const on = b === btn;
+          if (on) b.classList.add('is-active');
+          else b.classList.remove('is-active');
+          b.setAttribute('aria-pressed', String(on));
+        });
         activeRange = btn.dataset.range;
         redraw();
       });

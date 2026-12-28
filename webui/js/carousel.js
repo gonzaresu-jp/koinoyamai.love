@@ -39,6 +39,17 @@ function update() {
     carousel.style.height = nextHeight;
   }
 
+  // 画面外のスライドへ Tab キーや読み上げで入れないようにする
+  pages.forEach((page, i) => {
+    if (i === current) {
+      page.removeAttribute('inert');
+      page.removeAttribute('aria-hidden');
+    } else {
+      page.setAttribute('inert', '');
+      page.setAttribute('aria-hidden', 'true');
+    }
+  });
+
   tabs.forEach((tab, i) => {
     tab.setAttribute('aria-selected', i === current ? 'true' : 'false');
     tab.tabIndex = i === current ? 0 : -1;

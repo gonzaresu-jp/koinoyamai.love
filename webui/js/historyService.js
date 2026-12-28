@@ -215,7 +215,7 @@ export function createLogItem(log) {
   const safeThumbUrl = thumbUrl ? escapeHtml(thumbUrl) : '';
   const thumbType = thumbUrl ? (log.media_url ? log.media_type : 'image') : null;
   const mediaThumbHtml = (safeThumbUrl && thumbType) ? `
-    <div class="log-media-thumb" data-media-url="${safeThumbUrl}" data-media-type="${escapeHtml(thumbType)}">
+    <div class="log-media-thumb" role="button" tabindex="0" aria-label="${thumbType === 'video' ? '動画' : '画像'}を拡大表示" data-media-url="${safeThumbUrl}" data-media-type="${escapeHtml(thumbType)}">
       ${thumbType === 'video'
         ? `<div class="media-thumb-content"><video src="${safeThumbUrl}" preload="metadata" muted></video><div class="video-badge"><i class="fa-solid fa-play"></i> 動画</div></div>`
         : `<div class="media-thumb-content"><img src="${safeThumbUrl}" alt="" loading="lazy"></div>`}
@@ -537,17 +537,29 @@ export const clearHistoryCache = clearJsonCache;
   } catch {}
 })();
 
+let releaseLightboxFocus = null;
+
+function closeLightbox() {
+  const lb = document.getElementById('media-lightbox');
+  const ct = document.getElementById('lightbox-content');
+  if (!lb?.classList.contains('is-open')) return;
+  lb.classList.remove('is-open');
+  lb.style.touchAction = '';
+  document.body.classList.remove('lightbox-open');
+  if (ct) ct.innerHTML = '';
+  resetZoomState();
+  if (releaseLightboxFocus) {
+    releaseLightboxFocus();
+    releaseLightboxFocus = null;
+  }
+}
+
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    const lb = document.getElementById('media-lightbox');
-    const ct = document.getElementById('lightbox-content');
-    if (lb?.classList.contains('is-open')) {
-      lb.classList.remove('is-open');
-      lb.style.touchAction = '';
-      document.body.classList.remove('lightbox-open');
-      if (ct) ct.innerHTML = '';
-      resetZoomState();
-    }
+  if (e.key === 'Escape') closeLightbox();
+  // サムネイルは role=button なので、Enter / Space でも開けるようにする
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.log-media-thumb')) {
+    e.preventDefault();
+    e.target.click();
   }
 });
 
@@ -770,19 +782,7 @@ document.addEventListener('click', (event) => {
   // Close when clicking overlay background or close button
   if (lightbox.classList.contains('is-open')) {
     if (event.target === lightbox || event.target.closest('#lightbox-close')) {
-      lightbox.classList.remove('is-open');
-      lightbox.style.touchAction = '';
-      document.body.classList.remove('lightbox-open');
-      if (content) {
-        const media = content.querySelector('img, video');
-        if (media) {
-          media.removeAttribute('style');
-          media.style.maxWidth = '90vw';
-          media.style.maxHeight = '90vh';
-        }
-        content.innerHTML = '';
-      }
-      resetZoomState();
+      closeLightbox();
       return;
     }
   }
@@ -806,6 +806,7 @@ document.addEventListener('click', (event) => {
       const img = content.querySelector('img');
       if (img) {
         img.addEventListener('error', () => {
+          if (!img.isConnected) return; // もう閉じている
           content.innerHTML = `<div class="lightbox-error">画像を読み込めませんでした<br><a href="${mediaUrl}" target="_blank" rel="noopener">別タブで開く</a></div>`;
         }, { once: true });
       }
@@ -818,5 +819,9 @@ document.addEventListener('click', (event) => {
     lightbox.classList.add('is-open');
     document.body.classList.add('lightbox-open');
     setupZoomPan(content.querySelector('img, video'));
+    releaseLightboxFocus = window.maiModalFocus?.(lightbox, {
+      initialFocus: document.getElementById('lightbox-close'),
+      returnFocus: thumb,
+    }) || null;
   }
 });

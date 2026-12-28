@@ -1228,11 +1228,34 @@ body.lightbox-open {
     color: var(--wk-muted, #6b6b80);
 }
 
-.wk-sm-hint {
+.wk-sm-link {
+    display: inline-block;
     margin: 8px 0 0;
-    font-size: 0.78rem;
-    font-weight: 600;
+    font-size: 0.82rem;
+    font-weight: 700;
     color: var(--wk-primary, #B11E7C);
+}
+
+/* カードのどこを押してもリンクとして働くように広げる */
+.wk-sm-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 14px;
+}
+
+.wk-sm-link:focus-visible {
+    outline: none;
+}
+
+.wk-sm-link:focus-visible::after {
+    outline: 3px solid var(--wk-primary, #B11E7C);
+    outline-offset: -3px;
+}
+
+.wk-sm-close:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: -4px;
 }
 
 .wk-sm-close {

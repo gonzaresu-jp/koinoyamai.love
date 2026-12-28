@@ -47,7 +47,20 @@
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               activate();
+              return;
             }
+            // 矢印キー・Home / End でタブを切り替える（非選択タブは tabindex=-1 なので、これが唯一の移動手段）
+            const list = Array.from(tabs);
+            const from = list.indexOf(label);
+            let next = -1;
+            if (e.key === 'ArrowRight') next = (from + 1) % list.length;
+            else if (e.key === 'ArrowLeft') next = (from - 1 + list.length) % list.length;
+            else if (e.key === 'Home') next = 0;
+            else if (e.key === 'End') next = list.length - 1;
+            if (next < 0) return;
+            e.preventDefault();
+            list[next].click();
+            list[next].focus();
           });
         });
         apply();

@@ -327,36 +327,36 @@
                                 <div class="sub-platform-tabs" id="sub-platform-tabs" role="tablist"
                                     aria-label="プラットフォーム選択">
 
-                                    <button class="sub-tab is-active" data-platform="youtube-main" role="tab"
+                                    <button type="button" class="sub-tab is-active" data-platform="youtube-main" role="tab"
                                         aria-selected="true" aria-controls="sub-graph-card">
                                         <span class="sub-tab-icon"><i class="fa-brands fa-youtube"
                                                 aria-hidden="true"></i></span>
                                         <span class="sub-tab-body">
                                             <span class="sub-tab-name">YouTube(@koinoyamaich)</span>
-                                            <span class="sub-tab-count" id="sub-count-youtube-main"
-                                                aria-label="登録者数">--</span>
+                                            <span class="sr-only">登録者数</span>
+                                            <span class="sub-tab-count" id="sub-count-youtube-main">--</span>
                                         </span>
                                     </button>
 
-                                    <button class="sub-tab" data-platform="youtube-sub" role="tab" aria-selected="false"
+                                    <button type="button" class="sub-tab" data-platform="youtube-sub" role="tab" aria-selected="false"
                                         aria-controls="sub-graph-card">
                                         <span class="sub-tab-icon"><i class="fa-brands fa-youtube"
                                                 aria-hidden="true"></i></span>
                                         <span class="sub-tab-body">
                                             <span class="sub-tab-name">YouTube(@koinoyamaisub)</span>
-                                            <span class="sub-tab-count" id="sub-count-youtube-sub"
-                                                aria-label="登録者数">--</span>
+                                            <span class="sr-only">登録者数</span>
+                                            <span class="sub-tab-count" id="sub-count-youtube-sub">--</span>
                                         </span>
                                     </button>
 
-                                    <button class="sub-tab" data-platform="twitch" role="tab" aria-selected="false"
+                                    <button type="button" class="sub-tab" data-platform="twitch" role="tab" aria-selected="false"
                                         aria-controls="sub-graph-card">
                                         <span class="sub-tab-icon"><i class="fa-brands fa-twitch"
                                                 aria-hidden="true"></i></span>
                                         <span class="sub-tab-body">
                                             <span class="sub-tab-name">Twitch</span>
-                                            <span class="sub-tab-count" id="sub-count-twitch"
-                                                aria-label="フォロワー数">--</span>
+                                            <span class="sr-only">フォロワー数</span>
+                                            <span class="sub-tab-count" id="sub-count-twitch">--</span>
                                         </span>
                                     </button>
 
@@ -365,11 +365,11 @@
                                 <!-- グラフカード -->
                                 <div class="sub-graph-card" id="sub-graph-card" role="tabpanel">
                                     <div class="sub-range-row" role="group" aria-label="表示期間">
-                                        <button class="sub-range-btn is-active" data-range="all"
+                                        <button type="button" class="sub-range-btn is-active" data-range="all"
                                             aria-pressed="true">全期間</button>
-                                        <button class="sub-range-btn" data-range="1y" aria-pressed="false">1年</button>
-                                        <button class="sub-range-btn" data-range="6m" aria-pressed="false">6ヶ月</button>
-                                        <button class="sub-range-btn" data-range="3m" aria-pressed="false">3ヶ月</button>
+                                        <button type="button" class="sub-range-btn" data-range="1y" aria-pressed="false">1年</button>
+                                        <button type="button" class="sub-range-btn" data-range="6m" aria-pressed="false">6ヶ月</button>
+                                        <button type="button" class="sub-range-btn" data-range="3m" aria-pressed="false">3ヶ月</button>
                                     </div>
                                     <div class="sub-canvas-wrap">
                                         <!-- ✅ canvas に role="img" + aria-label -->
@@ -655,8 +655,8 @@
                 <div id="notification-stats" class="ns-wrapper fade d3" role="region" aria-label="通知の詳細統計"></div>
 
                 <!-- Lightbox -->
-                <div class="media-lightbox" id="media-lightbox">
-                    <button class="media-lightbox-close" id="lightbox-close"><i class="fa-solid fa-xmark"></i></button>
+                <div class="media-lightbox" id="media-lightbox" role="dialog" aria-modal="true" aria-label="画像の拡大表示">
+                    <button type="button" class="media-lightbox-close" id="lightbox-close" aria-label="閉じる"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     <div class="media-lightbox-content" id="lightbox-content"></div>
                 </div>
 

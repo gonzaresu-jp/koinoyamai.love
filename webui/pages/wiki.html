@@ -326,8 +326,8 @@
     </div>
 
     <!-- 画像ポップアップ（メディアアーカイブ／通知履歴と共通の #media-lightbox） -->
-    <div class="media-lightbox" id="media-lightbox">
-        <button class="media-lightbox-close" id="lightbox-close" aria-label="閉じる">&times;</button>
+    <div class="media-lightbox" id="media-lightbox" role="dialog" aria-modal="true" aria-label="画像の拡大表示">
+        <button type="button" class="media-lightbox-close" id="lightbox-close" aria-label="閉じる">&times;</button>
         <div class="media-lightbox-content" id="lightbox-content"></div>
     </div>
 

@@ -1914,6 +1914,10 @@ body.lightbox-open .mai-scroll-top {
   margin-top: 8px;
   overflow: hidden;
 }
+.log-media-thumb:focus-visible {
+  outline: 3px solid var(--color-primary, #B11E7C);
+  outline-offset: 2px;
+}
 .log-media-thumb .media-thumb-content {
   width: fit-content;
   max-width: 100%;
