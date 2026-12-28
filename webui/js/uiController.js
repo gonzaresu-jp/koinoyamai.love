@@ -56,6 +56,10 @@ export function updateToggleImage() {
 
   document.body.classList.toggle("notifications-enabled", !!$toggleNotify.checked);
   document.body.classList.toggle("settings-on", !!$toggleNotify.checked);
+
+  // トップの「通知を ON にする」案内は、通知が ON の間は出さない
+  const $cta = document.getElementById("notify-cta");
+  if ($cta) $cta.hidden = !!$toggleNotify.checked;
 }
 
 export function updatePlatformSettingsVisibility(isChecked) {
@@ -196,7 +200,7 @@ function initHamburgerMenu() {
   });
 
   function menuItems() {
-    return document.querySelectorAll("#nav-menu > .nav-list > li");
+    return document.querySelectorAll("#nav-menu .nav-list > li");
   }
 
   function applyHamburgerSequentialFadeIn() {
@@ -248,7 +252,7 @@ function initHamburgerMenu() {
     const willOpen = toggle.getAttribute("aria-expanded") !== "true";
     toggleMenu(willOpen);
     if (willOpen) {
-      const first = document.querySelector("#nav-menu a[href], #nav-menu button, #nav-menu input, #nav-menu [tabindex]:not([tabindex='-1'])");
+      const first = document.querySelector("#nav-menu .nav-tab[aria-selected='true']") || document.querySelector("#nav-menu a[href], #nav-menu button, #nav-menu input, #nav-menu [tabindex]:not([tabindex='-1'])");
       // visibility の切り替え（transition）が反映されてからフォーカスする
       if (first) requestAnimationFrame(() => requestAnimationFrame(() => first.focus()));
     }

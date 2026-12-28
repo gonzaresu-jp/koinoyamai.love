@@ -67,7 +67,7 @@
      CSS / 基本アセット
      ===================================================== -->
 <link rel="preconnect" href="https://img.icons8.com" />
-<link rel="stylesheet" href="/style.min.css?v=5a617736ed" />
+<link rel="stylesheet" href="/style.min.css?v=6ea9f7170d" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
   data-async-style="1" crossorigin="anonymous" />
 <noscript>
@@ -77,7 +77,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="./top-card.min.css?v=27e4f62644" /><link rel="stylesheet" href="/css/index.css?v=b811c507ea" />
+<link rel="stylesheet" href="./top-card.min.css?v=d70fd64577" /><link rel="stylesheet" href="/css/index.css?v=24ccc10b0d" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -86,7 +86,7 @@
   <link rel="stylesheet" href="/sp.min.css?v=5c98df03e7" media="screen and (max-width: 800px)" />
 </noscript>
 
-<link rel="stylesheet" href="/css/header.css?v=3148da93ba" />
+<link rel="stylesheet" href="/css/header.css?v=1c9f29157f" />
 
 <script src="/js/deferred-styles.js?v=9bf4bbc06c" defer></script>
 <script src="/js/visit-beacon.js?v=eb1eadd1f3" defer></script>
@@ -138,6 +138,12 @@
             </span>
         </div>
 
+        <!-- 検索・ページ移動（コマンドパレット。palette.js が data-palette-open のクリックで開く） -->
+        <button type="button" class="header-search-btn fade" data-palette-open aria-haspopup="dialog"
+            aria-keyshortcuts="Control+K Meta+K" aria-label="検索・ページ移動" title="検索・ページ移動（Ctrl+K / ⌘K）">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        </button>
+
         <!-- ログインボタン（ヘッダー右側に常時表示） -->
         <div class="header-auth fade" id="header-auth">
             <!-- 未ログイン時 -->
@@ -184,6 +190,15 @@
     </div>
 
     <nav id="nav-menu" aria-label="ハンバーガーメニュー">
+        <!-- 「通知・設定」と「ページ一覧」を分ける（切り替えは header-menu.js） -->
+        <div class="nav-tabs" role="tablist" aria-label="メニューの表示切り替え">
+            <button type="button" class="nav-tab" id="nav-tab-settings" role="tab" aria-selected="true"
+                aria-controls="nav-panel-settings" data-nav-panel="settings"><i class="fa-solid fa-bell" aria-hidden="true"></i>通知・設定</button>
+            <button type="button" class="nav-tab" id="nav-tab-pages" role="tab" aria-selected="false" tabindex="-1"
+                aria-controls="nav-panel-pages" data-nav-panel="pages"><i class="fa-solid fa-compass" aria-hidden="true"></i>ページ一覧</button>
+        </div>
+
+        <div class="nav-panel" id="nav-panel-settings" role="tabpanel" aria-labelledby="nav-tab-settings">
         <ul class="nav-list">
             <li><button id="btn-send-test">テスト通知を送信</button></li>
 
@@ -288,20 +303,23 @@
                                 YouTube: ON
                             </button>
                         </li>
-                        <li>
-                            <button id="toggle-youtube-community" class="platform-setting-button is-on">
+                        <li class="has-status-badge">
+                            <button id="toggle-youtube-community" class="platform-setting-button is-on" aria-describedby="status-badge-youtube-community">
                                 YouTube Community: ON
                             </button>
+                            <span class="nav-status-badge" id="status-badge-youtube-community">停止中</span>
                         </li>
-                        <li>
-                            <button id="toggle-twitch" class="platform-setting-button is-on">
+                        <li class="has-status-badge">
+                            <button id="toggle-twitch" class="platform-setting-button is-on" aria-describedby="status-badge-twitch">
                                 Twitch: ON
                             </button>
+                            <span class="nav-status-badge" id="status-badge-twitch">準備中</span>
                         </li>
-                        <li>
-                            <button id="toggle-bilibili" class="platform-setting-button is-on">
+                        <li class="has-status-badge">
+                            <button id="toggle-bilibili" class="platform-setting-button is-on" aria-describedby="status-badge-bilibili">
                                 Bilibili: ON
                             </button>
+                            <span class="nav-status-badge" id="status-badge-bilibili">準備中</span>
                         </li>
                         <li>
                             <button id="toggle-fanbox" class="platform-setting-button is-on">
@@ -371,24 +389,6 @@
                 </div>
             </li>
 
-            <li class="nav-section-label"><i class="fa-solid fa-play" aria-hidden="true"></i>コンテンツ</li>
-            <li><a href="/archive/" rel="noopener noreferrer"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
-            <li><a href="/twitter-media/" rel="noopener noreferrer"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
-            <li><a href="/recap/" rel="noopener noreferrer"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
-
-            <li class="nav-section-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>情報</li>
-            <li><a href="/guide/" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i>使い方・このサービスについて</a></li>
-            <li><a href="/logs/" rel="noopener noreferrer"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>Update logs</a></li>
-            <li><a href="/future/" rel="noopener noreferrer"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
-            <li><a href="/privacy/" rel="noopener noreferrer"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>プライバシーポリシー</a></li>
-            <li><a href="/code-signing-policy/" rel="noopener noreferrer"><i class="fa-solid fa-file-signature" aria-hidden="true"></i>コード署名ポリシー</a></li>
-
-            <li class="nav-section-label"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</li>
-            <li><a href="https://status.koinoyamai.love/" rel="noopener noreferrer"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
-            <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
-            <li><a href="/download/" rel="noopener noreferrer"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード<br>（Android / Windows）</a></li>
-            <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ(使用方法)</a></li>
-
             <!-- アプリ情報（Android / Windows アプリ利用時のみ JS が表示。通常ブラウザでは非表示） -->
             <li class="nav-section-label nav-app-only" id="nav-app-info-label" hidden><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i>アプリ情報</li>
             <li class="nav-setting-item nav-app-only" id="nav-app-info" hidden>
@@ -406,8 +406,32 @@
                     </a>
                 </div>
             </li>
-
         </ul>
+        </div>
+
+        <div class="nav-panel" id="nav-panel-pages" role="tabpanel" aria-labelledby="nav-tab-pages" hidden>
+        <ul class="nav-list">
+            <li><a href="/" rel="noopener noreferrer"><i class="fa-solid fa-house" aria-hidden="true"></i>ホーム</a></li>
+            <li class="nav-section-label"><i class="fa-solid fa-play" aria-hidden="true"></i>コンテンツ</li>
+            <li><a href="/archive/" rel="noopener noreferrer"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
+            <li><a href="/twitter-media/" rel="noopener noreferrer"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
+            <li><a href="/recap/" rel="noopener noreferrer"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
+            <li><a href="/mai-room/" rel="noopener noreferrer"><i class="fa-solid fa-door-open" aria-hidden="true"></i>まいちゃんのお部屋</a></li>
+
+            <li class="nav-section-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>情報</li>
+            <li><a href="/guide/" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i>使い方・このサービスについて</a></li>
+            <li><a href="/logs/" rel="noopener noreferrer"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>Update logs</a></li>
+            <li><a href="/future/" rel="noopener noreferrer"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
+            <li><a href="/privacy/" rel="noopener noreferrer"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>プライバシーポリシー</a></li>
+            <li><a href="/code-signing-policy/" rel="noopener noreferrer"><i class="fa-solid fa-file-signature" aria-hidden="true"></i>コード署名ポリシー</a></li>
+
+            <li class="nav-section-label"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</li>
+            <li><a href="https://status.koinoyamai.love/" rel="noopener noreferrer"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
+            <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
+            <li><a href="/download/" rel="noopener noreferrer"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード<br>（Android / Windows）</a></li>
+            <li><a href="https://github.com/gonzaresu-jp/koinoyamai.love" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ(使用方法)</a></li>
+        </ul>
+        </div>
     </nav>
 
     <div id="menu-overlay" class="menu-overlay">
@@ -416,6 +440,7 @@
 
 
 
+<script src="/js/header-menu.js?v=cd6dc96217" defer></script>
 <script src="/js/header-auth.js?v=6a63f410cc" defer></script>
 <script src="/js/header-jst.js?v=a032088c3f" defer></script>
 <script src="/js/header-app-info.js?v=061624eb23" defer></script>
@@ -425,6 +450,15 @@
         <strong>12月28日（月）午前中 回線切り替えに伴うサービス停止</strong>
         <span>回線切り替えのため、サイト・通知・アーカイブ検索を含む全サービスを停止します。終了時刻は未定です。</span>
     </div>
+
+    <!-- 通知がまだ OFF の人向けの案内（header-menu.js / uiController.js が表示を切り替える。ON になったら消える） -->
+    <aside class="notify-cta" id="notify-cta" aria-label="通知の案内" hidden>
+        <p class="notify-cta-text">
+            <strong><i class="fa-solid fa-bell" aria-hidden="true"></i>まいちゃんの配信や投稿を通知で受け取れます</strong>
+            <span>無料・登録なしで使えます。<a href="/guide/">使い方を見る</a></span>
+        </p>
+        <button type="button" class="notify-cta-btn" data-open-menu="settings" data-menu-focus="#toggle-notify">通知を ON にする</button>
+    </aside>
 
     <!-- SEO用 H1（デザインを損なわないよう視覚的に非表示、または整合性を保つ） -->
     <h1 class="sr-only">
@@ -681,7 +715,7 @@
                             </div>
 
                             <!-- ===== ページ2：週間予定表 ===== -->
-                            <div class="stats-page" role="tabpanel" aria-label="スケジュール" aria-roledescription="スライド">
+                            <div class="stats-page" role="tabpanel" aria-label="予定表" aria-roledescription="スライド">
                                 <div class="week-head">
                                     <!-- ✅ aria-label を追加（アイコンのみのボタン対応） -->
                                     <button data-schedule-nav="-1" class="week-arrow" type="button"
@@ -809,7 +843,7 @@
                 </div><!-- /.stats-carousel -->
             </div><!-- /.stats-card -->
             <!-- ✅ カルーセルドットに role="group" -->
-            <div class="carousel-dots" role="group" aria-label="スライド切り替え"></div>
+            <div class="carousel-dots" role="group" aria-label="表示内容の切り替え"></div>
 
             <!-- 次の予定（dotsの下／通知履歴風 左サムネ・右詳細／予定なしは非表示） -->
             <a id="next-event" class="ne-card" href="#" target="_blank" rel="noopener" aria-live="polite">
@@ -820,6 +854,13 @@
                     <div class="ne-when"><span id="ne-when">—</span><span class="ne-plat" id="ne-plat"></span></div>
                 </div>
             </a>
+
+            <!-- 主要ページへの近道 -->
+            <nav class="quick-links" aria-label="おすすめのページ">
+                <a href="/archive/"><i class="fa-solid fa-film" aria-hidden="true"></i>アーカイブ検索</a>
+                <a href="/recap/"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a>
+                <a href="/mai-room/"><i class="fa-solid fa-door-open" aria-hidden="true"></i>まいちゃんのお部屋</a>
+            </nav>
             <!-- JavaScript読み込み -->
             <script src="./dist/weekly-schedule.min.js?v=cf9f8097d6" defer></script>
             <script src="/js/index-dashboard.js?v=917a8dfb66"></script>
@@ -1166,6 +1207,7 @@
         <li><a href="/archive/"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
         <li><a href="/twitter-media/"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
         <li><a href="/recap/"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
+        <li><a href="/mai-room/"><i class="fa-solid fa-door-open" aria-hidden="true"></i>まいちゃんのお部屋</a></li>
       </ul>
     </div>
     <div class="footer-nav-group">
@@ -1184,7 +1226,7 @@
         <li><a href="https://status.koinoyamai.love/"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
         <li><a href="/download/"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード</a></li>
         <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
-        <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ</a></li>
+        <li><a href="https://github.com/gonzaresu-jp/koinoyamai.love" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ</a></li>
       </ul>
     </div>
   </nav>
@@ -1192,13 +1234,13 @@
 </footer>
     </section>
 
-    <script src="./dist/carousel.min.js?v=a64fc8b855" defer></script>
+    <script src="./dist/carousel.min.js?v=078f51177e" defer></script>
     <script src="./dist/mai-voice.min.js?v=acaf5e7162" defer></script>
     <script src="./dist/count-days.min.js?v=433fae3baa" defer></script>
     <script src="./dist/panel.min.js?v=4384eb3500" defer></script>
     <script src="./dist/ui-misc.min.js?v=3d711de22e" defer></script>
     <script src="./dist/subscribers.min.js?v=b4f26473f2" defer></script>
-    <script type="module" src="./dist/main.bundle.min.js?v=fac6d972e1" defer></script>
+    <script type="module" src="./dist/main.bundle.min.js?v=fdf3adf4e2" defer></script>
     <script src="./dist/auth-settings-bridge.min.js?v=6cbae6dc6e" defer></script>
     <script src="./dist/heatmap.min.js?v=6d96d6a740" defer></script>
     <script src="./dist/notification-stats.min.js?v=9a0dd0d795" defer></script>

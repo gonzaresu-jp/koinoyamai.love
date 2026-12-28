@@ -67,7 +67,7 @@
      CSS / 基本アセット
      ===================================================== -->
 <link rel="preconnect" href="https://img.icons8.com" />
-<link rel="stylesheet" href="/style.min.css?v=5a617736ed" />
+<link rel="stylesheet" href="/style.min.css?v=6ea9f7170d" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
   data-async-style="1" crossorigin="anonymous" />
 <noscript>
@@ -77,7 +77,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="/css/guide.css?v=e920f62763" />
+<link rel="stylesheet" href="/css/guide.css?v=b11eee32a0" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -86,7 +86,7 @@
   <link rel="stylesheet" href="/sp.min.css?v=5c98df03e7" media="screen and (max-width: 800px)" />
 </noscript>
 
-<link rel="stylesheet" href="/css/header.css?v=3148da93ba" />
+<link rel="stylesheet" href="/css/header.css?v=1c9f29157f" />
 
 <script src="/js/deferred-styles.js?v=9bf4bbc06c" defer></script>
 <script src="/js/visit-beacon.js?v=eb1eadd1f3" defer></script>
@@ -112,6 +112,12 @@
                 <span class="header-jst-time" id="header-jst-time">--:--</span>
             </span>
         </div>
+
+        <!-- 検索・ページ移動（コマンドパレット。palette.js が data-palette-open のクリックで開く） -->
+        <button type="button" class="header-search-btn fade" data-palette-open aria-haspopup="dialog"
+            aria-keyshortcuts="Control+K Meta+K" aria-label="検索・ページ移動" title="検索・ページ移動（Ctrl+K / ⌘K）">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        </button>
 
         <!-- ログインボタン（ヘッダー右側に常時表示） -->
         <div class="header-auth fade" id="header-auth">
@@ -159,6 +165,15 @@
     </div>
 
     <nav id="nav-menu" aria-label="ハンバーガーメニュー">
+        <!-- 「通知・設定」と「ページ一覧」を分ける（切り替えは header-menu.js） -->
+        <div class="nav-tabs" role="tablist" aria-label="メニューの表示切り替え">
+            <button type="button" class="nav-tab" id="nav-tab-settings" role="tab" aria-selected="true"
+                aria-controls="nav-panel-settings" data-nav-panel="settings"><i class="fa-solid fa-bell" aria-hidden="true"></i>通知・設定</button>
+            <button type="button" class="nav-tab" id="nav-tab-pages" role="tab" aria-selected="false" tabindex="-1"
+                aria-controls="nav-panel-pages" data-nav-panel="pages"><i class="fa-solid fa-compass" aria-hidden="true"></i>ページ一覧</button>
+        </div>
+
+        <div class="nav-panel" id="nav-panel-settings" role="tabpanel" aria-labelledby="nav-tab-settings">
         <ul class="nav-list">
             <li><button id="btn-send-test">テスト通知を送信</button></li>
 
@@ -263,20 +278,23 @@
                                 YouTube: ON
                             </button>
                         </li>
-                        <li>
-                            <button id="toggle-youtube-community" class="platform-setting-button is-on">
+                        <li class="has-status-badge">
+                            <button id="toggle-youtube-community" class="platform-setting-button is-on" aria-describedby="status-badge-youtube-community">
                                 YouTube Community: ON
                             </button>
+                            <span class="nav-status-badge" id="status-badge-youtube-community">停止中</span>
                         </li>
-                        <li>
-                            <button id="toggle-twitch" class="platform-setting-button is-on">
+                        <li class="has-status-badge">
+                            <button id="toggle-twitch" class="platform-setting-button is-on" aria-describedby="status-badge-twitch">
                                 Twitch: ON
                             </button>
+                            <span class="nav-status-badge" id="status-badge-twitch">準備中</span>
                         </li>
-                        <li>
-                            <button id="toggle-bilibili" class="platform-setting-button is-on">
+                        <li class="has-status-badge">
+                            <button id="toggle-bilibili" class="platform-setting-button is-on" aria-describedby="status-badge-bilibili">
                                 Bilibili: ON
                             </button>
+                            <span class="nav-status-badge" id="status-badge-bilibili">準備中</span>
                         </li>
                         <li>
                             <button id="toggle-fanbox" class="platform-setting-button is-on">
@@ -346,24 +364,6 @@
                 </div>
             </li>
 
-            <li class="nav-section-label"><i class="fa-solid fa-play" aria-hidden="true"></i>コンテンツ</li>
-            <li><a href="/archive/" rel="noopener noreferrer"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
-            <li><a href="/twitter-media/" rel="noopener noreferrer"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
-            <li><a href="/recap/" rel="noopener noreferrer"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
-
-            <li class="nav-section-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>情報</li>
-            <li><a href="/guide/" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i>使い方・このサービスについて</a></li>
-            <li><a href="/logs/" rel="noopener noreferrer"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>Update logs</a></li>
-            <li><a href="/future/" rel="noopener noreferrer"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
-            <li><a href="/privacy/" rel="noopener noreferrer"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>プライバシーポリシー</a></li>
-            <li><a href="/code-signing-policy/" rel="noopener noreferrer"><i class="fa-solid fa-file-signature" aria-hidden="true"></i>コード署名ポリシー</a></li>
-
-            <li class="nav-section-label"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</li>
-            <li><a href="https://status.koinoyamai.love/" rel="noopener noreferrer"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
-            <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
-            <li><a href="/download/" rel="noopener noreferrer"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード<br>（Android / Windows）</a></li>
-            <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ(使用方法)</a></li>
-
             <!-- アプリ情報（Android / Windows アプリ利用時のみ JS が表示。通常ブラウザでは非表示） -->
             <li class="nav-section-label nav-app-only" id="nav-app-info-label" hidden><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i>アプリ情報</li>
             <li class="nav-setting-item nav-app-only" id="nav-app-info" hidden>
@@ -381,8 +381,32 @@
                     </a>
                 </div>
             </li>
-
         </ul>
+        </div>
+
+        <div class="nav-panel" id="nav-panel-pages" role="tabpanel" aria-labelledby="nav-tab-pages" hidden>
+        <ul class="nav-list">
+            <li><a href="/" rel="noopener noreferrer"><i class="fa-solid fa-house" aria-hidden="true"></i>ホーム</a></li>
+            <li class="nav-section-label"><i class="fa-solid fa-play" aria-hidden="true"></i>コンテンツ</li>
+            <li><a href="/archive/" rel="noopener noreferrer"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
+            <li><a href="/twitter-media/" rel="noopener noreferrer"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
+            <li><a href="/recap/" rel="noopener noreferrer"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
+            <li><a href="/mai-room/" rel="noopener noreferrer"><i class="fa-solid fa-door-open" aria-hidden="true"></i>まいちゃんのお部屋</a></li>
+
+            <li class="nav-section-label"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>情報</li>
+            <li><a href="/guide/" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i>使い方・このサービスについて</a></li>
+            <li><a href="/logs/" rel="noopener noreferrer"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>Update logs</a></li>
+            <li><a href="/future/" rel="noopener noreferrer"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
+            <li><a href="/privacy/" rel="noopener noreferrer"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>プライバシーポリシー</a></li>
+            <li><a href="/code-signing-policy/" rel="noopener noreferrer"><i class="fa-solid fa-file-signature" aria-hidden="true"></i>コード署名ポリシー</a></li>
+
+            <li class="nav-section-label"><i class="fa-solid fa-life-ring" aria-hidden="true"></i>サポート</li>
+            <li><a href="https://status.koinoyamai.love/" rel="noopener noreferrer"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
+            <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
+            <li><a href="/download/" rel="noopener noreferrer"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード<br>（Android / Windows）</a></li>
+            <li><a href="https://github.com/gonzaresu-jp/koinoyamai.love" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ(使用方法)</a></li>
+        </ul>
+        </div>
     </nav>
 
     <div id="menu-overlay" class="menu-overlay">
@@ -391,6 +415,7 @@
 
 
 
+<script src="/js/header-menu.js?v=cd6dc96217" defer></script>
 <script src="/js/header-auth.js?v=6a63f410cc" defer></script>
 <script src="/js/header-jst.js?v=a032088c3f" defer></script>
 <script src="/js/header-app-info.js?v=061624eb23" defer></script>
@@ -406,7 +431,24 @@
                 YouTube や TwitCasting などの配信が始まると、PCやスマホへリアルタイムで通知を届けます。
             </p>
 
-            <h2>できること</h2>
+            <nav class="guide-toc" aria-labelledby="guide-toc-title">
+                <p class="guide-toc-title" id="guide-toc-title"><i class="fa-solid fa-list" aria-hidden="true"></i>このページの目次</p>
+                <ul>
+                    <li><a href="#how-to">使い方（3ステップ）</a></li>
+                    <li><a href="#notification-blocked">通知をブロックしたときの戻し方</a></li>
+                    <li><a href="#platforms">対応プラットフォーム</a></li>
+                    <li><a href="#archive-search">過去の配信を探す</a></li>
+                    <li><a href="#calendar-rss">カレンダー・RSS</a></li>
+                    <li><a href="#ios-shortcut">iPhone のショートカット（Siri）</a></li>
+                    <li><a href="#mcp">AI から検索する（MCP）</a></li>
+                    <li><a href="#api-key-issue">API キーの発行</a></li>
+                    <li><a href="#service-info">保存する情報・統計・運営</a></li>
+                    <li><a href="#faq">よくある質問</a></li>
+                    <li><a href="#related">関連ページ</a></li>
+                </ul>
+            </nav>
+
+            <h2 id="features">できること</h2>
             <ul>
                 <li>配信が始まったらすぐに通知（YouTube / TwitCasting）</li>
                 <li>動画の投稿・ツイート（メイン/サブ）も通知</li>
@@ -415,10 +457,10 @@
                 <li>過去の配信を文字起こし・コメントから全文検索できるアーカイブ検索</li>
             </ul>
 
-            <h2>使い方（3ステップ）</h2>
+            <h2 id="how-to">使い方（3ステップ）</h2>
             <ol class="step-list">
                 <li>トップページ（通知ダッシュボード）を開く</li>
-                <li>「通知を受信する」をONにする（ブラウザの許可を求められたら許可する）</li>
+                <li>右上のメニュー（<i class="fa-solid fa-bars" aria-hidden="true"></i><span class="sr-only">三本線のボタン</span>）を開いて、「通知・設定」の「通知を受信する」をONにする（ブラウザの許可を求められたら許可する）</li>
                 <li>受け取りたいプラットフォームだけON/OFFを調整して完了</li>
             </ol>
             <p>ホーム画面に追加（PWA）すれば、アプリのように使えてスマホにもプッシュ通知を送れます。Android向けには専用アプリも配布しています。</p>
@@ -472,22 +514,26 @@
                 <li>通知を ON にする</li>
             </ol>
 
-            <h2>対応プラットフォーム一覧</h2>
+            <h2 id="platforms">対応プラットフォーム一覧</h2>
             <ul>
                 <li><strong>YouTube</strong> ─ 配信・動画（ほぼ無遅延）。コミュニティ投稿の通知は停止中</li>
                 <li><strong>TwitCasting</strong> ─ 配信通知（ほぼ無遅延）</li>
                 <li><strong>Twitter（X）</strong> ─ メイン（@koinoya_mai）・サブ（@koinoyamai17）のツイート（約1分）</li>
                 <li><strong>Pixiv Fanbox</strong> ─ ファンクラブの新着投稿（約3分）</li>
-                <li><strong>記念日（ミルストーン）</strong> ─ 登録者数など節目のお知らせ</li>
+                <li><strong>記念日（マイルストーン）</strong> ─ 登録者数など節目のお知らせ</li>
             </ul>
             <p>bilibili や Twitch は、配信があれば対応する予定です。</p>
 
-            <h2>アーカイブや過去の配信を探したい場合</h2>
+            <h2 id="archive-search">アーカイブや過去の配信を探したい場合</h2>
             <p>
                 恋乃夜まいの過去の配信は、<a href="/archive/">配信アーカイブ検索</a>ページから検索できます。
                 タイトルはもちろん、<strong>配信の文字起こし・コメント・ライブチャット</strong>まで全文検索できるので、
                 「この歌枠で何を歌ってた？」といった探し方もできます。ツイートに載せられたメディア（画像・動画）のアーカイブは
                 <a href="/twitter-media/">メディアアーカイブ</a>をご覧ください。
+            </p>
+            <p>
+                その年の配信やよく出た言葉をふり返りたいときは<a href="/recap/">1年のまとめ</a>、
+                3D のまいちゃんに会いたいときは<a href="/mai-room/">まいちゃんのお部屋</a>もどうぞ。
             </p>
 
             <h2 id="calendar-rss">カレンダー・RSS で配信予定や通知を購読する</h2>
@@ -576,7 +622,7 @@
             <ul>
                 <li><strong>Web 通知を ON にしたとき</strong>：ブラウザが発行する通知の宛先（送信先の URL と暗号化の鍵）、この端末を見分けるためのランダムな ID、プラットフォームごとの通知 ON / OFF とリンク先の設定、登録日時を保存します。通知を OFF にすると、その端末の宛先は削除されます。宛先が無効になった（ブラウザ側で通知が解除された）場合も、送信時に自動で削除します。</li>
                 <li><strong>Android アプリ</strong>：通知の送信に使う端末のトークン、端末名、通知の設定、最後に接続した日時を保存します。</li>
-                <li><strong>ログインしたとき（Google / Discord）</strong>：アカウントの ID、メールアドレス、表示名、アイコン画像の URL を保存します。あわせて、ログイン中に設定した「推し始めた日」、登録した予定とリマインダー、ひも付けた端末の通知設定を保存します。ログインの状態は Cookie で保ちます。</li>
+                <li><strong>ログインしたとき（Google）</strong>：アカウントの ID、メールアドレス、表示名、アイコン画像の URL を保存します。あわせて、ログイン中に設定した「推し始めた日」、登録した予定とリマインダー、ひも付けた端末の通知設定を保存します。ログインの状態は Cookie で保ちます。</li>
                 <li>これらの情報は、通知の送信と設定の同期のためだけに使います。法令に基づく場合を除き、第三者に提供・販売したり、広告に使ったりすることはありません。通知は各ブラウザやスマホの通知サービス（Android アプリは Google の Firebase Cloud Messaging）を経由して届きます。詳しい取り扱い・外部送信先・削除のご相談は<a href="/privacy/">プライバシーポリシー</a>をご覧ください。</li>
             </ul>
 
@@ -587,7 +633,7 @@
             </ul>
             <p>本サイトはファンによる非公式サービスです。ソースコードや開発状況は <a href="https://github.com/gonzaresu-jp/koinoyamai.love" target="_blank" rel="noopener noreferrer">GitHub</a> で公開しています。</p>
 
-            <h2>よくある質問</h2>
+            <h2 id="faq">よくある質問</h2>
             <div class="faq-list">
                 <details>
     <summary>まいちゃん通知は何のサービスですか？</summary>
@@ -615,11 +661,13 @@
 </details>
             </div>
 
-            <h2>関連ページ</h2>
+            <h2 id="related">関連ページ</h2>
             <div class="link-row">
                 <a href="/">通知ダッシュボード</a>
                 <a href="/archive/">配信アーカイブ検索</a>
                 <a href="/twitter-media/">メディアアーカイブ</a>
+                <a href="/recap/">1年のまとめ</a>
+                <a href="/mai-room/">まいちゃんのお部屋</a>
                 <a href="/logs/">更新履歴</a>
                 <a href="https://status.koinoyamai.love/">システム稼働状況</a>
                 <a href="/future/">今後の開発予定</a>
@@ -746,6 +794,7 @@
         <li><a href="/archive/"><i class="fa-solid fa-film" aria-hidden="true"></i>配信アーカイブ検索</a></li>
         <li><a href="/twitter-media/"><i class="fa-solid fa-images" aria-hidden="true"></i>メディアアーカイブ</a></li>
         <li><a href="/recap/"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>1年のまとめ</a></li>
+        <li><a href="/mai-room/"><i class="fa-solid fa-door-open" aria-hidden="true"></i>まいちゃんのお部屋</a></li>
       </ul>
     </div>
     <div class="footer-nav-group">
@@ -764,7 +813,7 @@
         <li><a href="https://status.koinoyamai.love/"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>システム稼働状況</a></li>
         <li><a href="/download/"><i class="fa-solid fa-download" aria-hidden="true"></i>アプリをダウンロード</a></li>
         <li><a href="/report/"><i class="fa-solid fa-bug" aria-hidden="true"></i>不具合報告</a></li>
-        <li><a href="https://github.com/gonzaresu-jp/Mai-notification" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ</a></li>
+        <li><a href="https://github.com/gonzaresu-jp/koinoyamai.love" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i>GitHubページ</a></li>
       </ul>
     </div>
   </nav>
@@ -774,7 +823,7 @@
 
     <script src="/ios-helper.js" defer></script>
     <script src="/js/guide-api-key.js?v=a3fbb575a8"></script>
-    <script type="module" src="/dist/main.bundle.min.js?v=fac6d972e1" defer></script>
+    <script type="module" src="/dist/main.bundle.min.js?v=fdf3adf4e2" defer></script>
 
 </body>
 

@@ -14,7 +14,7 @@
         border-bottom: none;
     }
 
-    #nav-menu>.nav-list>li.nav-section-label:hover {
+    #nav-menu .nav-list>li.nav-section-label:hover {
         background: none;
         padding-left: 20px;
     }
@@ -559,4 +559,122 @@
         color: #fff !important;
         background: var(--color-primary, #B11E7C) !important;
         padding-left: 14px !important;
+    }
+
+    /* ========================================
+   ヘッダー: 検索・ページ移動ボタン（コマンドパレットを開く）
+======================================== */
+    .header-search-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--color-primary, #B11E7C);
+        font-size: 1.05rem;
+        cursor: pointer;
+        transition: background-color 0.18s ease;
+    }
+
+    .header-search-btn:hover {
+        background: rgba(177, 30, 124, 0.08);
+    }
+
+    .header-search-btn:focus-visible,
+    .nav-tab:focus-visible {
+        outline: 2px solid var(--color-primary, #B11E7C);
+        outline-offset: 2px;
+    }
+
+    @media (max-width: 400px) {
+        .header-inner {
+            gap: 4px;
+            padding-left: 10px;
+            padding-right: 10px;
+        }
+
+        .header-search-btn {
+            width: 40px;
+        }
+    }
+
+    @media (max-width: 350px) {
+        .header-inner h2 {
+            font-size: 0.84rem;
+            white-space: nowrap;
+        }
+
+        .header-search-btn {
+            width: 36px;
+        }
+    }
+
+    /* ========================================
+   ハンバーガーメニュー: 「通知・設定 / ページ一覧」タブ
+======================================== */
+    .nav-tabs {
+        display: flex;
+        gap: 3px;
+        margin: 8px 16px 0;
+        padding: 3px;
+        border-radius: 999px;
+        background: rgba(177, 30, 124, 0.07);
+        border: 1px solid rgba(177, 30, 124, 0.12);
+    }
+
+    .nav-tab {
+        flex: 1 1 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 6px 8px;
+        border: none;
+        border-radius: 999px;
+        background: transparent;
+        color: #664d5d;
+        font: inherit;
+        font-size: 0.84rem;
+        font-weight: 700;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    .nav-tab[aria-selected="true"] {
+        background: linear-gradient(135deg, #c22488, var(--color-primary, #B11E7C));
+        color: #fff;
+        box-shadow: 0 4px 12px -3px rgba(177, 30, 124, 0.42);
+    }
+
+    .nav-panel[hidden] {
+        display: none;
+    }
+
+    /* 停止中・準備中のプラットフォーム（guide.html の対応状況に合わせる） */
+    .platform-settings-list>li.has-status-badge {
+        position: relative;
+    }
+
+    .nav-list .nav-status-badge {
+        position: absolute;
+        top: 50%;
+        right: 16px;
+        transform: translateY(-50%);
+        display: inline-block;
+        width: auto;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: var(--color-highlight-bg, #f7e0ef);
+        color: var(--color-secondary, #7F2534);
+        font-size: 0.7rem;
+        font-weight: 700;
+        line-height: 1.5;
+        pointer-events: none;
     }

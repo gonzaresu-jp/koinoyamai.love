@@ -1,4 +1,4 @@
-// carousel.js - カルーセル制御（高さ可変・スワイプ・ドット）
+// carousel.js - カルーセル制御（高さ可変・スワイプ・ラベル付きタブ）
 
 const carousel = document.querySelector('.stats-carousel');
 const inner = document.querySelector('.stats-carousel-inner');
@@ -19,9 +19,9 @@ let lastHeight = '';
 const pages = inner ? inner.querySelectorAll('.stats-page') : [];
 const maxPage = pages.length - 1;
 const threshold = 60;
-const dots = [];
+const tabs = [];
 
-/** スライド位置・高さ・ドットをまとめて更新（読み取り先行で forced reflow 回避） */
+/** スライド位置・高さ・タブをまとめて更新（読み取り先行で forced reflow 回避） */
 function update() {
   if (!inner || !carousel) return;
 
@@ -39,7 +39,10 @@ function update() {
     carousel.style.height = nextHeight;
   }
 
-  dots.forEach((d, i) => d.classList.toggle('active', i === current));
+  tabs.forEach((tab, i) => {
+    tab.setAttribute('aria-selected', i === current ? 'true' : 'false');
+    tab.tabIndex = i === current ? 0 : -1;
+  });
 
   if (arrowPrev) arrowPrev.disabled = current === 0;
   if (arrowNext) arrowNext.disabled = current === maxPage;
@@ -54,21 +57,21 @@ function scheduleUpdate() {
   });
 }
 
-/** ドットボタンと左右矢印を生成 */
+/** 何が見られるか分かるラベル付きタブと左右矢印を生成（ラベルは各ページの aria-label） */
 let arrowPrev = null;
 let arrowNext = null;
 
-function initDots() {
+function initTabs() {
   if (!dotsWrap) return;
 
   dotsWrap.innerHTML = '';
-  dots.length = 0;
+  tabs.length = 0;
 
   // 左矢印
   arrowPrev = document.createElement('button');
   arrowPrev.type = 'button';
   arrowPrev.className = 'carousel-arrow carousel-arrow-prev';
-  arrowPrev.setAttribute('aria-label', '前のスライドへ');
+  arrowPrev.setAttribute('aria-label', '前のページへ');
   arrowPrev.innerHTML = '<i class="fa-solid fa-angle-left" aria-hidden="true"></i>';
   arrowPrev.addEventListener('click', () => {
     if (current > 0) {
@@ -78,24 +81,47 @@ function initDots() {
   });
   dotsWrap.appendChild(arrowPrev);
 
-  // ドット
-  for (let i = 0; i <= maxPage; i++) {
+  // タブ
+  const tablist = document.createElement('div');
+  tablist.className = 'carousel-tabs';
+  tablist.setAttribute('role', 'tablist');
+  tablist.setAttribute('aria-label', 'カウント・予定表・登録者推移の切り替え');
+  pages.forEach((page, i) => {
+    if (!page.id) page.id = `stats-panel-${i + 1}`;
     const b = document.createElement('button');
     b.type = 'button';
-    b.setAttribute('aria-label', `スライド ${i + 1}`);
+    b.className = 'carousel-tab';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-controls', page.id);
+    b.textContent = page.getAttribute('aria-label') || `ページ ${i + 1}`;
     b.addEventListener('click', () => {
       current = i;
       scheduleUpdate();
     });
-    dotsWrap.appendChild(b);
-    dots.push(b);
-  }
+    tablist.appendChild(b);
+    tabs.push(b);
+  });
+  tablist.addEventListener('keydown', e => {
+    const from = tabs.indexOf(e.target);
+    if (from < 0) return;
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (from + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') next = (from - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    current = next;
+    update();
+    tabs[next].focus({ preventScroll: true });
+  });
+  dotsWrap.appendChild(tablist);
 
   // 右矢印
   arrowNext = document.createElement('button');
   arrowNext.type = 'button';
   arrowNext.className = 'carousel-arrow carousel-arrow-next';
-  arrowNext.setAttribute('aria-label', '次のスライドへ');
+  arrowNext.setAttribute('aria-label', '次のページへ');
   arrowNext.innerHTML = '<i class="fa-solid fa-angle-right" aria-hidden="true"></i>';
   arrowNext.addEventListener('click', () => {
     if (current < maxPage) {
@@ -218,7 +244,7 @@ if (window.ResizeObserver) {
 // ===== 初期化 =====
 
 document.addEventListener('DOMContentLoaded', () => {
-  initDots();
+  initTabs();
   scheduleUpdate();
 });
 

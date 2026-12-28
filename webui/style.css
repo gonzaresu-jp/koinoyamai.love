@@ -501,7 +501,7 @@ header h1 {
 }
 
 /* メニューが開いている時のli要素（ブラーフェードイン統一） */
-#nav-menu>.nav-list>li {
+#nav-menu .nav-list>li {
   opacity: 0;
   filter: blur(6px);
   transform: translateX(18px);
@@ -511,7 +511,7 @@ header h1 {
     transform 0.34s var(--ease-mai);
 }
 
-#nav-menu>.nav-list>li.is-faded-in {
+#nav-menu .nav-list>li.is-faded-in {
   opacity: 1;
   filter: none;
   transform: none;
