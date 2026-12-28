@@ -26,6 +26,8 @@
             }
             if (avatar) guardAvatar(avatar);
             if (logoutAvatar) guardAvatar(logoutAvatar);
+            const navAvatar = document.getElementById('nav-avatar');
+            if (navAvatar) guardAvatar(navAvatar);
 
             try {
                 const res = await fetch('/api/user/me', { credentials: 'include' });
@@ -51,6 +53,7 @@
                 logoutItem.style.display = 'block';
                 loginCta.style.display = 'none';
                 loading.style.display = 'none';
+                showNavProfile(user, avatar.src);
 
                 // auth-settings-bridge.js が参照するグローバル変数をセット
                 window.__authUser = user;
@@ -95,6 +98,38 @@
 
                 window.__authUser = null;
             }
+        }
+
+        /** メニュー内のプロフィール枠（名前・メール・推し日数）を表示する */
+        function showNavProfile(user, avatarSrc) {
+            const box = document.getElementById('nav-auth-info');
+            if (!box) return;
+            const img = document.getElementById('nav-avatar');
+            const name = document.getElementById('nav-display-name');
+            const email = document.getElementById('nav-email');
+            if (img) img.src = avatarSrc;
+            if (name) name.textContent = user.display_name || 'ログイン中';
+            if (email) {
+                email.textContent = user.email || '';
+                email.hidden = !user.email;
+            }
+            renderNavOshiDays(user.oshi_since);
+            const input = document.getElementById('start');
+            if (input) input.addEventListener('change', () => renderNavOshiDays(input.value));
+            box.classList.remove('u-hidden');
+        }
+
+        function renderNavOshiDays(ymd) {
+            const box = document.getElementById('nav-oshi-info');
+            const text = document.getElementById('nav-oshi-days-text');
+            if (!box || !text) return;
+            const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''));
+            const now = new Date();
+            const days = m
+                ? Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(+m[1], m[2] - 1, +m[3])) / 86400000)
+                : -1;
+            if (days >= 0) text.textContent = `推してから ${days.toLocaleString()} 日`;
+            box.classList.toggle('u-hidden', days < 0);
         }
 
         async function updateStatusIndicator() {

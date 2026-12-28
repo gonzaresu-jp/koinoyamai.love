@@ -266,17 +266,17 @@ export function applySequentialFadeIn() {
 // =========================
 function getCurrentFilterSettingsFallback() {
   return {
-    twitcasting: document.getElementById('filter-twitcasting')?.classList.contains('is-on') || false,
-    youtube: document.getElementById('filter-youtube')?.classList.contains('is-on') || false,
-    youtubeCommunity: document.getElementById('filter-youtube-community')?.classList.contains('is-on') || false,
-    fanbox: document.getElementById('filter-fanbox')?.classList.contains('is-on') || false,
-    twitterMain: document.getElementById('filter-twitter-main')?.classList.contains('is-on') || false,
-    twitterSub: document.getElementById('filter-twitter-sub')?.classList.contains('is-on') || false,
-    milestone: document.getElementById('filter-milestone')?.classList.contains('is-on') || false,
-    schedule: document.getElementById('filter-schedule')?.classList.contains('is-on') || false,
-    gipt: document.getElementById('filter-gipt')?.classList.contains('is-on') || false,
-    twitch: document.getElementById('filter-twitch')?.classList.contains('is-on') || false,
-    bilibili: document.getElementById('filter-bilibili')?.classList.contains('is-on') | false,
+    twitcasting: document.getElementById('filter-twitcasting')?.checked || false,
+    youtube: document.getElementById('filter-youtube')?.checked || false,
+    youtubeCommunity: document.getElementById('filter-youtube-community')?.checked || false,
+    fanbox: document.getElementById('filter-fanbox')?.checked || false,
+    twitterMain: document.getElementById('filter-twitter-main')?.checked || false,
+    twitterSub: document.getElementById('filter-twitter-sub')?.checked || false,
+    milestone: document.getElementById('filter-milestone')?.checked || false,
+    schedule: document.getElementById('filter-schedule')?.checked || false,
+    gipt: document.getElementById('filter-gipt')?.checked || false,
+    twitch: document.getElementById('filter-twitch')?.checked || false,
+    bilibili: document.getElementById('filter-bilibili')?.checked || false,
   };
 }
 

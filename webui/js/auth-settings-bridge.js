@@ -164,6 +164,9 @@
       setTimeout(syncCurrentSettingsToServer, 0);
     }, true); // capture で先に受け取る
 
+    // 端末側の保存に失敗して画面を元へ戻したとき（uiController.js）は、戻した状態を送り直す
+    window.addEventListener('platform-settings:reverted', syncCurrentSettingsToServer);
+
     console.log('[auth-bridge] 設定変更フックをインストールしました');
   }
 
@@ -245,16 +248,7 @@
         window.updateOshiDays(oshi_since);
       }
 
-      // #days-to-meet が変わっていなければ自前で計算して更新（フォールバック）
-      const daysEl = document.getElementById('days-to-meet');
-      if (daysEl) {
-        const [year, month, day] = oshi_since.split('-').map(Number);
-        const start = new Date(year, month - 1, day);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const days = Math.floor((today - start) / 86400000);
-        if (days >= 0) daysEl.textContent = days;
-      }
+      // 日数の表示は count-days.js（uiController.js）が change を受けて「N日(X年Yヶ月)」の形で行う
 
       console.log('[auth-bridge] 推し始め日付を反映:', oshi_since);
     } catch (e) {

@@ -66,8 +66,7 @@
 <!-- =====================================================
      CSS / 基本アセット
      ===================================================== -->
-<link rel="preconnect" href="https://img.icons8.com" />
-<link rel="stylesheet" href="/style.min.css?v=6ea9f7170d" />
+<link rel="stylesheet" href="/style.min.css?v=2985eae2d8" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
   data-async-style="1" crossorigin="anonymous" />
 <noscript>
@@ -77,7 +76,7 @@
      DOMContentLoaded 後に適用されるのに、フォントだけ最優先で先取りすると、遅い回線で LCP 画像・必須 CSS と
      帯域を取り合う（2026-12-01 の計測: フォントを外すとトップの Lighthouse Performance 中央値 73 → 80、
      LCP 5.6 秒 → 4.5 秒。定期評価 #185 の改善アクション 3）。フォントは CSS 適用後に必要な分だけ読まれる。 -->
-<link rel="stylesheet" href="./top-card.min.css?v=d70fd64577" /><link rel="stylesheet" href="/css/index.css?v=24ccc10b0d" />
+<link rel="stylesheet" href="./top-card.min.css?v=d910a00dc8" /><link rel="stylesheet" href="/css/index.css?v=24ccc10b0d" />
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
 <link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
@@ -86,7 +85,7 @@
   <link rel="stylesheet" href="/sp.min.css?v=5c98df03e7" media="screen and (max-width: 800px)" />
 </noscript>
 
-<link rel="stylesheet" href="/css/header.css?v=1c9f29157f" />
+<link rel="stylesheet" href="/css/header.css?v=ab131d21c1" />
 
 <script src="/js/deferred-styles.js?v=9bf4bbc06c" defer></script>
 <script src="/js/visit-beacon.js?v=eb1eadd1f3" defer></script>
@@ -107,7 +106,7 @@
          スクリプト
          ===================================================== -->
     <!-- iOS Helper を main.js より先に読み込む -->
-    <script src="/ios-helper.js?v=15ffad78fe" defer></script>
+    <script src="/ios-helper.js?v=80c566cbae" defer></script>
 
     <!-- Fonts: 週間メッセージ/ボイス吹き出し専用の装飾フォント。
          <link> を直書きすると Cloudflare Fonts が約28KBの @font-face を HTML に展開するため、
@@ -167,11 +166,12 @@
             </button>
 
             <!-- ログイン済み時 -->
-            <div class="auth-user-chip u-hidden" id="header-user-chip">
+            <button type="button" class="auth-user-chip u-hidden" id="header-user-chip" data-open-menu="settings"
+                aria-label="アカウントと通知の設定を開く" title="アカウントと通知の設定">
                 <!-- src 属性は未ログイン時に空文字のままだと「不正」（一部ブラウザはページURLの再取得を誘発する）。
                      JS（header-auth.js）がログイン後に設定するため、属性自体を持たない -->
-                <img class="auth-avatar" id="header-avatar" alt="ユーザーアバター" width="28" height="28" />
-            </div>
+                <img class="auth-avatar" id="header-avatar" alt="" width="28" height="28" />
+            </button>
 
             <!-- 読み込み中 -->
             <div class="auth-loading" id="header-auth-loading">
@@ -200,8 +200,6 @@
 
         <div class="nav-panel" id="nav-panel-settings" role="tabpanel" aria-labelledby="nav-tab-settings">
         <ul class="nav-list">
-            <li><button id="btn-send-test">テスト通知を送信</button></li>
-
             <li class="menu-notification-toggle">
                 <!-- 画像切り替えコンテナ -->
                 <div class="toggle-image-container">
@@ -216,6 +214,12 @@
                         <span class="slider" aria-hidden="true"></span>
                     </div>
                 </div>
+            </li>
+
+            <!-- 通知が OFF の間は押せない（uiController.js が切り替え、main.js が結果を表示する） -->
+            <li>
+                <button id="btn-send-test" type="button" aria-describedby="send-test-status" disabled>テスト通知を送信</button>
+                <p id="send-test-status" class="nav-inline-status" role="status">通知を ON にするとテスト送信できます</p>
             </li>
 
             <!-- ナビメニュー内のログイン情報（ログイン済み時のみ表示） -->
@@ -268,22 +272,23 @@
 
                     <div class="platform-name-controls">
                         <div class="subscriber-input-wrapper">
-                            <input id="subscriber-name-input" type="text" class="platform-name-input" aria-label="ユーザー名"
+                            <input id="subscriber-name-input" type="text" class="platform-name-input" aria-label="ユーザー名" aria-describedby="subscriber-name-help"
                                 placeholder="ユーザー名を入力">
 
-                            <img id="subscriber-linked-icon" class="subscriber-linked u-hidden"
-                                src="https://img.icons8.com/?size=100&id=sz8cPVwzLrMP&format=png&color=000000"
-                                alt="連携済みアイコン">
+                            <i id="subscriber-linked-icon" class="fa-solid fa-circle-check subscriber-linked u-hidden"
+                                role="img" aria-label="保存済み" title="保存済み"></i>
                         </div>
 
                         <button id="subscriber-name-submit" class="platform-setting-button">保存</button>
                     </div>
 
+                    <p id="subscriber-name-help" class="nav-help-text">通知の登録を見分けるための名前です（任意）。サイトには公開されません。</p>
+
                     <label for="start" class="platform-name-row">推し始め</label>
                     <input type="date" id="start" name="trip-start" min="2020-01-01" max="2099-12-31"
                         title="推し始めの日付を選択してください" />
 
-                    <div id="subscriber-name-status" class="platform-name-status"></div>
+                    <div id="subscriber-name-status" class="platform-name-status" role="status"></div>
                 </div>
             </li>
 
@@ -292,6 +297,7 @@
 
             <li class="nav-setting-item">
                 <div id="platform-settings">
+                    <p id="platform-settings-status" class="nav-inline-status is-error" role="status"></p>
                     <ul class="platform-settings-list">
                         <li>
                             <button id="toggle-twitcasting" class="platform-setting-button is-on">
@@ -441,7 +447,7 @@
 
 
 <script src="/js/header-menu.js?v=cd6dc96217" defer></script>
-<script src="/js/header-auth.js?v=6a63f410cc" defer></script>
+<script src="/js/header-auth.js?v=f9d065cf89" defer></script>
 <script src="/js/header-jst.js?v=a032088c3f" defer></script>
 <script src="/js/header-app-info.js?v=061624eb23" defer></script>
     </section>
@@ -730,6 +736,7 @@
                                             <button class="view-mode-btn" id="view-btn-month" type="button"
                                                 data-schedule-view="month">月間</button>
                                         </div>
+                                        <button class="week-today-btn" type="button" data-schedule-today hidden>今週に戻る</button>
                                     </div>
 
                                     <button data-schedule-nav="1" class="week-arrow" type="button"
@@ -862,7 +869,7 @@
                 <a href="/mai-room/"><i class="fa-solid fa-door-open" aria-hidden="true"></i>まいちゃんのお部屋</a>
             </nav>
             <!-- JavaScript読み込み -->
-            <script src="./dist/weekly-schedule.min.js?v=cf9f8097d6" defer></script>
+            <script src="./dist/weekly-schedule.min.js?v=518be45a71" defer></script>
             <script src="/js/index-dashboard.js?v=917a8dfb66"></script>
 
             <!-- ✅ section + aria-labelledby（セマンティック改善） -->
@@ -1005,6 +1012,17 @@
                                     <span class="filter-switch">
                                         <input type="checkbox" id="filter-milestone" checked disabled
                                             aria-label="記念日通知 フィルター" role="switch" aria-checked="true">
+                                        <span class="slider"></span>
+                                    </span>
+                                </label>
+                            </li>
+
+                            <li>
+                                <label class="filter-toggle-row" for="filter-schedule">
+                                    <span class="filter-label">スケジュール</span>
+                                    <span class="filter-switch">
+                                        <input type="checkbox" id="filter-schedule" checked disabled
+                                            aria-label="スケジュール フィルター" role="switch" aria-checked="true">
                                         <span class="slider"></span>
                                     </span>
                                 </label>
@@ -1240,8 +1258,8 @@
     <script src="./dist/panel.min.js?v=4384eb3500" defer></script>
     <script src="./dist/ui-misc.min.js?v=3d711de22e" defer></script>
     <script src="./dist/subscribers.min.js?v=b4f26473f2" defer></script>
-    <script type="module" src="./dist/main.bundle.min.js?v=fdf3adf4e2" defer></script>
-    <script src="./dist/auth-settings-bridge.min.js?v=6cbae6dc6e" defer></script>
+    <script type="module" src="./dist/main.bundle.min.js?v=6d26c2ba64" defer></script>
+    <script src="./dist/auth-settings-bridge.min.js?v=a46cf99e18" defer></script>
     <script src="./dist/heatmap.min.js?v=6d96d6a740" defer></script>
     <script src="./dist/notification-stats.min.js?v=9a0dd0d795" defer></script>
     <!-- 配信開始アラームの設定（Android アプリのみ。ブラウザでは JS 側で非表示） -->
@@ -1251,7 +1269,7 @@
     <script src="/js/index-history-tabs.js?v=6d58f9e0f7" defer></script>
 
     <!-- 次の予定（直近の未来予定をAPIから取得、無ければ枠を出さない） -->
-    <script src="/js/index-activities.js?v=76bb4adc1c" defer></script>
+    <script src="/js/index-activities.js?v=df9a92a562" defer></script>
 
 </body>
 

@@ -157,6 +157,8 @@ async function loadWeeklySchedule(containerId = 'weekly-schedule', targetDate = 
   const container = document.getElementById(containerId);
   if (!container) return;
 
+  syncTodayButton();
+
   const dateStr = formatLocalDate(targetDate);
   const cacheKey = containerId + '_' + dateStr;
 
@@ -397,6 +399,9 @@ function ensureScheduleModal() {
   modal = document.createElement('div');
   modal.id = 'user-schedule-modal';
   modal.className = 'user-schedule-modal';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-labelledby', 'usm-title');
   modal.innerHTML = `
     <div class="overlay" data-close-modal="1"></div>
     <div class="content">
@@ -437,7 +442,7 @@ function ensureScheduleModal() {
         <div class="actions">
           <button type="button" class="btn danger u-hidden" id="usm-delete">削除</button>
           <button type="button" class="btn sub" data-close-modal="1">キャンセル</button>
-          <button type="submit" class="btn primary">保存</button>
+          <button type="submit" class="btn primary" id="usm-submit">保存</button>
         </div>
       </form>
     </div>
@@ -449,7 +454,10 @@ function ensureScheduleModal() {
 function openScheduleModal(mode, schedule) {
   const user = window.__authUser;
   if (!user) {
-    alert('ログイン後に編集できます。');
+    if (window.confirm('予定の追加・編集にはログインが必要です。\nGoogle でログインしますか？')
+      && typeof window.headerLoginWithGoogle === 'function') {
+      window.headerLoginWithGoogle();
+    }
     return;
   }
 
@@ -461,6 +469,7 @@ function openScheduleModal(mode, schedule) {
   const urlEl = modal.querySelector('#usm-url');
   const thumbnailUrlEl = modal.querySelector('#usm-thumbnail-url');
   const deleteBtn = modal.querySelector('#usm-delete');
+  const submitBtn = modal.querySelector('#usm-submit');
   const headerTitle = modal.querySelector('#usm-title');
 
   headerTitle.textContent = mode === 'edit' ? '予定を編集' : '予定を追加';
@@ -492,29 +501,51 @@ function openScheduleModal(mode, schedule) {
     };
 
     // テキスト入力と連動
-    thumbnailUrlEl.addEventListener('input', () => {
+    thumbnailUrlEl.oninput = () => {
       const val = thumbnailUrlEl.value.trim();
       thumbPickerEl.querySelectorAll('.usm-thumb-item').forEach((el) => {
         el.classList.toggle('selected', el.dataset.url === val);
       });
-    });
+    };
   }
 
+  let releaseFocus = null;
+  const onKeydown = (e) => {
+    if (e.key === 'Escape') closeHard();
+  };
   const open = () => {
     modal.classList.add('is-open');
     modal.style.display = 'flex';
+    setBusy(false);
+    document.addEventListener('keydown', onKeydown);
+    if (typeof window.maiModalFocus === 'function') {
+      releaseFocus = window.maiModalFocus(modal, { initialFocus: titleEl });
+    } else {
+      titleEl.focus();
+    }
   };
   const closeHard = () => {
     modal.classList.remove('is-open');
     modal.style.display = 'none';
+    document.removeEventListener('keydown', onKeydown);
+    if (releaseFocus) { releaseFocus(); releaseFocus = null; }
+  };
+  // 通信中は保存・削除を押せないようにする（連打で同じ予定が重複登録されるのを防ぐ）
+  let busy = false;
+  const setBusy = (next) => {
+    busy = next;
+    submitBtn.disabled = next;
+    deleteBtn.disabled = next;
+    submitBtn.textContent = next ? '通信中…' : '保存';
   };
   modal.querySelectorAll('[data-close-modal="1"]').forEach((el) => {
     el.onclick = closeHard;
   });
 
   deleteBtn.onclick = async () => {
-    if (mode !== 'edit') return;
+    if (mode !== 'edit' || busy) return;
     if (!window.confirm('この予定を削除しますか？')) return;
+    setBusy(true);
     try {
       const res = await fetch(`/api/user/schedules/${form.dataset.id}`, {
         method: 'DELETE',
@@ -525,16 +556,18 @@ function openScheduleModal(mode, schedule) {
         throw new Error(err.error || '削除に失敗しました');
       }
       closeHard();
-      const targetDate = new Date();
-      targetDate.setDate(targetDate.getDate() + (currentWeekOffset * 7));
-      await loadWeeklySchedule('weekly-schedule', targetDate);
+      await reloadCurrentSchedule();
     } catch (e) {
       alert(e.message || '削除に失敗しました');
+    } finally {
+      setBusy(false);
     }
   };
 
   form.onsubmit = async (ev) => {
     ev.preventDefault();
+    if (busy) return;
+    setBusy(true);
     try {
       const dt = new Date(timeEl.value);
       if (!Number.isFinite(dt.getTime())) {
@@ -567,11 +600,11 @@ function openScheduleModal(mode, schedule) {
         throw new Error(err.error || '保存に失敗しました');
       }
       closeHard();
-      const targetDate = new Date();
-      targetDate.setDate(targetDate.getDate() + (currentWeekOffset * 7));
-      await loadWeeklySchedule('weekly-schedule', targetDate);
+      await reloadCurrentSchedule();
     } catch (e) {
       alert(e.message || '保存に失敗しました');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -612,7 +645,8 @@ function openEventPopup(card) {
   // カード内からデータを読み取る
   const thumbEl = card.querySelector('.event-thumb img');
   const timeEl = card.querySelector('.event-time');
-  const titleEl = card.querySelector('.event-title');
+  // ユーザー予定のカードはタイトルを .schedule-note に出している（renderEventCard）
+  const titleEl = card.querySelector('.event-title, .schedule-note');
 
   const thumbSrc = thumbEl ? thumbEl.src : '';
   const timeHTML = timeEl ? timeEl.innerHTML : '';
@@ -621,6 +655,8 @@ function openEventPopup(card) {
   // ポップアップHTML生成
   const popup = document.createElement('div');
   popup.id = 'event-popup';
+  popup.setAttribute('role', 'dialog');
+  popup.setAttribute('aria-label', titleText || '予定の詳細');
   popup.innerHTML = `
     ${toSafeHttpUrl(thumbSrc) ? `<div class="popup-thumb"><img src="${escapeHtml(toSafeHttpUrl(thumbSrc))}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>` : ''}
     <div class="popup-info">
@@ -676,6 +712,10 @@ function openEventPopup(card) {
   card.classList.add('is-expanded');
   _popupCurrentCard = card;
 }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && _popupCurrentCard) closeEventPopup();
+});
 
 function collapseAllEvents() {
   closeEventPopup();
@@ -849,23 +889,39 @@ function navigateMonth(direction) {
   loadMonthlySchedule('weekly-schedule');
 }
 
-function resetToCurrentWeek() {
-  currentWeekOffset = 0;
-  currentMonthOffset = 0;
-  currentViewMode = 'week';
-  loadWeeklySchedule('weekly-schedule');
+// いま表示している週 / 月を読み直す
+function reloadCurrentSchedule() {
+  if (currentViewMode === 'month') return loadMonthlySchedule('weekly-schedule');
+  const targetDate = new Date();
+  targetDate.setDate(targetDate.getDate() + (currentWeekOffset * 7));
+  return loadWeeklySchedule('weekly-schedule', targetDate);
+}
+
+// 今週 / 今月へ戻る（表示の種類はそのまま）
+function resetToCurrent() {
+  if (currentViewMode === 'month') currentMonthOffset = 0;
+  else currentWeekOffset = 0;
+  reloadCurrentSchedule();
+}
+
+// 「今週 / 今月に戻る」は、別の週・月を見ているときだけ出す
+function syncTodayButton() {
+  const btn = document.querySelector('[data-schedule-today]');
+  if (!btn) return;
+  const isMonth = currentViewMode === 'month';
+  btn.textContent = isMonth ? '今月に戻る' : '今週に戻る';
+  const hide = (isMonth ? currentMonthOffset : currentWeekOffset) === 0;
+  // 押した直後に消えるとフォーカスが迷子になるため、表示の切り替えボタンへ移す
+  if (hide && document.activeElement === btn) {
+    document.getElementById(isMonth ? 'view-btn-month' : 'view-btn-week')?.focus({ preventScroll: true });
+  }
+  btn.hidden = hide;
 }
 
 function enableAutoReload(intervalMinutes = 5) {
   setInterval(() => {
     invalidateEventsSnapshot();
-    if (currentViewMode === 'month') {
-      loadMonthlySchedule('weekly-schedule');
-    } else {
-      const targetDate = new Date();
-      targetDate.setDate(targetDate.getDate() + (currentWeekOffset * 7));
-      loadWeeklySchedule('weekly-schedule', targetDate);
-    }
+    reloadCurrentSchedule();
   }, intervalMinutes * 60 * 1000);
 }
 
@@ -912,6 +968,8 @@ function renderWeeklyMessage(weekMessage) {
 async function loadMonthlySchedule(containerId = 'weekly-schedule') {
   const container = document.getElementById(containerId);
   if (!container) return;
+
+  syncTodayButton();
 
   // 対象月の計算
   const base = new Date();
@@ -1084,6 +1142,9 @@ function renderMonthlyView(container, allDays, schedules, year, month, calStart,
         const delta = parseInt(btn.getAttribute('data-schedule-nav'), 10);
         if (Number.isFinite(delta)) navigateSchedule(delta);
       });
+    });
+    document.querySelectorAll('[data-schedule-today]').forEach((btn) => {
+      btn.addEventListener('click', resetToCurrent);
     });
     document.querySelectorAll('[data-schedule-view]').forEach((btn) => {
       btn.addEventListener('click', () => {

@@ -297,6 +297,7 @@
                                             <button class="view-mode-btn" id="view-btn-month" type="button"
                                                 data-schedule-view="month">月間</button>
                                         </div>
+                                        <button class="week-today-btn" type="button" data-schedule-today hidden>今週に戻る</button>
                                     </div>
 
                                     <button data-schedule-nav="1" class="week-arrow" type="button"
@@ -572,6 +573,17 @@
                                     <span class="filter-switch">
                                         <input type="checkbox" id="filter-milestone" checked disabled
                                             aria-label="記念日通知 フィルター" role="switch" aria-checked="true">
+                                        <span class="slider"></span>
+                                    </span>
+                                </label>
+                            </li>
+
+                            <li>
+                                <label class="filter-toggle-row" for="filter-schedule">
+                                    <span class="filter-label">スケジュール</span>
+                                    <span class="filter-switch">
+                                        <input type="checkbox" id="filter-schedule" checked disabled
+                                            aria-label="スケジュール フィルター" role="switch" aria-checked="true">
                                         <span class="slider"></span>
                                     </span>
                                 </label>

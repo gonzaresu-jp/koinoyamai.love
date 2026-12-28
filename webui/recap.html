@@ -66,8 +66,7 @@
 <!-- =====================================================
      CSS / 基本アセット
      ===================================================== -->
-<link rel="preconnect" href="https://img.icons8.com" />
-<link rel="stylesheet" href="/style.min.css?v=6ea9f7170d" />
+<link rel="stylesheet" href="/style.min.css?v=2985eae2d8" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
   data-async-style="1" crossorigin="anonymous" />
 <noscript>
@@ -86,7 +85,7 @@
   <link rel="stylesheet" href="/sp.min.css?v=5c98df03e7" media="screen and (max-width: 800px)" />
 </noscript>
 
-<link rel="stylesheet" href="/css/header.css?v=1c9f29157f" />
+<link rel="stylesheet" href="/css/header.css?v=ab131d21c1" />
 
 <script src="/js/deferred-styles.js?v=9bf4bbc06c" defer></script>
 <script src="/js/visit-beacon.js?v=eb1eadd1f3" defer></script>
@@ -141,11 +140,12 @@
             </button>
 
             <!-- ログイン済み時 -->
-            <div class="auth-user-chip u-hidden" id="header-user-chip">
+            <button type="button" class="auth-user-chip u-hidden" id="header-user-chip" data-open-menu="settings"
+                aria-label="アカウントと通知の設定を開く" title="アカウントと通知の設定">
                 <!-- src 属性は未ログイン時に空文字のままだと「不正」（一部ブラウザはページURLの再取得を誘発する）。
                      JS（header-auth.js）がログイン後に設定するため、属性自体を持たない -->
-                <img class="auth-avatar" id="header-avatar" alt="ユーザーアバター" width="28" height="28" />
-            </div>
+                <img class="auth-avatar" id="header-avatar" alt="" width="28" height="28" />
+            </button>
 
             <!-- 読み込み中 -->
             <div class="auth-loading" id="header-auth-loading">
@@ -174,8 +174,6 @@
 
         <div class="nav-panel" id="nav-panel-settings" role="tabpanel" aria-labelledby="nav-tab-settings">
         <ul class="nav-list">
-            <li><button id="btn-send-test">テスト通知を送信</button></li>
-
             <li class="menu-notification-toggle">
                 <!-- 画像切り替えコンテナ -->
                 <div class="toggle-image-container">
@@ -190,6 +188,12 @@
                         <span class="slider" aria-hidden="true"></span>
                     </div>
                 </div>
+            </li>
+
+            <!-- 通知が OFF の間は押せない（uiController.js が切り替え、main.js が結果を表示する） -->
+            <li>
+                <button id="btn-send-test" type="button" aria-describedby="send-test-status" disabled>テスト通知を送信</button>
+                <p id="send-test-status" class="nav-inline-status" role="status">通知を ON にするとテスト送信できます</p>
             </li>
 
             <!-- ナビメニュー内のログイン情報（ログイン済み時のみ表示） -->
@@ -242,22 +246,23 @@
 
                     <div class="platform-name-controls">
                         <div class="subscriber-input-wrapper">
-                            <input id="subscriber-name-input" type="text" class="platform-name-input" aria-label="ユーザー名"
+                            <input id="subscriber-name-input" type="text" class="platform-name-input" aria-label="ユーザー名" aria-describedby="subscriber-name-help"
                                 placeholder="ユーザー名を入力">
 
-                            <img id="subscriber-linked-icon" class="subscriber-linked u-hidden"
-                                src="https://img.icons8.com/?size=100&id=sz8cPVwzLrMP&format=png&color=000000"
-                                alt="連携済みアイコン">
+                            <i id="subscriber-linked-icon" class="fa-solid fa-circle-check subscriber-linked u-hidden"
+                                role="img" aria-label="保存済み" title="保存済み"></i>
                         </div>
 
                         <button id="subscriber-name-submit" class="platform-setting-button">保存</button>
                     </div>
 
+                    <p id="subscriber-name-help" class="nav-help-text">通知の登録を見分けるための名前です（任意）。サイトには公開されません。</p>
+
                     <label for="start" class="platform-name-row">推し始め</label>
                     <input type="date" id="start" name="trip-start" min="2020-01-01" max="2099-12-31"
                         title="推し始めの日付を選択してください" />
 
-                    <div id="subscriber-name-status" class="platform-name-status"></div>
+                    <div id="subscriber-name-status" class="platform-name-status" role="status"></div>
                 </div>
             </li>
 
@@ -266,6 +271,7 @@
 
             <li class="nav-setting-item">
                 <div id="platform-settings">
+                    <p id="platform-settings-status" class="nav-inline-status is-error" role="status"></p>
                     <ul class="platform-settings-list">
                         <li>
                             <button id="toggle-twitcasting" class="platform-setting-button is-on">
@@ -415,7 +421,7 @@
 
 
 <script src="/js/header-menu.js?v=cd6dc96217" defer></script>
-<script src="/js/header-auth.js?v=6a63f410cc" defer></script>
+<script src="/js/header-auth.js?v=f9d065cf89" defer></script>
 <script src="/js/header-jst.js?v=a032088c3f" defer></script>
 <script src="/js/header-app-info.js?v=061624eb23" defer></script>
   </div>
@@ -649,7 +655,7 @@
   </div>
 
   <script src="/ios-helper.js" defer></script>
-  <script type="module" src="/dist/main.bundle.min.js?v=fdf3adf4e2" defer></script>
+  <script type="module" src="/dist/main.bundle.min.js?v=6d26c2ba64" defer></script>
   <script src="/js/recap.js?v=3d03135dce" defer></script>
 
 </body>

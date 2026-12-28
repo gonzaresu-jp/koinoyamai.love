@@ -48,6 +48,7 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
       console.log('[Android] updateSettings', platformSettings);
       window.MaiApp.updateSettings(JSON.stringify(platformSettings));
       try { localStorage.setItem('platformSettings', JSON.stringify(platformSettings)); } catch(e){}
+      let serverSaved = true;
       try {
         const androidClientId = window.MaiApp.getAndroidClientId && window.MaiApp.getAndroidClientId();
         if (androidClientId) {
@@ -59,17 +60,19 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
           });
 
           // サーバー側にも設定を反映（通知ON/OFFの実体）
-          await fetch('/api/android/settings', {
+          const res = await fetch('/api/android/settings', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
             body: JSON.stringify({ clientId: androidClientId, settings: platformSettings })
           });
+          serverSaved = res.ok;
         }
       } catch (e) {
         console.warn('[Android] link-user/settings failed', e);
+        serverSaved = false;
       }
-      return true;
+      return serverSaved;
     } catch (e) {
       console.error('Android settings update failed:', e);
       return false;

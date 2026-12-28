@@ -103,20 +103,22 @@ export async function unsubscribePush() {
   }
 }
 
+/**
+ * この端末へテスト通知を送る。結果は画面に出せる形で返す。
+ * @returns {Promise<{ok: boolean, message: string}>}
+ */
 export async function sendTestToMe() {
   if (typeof window !== 'undefined' && window.MaiApp && typeof window.MaiApp.sendTestNotification === 'function') {
     // Androidアプリの場合、通知設定が有効かチェックする
     if (typeof window.MaiApp.isNotificationsEnabled === 'function' && !window.MaiApp.isNotificationsEnabled()) {
-      alert('現在アプリの通知設定がオフになっています。\nテスト通知を受信するには、設定から通知をオンにしてください。');
-      return;
+      return { ok: false, message: 'アプリの通知が OFF になっています。通知を ON にしてから送信してください。' };
     }
     window.MaiApp.sendTestNotification();
-    return;
+    return { ok: true, message: 'テスト通知を送信しました。届くまで少しお待ちください。' };
   }
   const clientId = getClientId();
   if (!clientId) {
-    console.error('Client IDが取得できません。テスト通知を送信できません。');
-    return;
+    return { ok: false, message: '端末の情報を取得できませんでした。ページを再読み込みしてください。' };
   }
 
   try {
@@ -127,12 +129,18 @@ export async function sendTestToMe() {
     });
 
     if (response.ok) {
-      console.log('テスト通知の送信リクエストが成功しました。');
-    } else {
-      const errorText = await response.text();
-      console.error('テスト通知の送信に失敗しました。', response.status, errorText);
+      return { ok: true, message: 'テスト通知を送信しました。届かないときは、端末の通知設定を確認してください。' };
     }
+    console.error('テスト通知の送信に失敗しました。', response.status, await response.text().catch(() => ''));
+    if (response.status === 404) {
+      return { ok: false, message: 'この端末の登録が見つかりません。通知を一度 OFF にして、もう一度 ON にしてください。' };
+    }
+    if (response.status === 429) {
+      return { ok: false, message: '送信回数の上限に達しました。1 分ほど待ってからお試しください。' };
+    }
+    return { ok: false, message: `送信に失敗しました（エラー ${response.status}）。時間をおいてお試しください。` };
   } catch (error) {
     console.error('テスト通知送信時のネットワークエラー:', error);
+    return { ok: false, message: '通信できませんでした。ネットワークを確認してください。' };
   }
 }

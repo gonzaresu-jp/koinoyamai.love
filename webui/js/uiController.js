@@ -60,6 +60,22 @@ export function updateToggleImage() {
   // トップの「通知を ON にする」案内は、通知が ON の間は出さない
   const $cta = document.getElementById("notify-cta");
   if ($cta) $cta.hidden = !!$toggleNotify.checked;
+
+  syncTestButton(!!$toggleNotify.checked);
+}
+
+// テスト通知は通知が ON のときだけ押せる（OFF のまま押しても届かないため）
+function syncTestButton(enabled) {
+  const $btn = document.getElementById("btn-send-test");
+  const $status = document.getElementById("send-test-status");
+  if (!$btn) return;
+  const changed = $btn.dataset.notify !== String(enabled);
+  $btn.dataset.notify = String(enabled);
+  $btn.disabled = !enabled;
+  if ($status && changed) {
+    $status.classList.remove("is-success", "is-error");
+    $status.textContent = enabled ? "" : "通知を ON にするとテスト送信できます";
+  }
 }
 
 export function updatePlatformSettingsVisibility(isChecked) {
@@ -372,6 +388,15 @@ function initHamburgerMenu() {
 // プラットフォーム設定（ボタン）
 // - header が後挿入でも動くよう「デリゲーション」
 // =========================
+// 保存に失敗したとき、端末に残した設定も画面（元に戻した状態）に合わせる
+function restoreLocalPlatformSettings() {
+  const json = JSON.stringify(getPlatformSettings());
+  try { localStorage.setItem("platformSettings", json); } catch { /* 保存できない環境では何もしない */ }
+  if (isAndroidApp()) {
+    try { window.MaiApp.updateSettings(json); } catch (e) { console.warn("[platform-settings] revert error", e); }
+  }
+}
+
 export function initPlatformSettingsUI($toggleNotify) {
   // 互換：呼び出し側が渡してこなくても取れるようにする
   const notifyToggle = document.getElementById("toggle-notify");
@@ -382,21 +407,41 @@ export function initPlatformSettingsUI($toggleNotify) {
 
   document.addEventListener("click", async (e) => {
     const btn = e.target?.closest?.("#platform-settings > .platform-settings-list > li > button.platform-setting-button");
-    if (!btn) return;
+    if (!btn || btn.dataset.saving === "1") return;
 
     // UI 切り替え
-    btn.classList.toggle("is-on");
-    const prefix = safeTextPrefix(btn.textContent);
-    btn.textContent = `${prefix}: ${btn.classList.contains("is-on") ? "ON" : "OFF"}`;
+    const setButton = (isOn) => {
+      btn.classList.toggle("is-on", isOn);
+      btn.textContent = `${safeTextPrefix(btn.textContent)}: ${isOn ? "ON" : "OFF"}`;
+    };
+    const wasOn = btn.classList.contains("is-on");
+    const $saveStatus = document.getElementById("platform-settings-status");
+    if ($saveStatus) $saveStatus.textContent = "";
+    setButton(!wasOn);
 
     // 保存（通知ON時のみサーバー保存、というあなたの仕様を踏襲）
     try {
       const nt = notifyToggle || document.getElementById("toggle-notify");
       if (nt?.checked) {
-        await savePlatformSettings();
+        btn.dataset.saving = "1";
+        const saved = await savePlatformSettings();
+        if (!saved) {
+          // 保存できていないのに切り替わって見えると誤解を招くため、元の状態へ戻して知らせる
+          setButton(wasOn);
+          restoreLocalPlatformSettings();
+          if ($saveStatus) {
+            $saveStatus.textContent = `${safeTextPrefix(btn.textContent)} の設定を保存できませんでした。元に戻したので、時間をおいてもう一度お試しください。`;
+            // 下の方のボタンを押したときも見えるようにする
+            $saveStatus.scrollIntoView({ block: "nearest" });
+          }
+          // ログイン中のアカウント側（auth-settings-bridge.js）にも元の状態を送り直す
+          window.dispatchEvent(new CustomEvent("platform-settings:reverted"));
+        }
       }
     } catch (err) {
       console.error("[platform-settings] save error", err);
+    } finally {
+      delete btn.dataset.saving;
     }
 
     // フィルター連動（既存仕様）
@@ -408,7 +453,7 @@ export function initPlatformSettingsUI($toggleNotify) {
         typeof window.applyLogFiltering === "function"
       ) {
         const syncButton = document.getElementById("filter-sync-notification");
-        if (syncButton?.classList.contains("is-on")) {
+        if (syncButton?.checked) {
           const synced = window.syncFilterWithNotificationSettings();
           window.applyFilterSettingsToUI(synced);
           window.saveFilterSettings(synced);

@@ -154,7 +154,17 @@
         border-radius: 999px;
         background: rgba(177, 30, 124, 0.07);
         border: 1px solid rgba(177, 30, 124, 0.22);
-        cursor: default;
+        cursor: pointer;
+        transition: background-color 0.18s ease;
+    }
+
+    .auth-user-chip:hover {
+        background: rgba(177, 30, 124, 0.16);
+    }
+
+    .auth-user-chip:focus-visible {
+        outline: 2px solid var(--color-primary, #B11E7C);
+        outline-offset: 2px;
     }
 
     .auth-avatar {
@@ -677,4 +687,53 @@
         font-weight: 700;
         line-height: 1.5;
         pointer-events: none;
+    }
+
+    /* メニュー内の短い結果表示・補足 */
+    .nav-inline-status,
+    .nav-help-text {
+        margin: 0;
+        padding: 0 20px 12px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        line-height: 1.6;
+        color: #6b5f78;
+    }
+
+    .nav-inline-status:empty {
+        display: none;
+    }
+
+    .nav-inline-status.is-success {
+        color: var(--color-primary, #B11E7C);
+    }
+
+    .nav-inline-status.is-error {
+        color: #b3261e;
+    }
+
+    #platform-settings-status {
+        padding: 8px 20px;
+    }
+
+    .nav-list button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+    .nav-list button:disabled:hover {
+        padding-left: 20px;
+        background: none;
+        color: inherit;
+    }
+
+    /* 幅の狭い端末で「保存」がメニューの外へはみ出さないようにする */
+    .platform-name-controls .subscriber-input-wrapper {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding-right: 12px;
+    }
+
+    .platform-name-controls #subscriber-name-submit {
+        flex: 0 0 auto;
     }

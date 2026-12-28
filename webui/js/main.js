@@ -344,9 +344,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if ($btnSendTest) {
     $btnSendTest.addEventListener('click', async () => {
+      const $testStatus = document.getElementById('send-test-status');
+      const show = (message, state) => {
+        if (!$testStatus) return;
+        $testStatus.classList.toggle('is-success', state === 'success');
+        $testStatus.classList.toggle('is-error', state === 'error');
+        $testStatus.textContent = message;
+      };
       $btnSendTest.disabled = true;
-      await sendTestToMe();
-      $btnSendTest.disabled = false;
+      show('送信中…', '');
+      try {
+        const result = await sendTestToMe();
+        show(result.message, result.ok ? 'success' : 'error');
+      } finally {
+        $btnSendTest.disabled = !!$toggleNotify && !$toggleNotify.checked;
+      }
     });
   }
 

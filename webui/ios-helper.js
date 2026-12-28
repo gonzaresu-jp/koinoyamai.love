@@ -9,7 +9,9 @@ class IOSHelper {
 
     // iOS検出
     detectIOS() {
-        return /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+        if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream) return true;
+        // iPadOS 13 以降の Safari は Mac を名乗る。タッチできる Mac は無いので、それで見分ける
+        return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
     }
 
     // PWAモード（ホーム画面から起動）検出
@@ -55,13 +57,14 @@ class IOSHelper {
 
     // インストールガイドを表示
     showInstallGuide() {
+        if (document.getElementById('ios-notification-guide')) return;
         const guideHTML = `
             <div id="ios-notification-guide" class="ios-guide-overlay">
-                <div class="ios-guide-modal">
-                    <h2 class="ios-guide-title">iOS通知設定ガイド</h2>
+                <div class="ios-guide-modal" role="dialog" aria-modal="true" aria-labelledby="ios-guide-title">
+                    <h2 class="ios-guide-title" id="ios-guide-title">iOS通知設定ガイド</h2>
                     
                     <div class="ios-guide-steps">
-                        <p><strong>ステップ1:</strong> Safariの共有ボタン <span class="ios-guide-share-icon">⎙</span> をタップ</p>
+                        <p><strong>ステップ1:</strong> Safariの共有ボタン <i class="fa-solid fa-arrow-up-from-bracket ios-guide-share-icon" aria-hidden="true"></i> をタップ</p>
                         <p><strong>ステップ2:</strong> 「ホーム画面に追加」を選択</p>
                         <p><strong>ステップ3:</strong> 「追加」をタップしてインストール</p>
                         <p><strong>ステップ4:</strong> ホーム画面のアイコンからアプリを開く</p>
@@ -72,11 +75,11 @@ class IOSHelper {
                     
                     <div class="ios-guide-note">
                         <p class="ios-guide-note-text">
-                            ⚠️ <strong>重要:</strong> iOSでは、ホーム画面に追加したアプリからのみ通知を受け取れます。Safariブラウザからは通知を受け取れません。
+                            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <strong>重要:</strong> iOSでは、ホーム画面に追加したアプリからのみ通知を受け取れます。Safariブラウザからは通知を受け取れません。
                         </p>
                     </div>
                     
-                    <button id="ios-guide-close" class="ios-guide-close">
+                    <button id="ios-guide-close" type="button" class="ios-guide-close">
                         閉じる
                     </button>
                 </div>
@@ -88,12 +91,21 @@ class IOSHelper {
         document.body.appendChild(guideEl);
 
         const closeBtn = document.getElementById('ios-guide-close');
-        if (closeBtn) {
-            closeBtn.addEventListener('click', () => {
-                guideEl.remove();
-                localStorage.setItem('ios-guide-shown', 'true');
-            });
-        }
+        const overlayEl = document.getElementById('ios-notification-guide');
+        const release = typeof window.maiModalFocus === 'function'
+            ? window.maiModalFocus(overlayEl.querySelector('.ios-guide-modal'), { initialFocus: closeBtn })
+            : null;
+        const onKeydown = (e) => { if (e.key === 'Escape') close(); };
+        const close = () => {
+            document.removeEventListener('keydown', onKeydown);
+            guideEl.remove();
+            localStorage.setItem('ios-guide-shown', 'true');
+            if (release) release();
+        };
+        document.addEventListener('keydown', onKeydown);
+        closeBtn.addEventListener('click', close);
+        // 背景（モーダルの外側）を押したら閉じる
+        overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) close(); });
     }
 
     // 通知がブロックされている場合の案内
@@ -108,7 +120,7 @@ class IOSHelper {
         const warningHTML = `
             <div class="ios-guide-error">
                 <p class="ios-guide-error-text">
-                    <strong>⚠️ 通知がブロックされています</strong><br>
+                    <strong><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> 通知がブロックされています</strong><br>
                     iOSの設定アプリ → このアプリ → 通知 から通知を許可してください。
                 </p>
             </div>

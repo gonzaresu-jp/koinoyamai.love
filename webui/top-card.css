@@ -2378,3 +2378,60 @@
     font-size: 0.88rem;
   }
 }
+
+/* 週間 / 月間の切り替えと「今週に戻る」（weekly-schedule.js が表示を切り替える） */
+.week-mode-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.view-mode-btn {
+  white-space: nowrap;
+}
+
+.week-today-btn {
+  min-height: 36px;
+  padding: 4px 14px;
+  border: 1px solid rgba(177, 30, 124, 0.3);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.week-today-btn[hidden] {
+  display: none;
+}
+
+.week-today-btn:hover {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.week-today-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.user-schedule-modal .btn:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+@media (max-width: 800px) {
+  .week-today-btn {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 400px) {
+  .view-mode-btn {
+    padding: 5px 10px;
+  }
+}
