@@ -15,7 +15,7 @@
 //
 // エラー分類:
 //   fatalConfig    401/403/404/410。モデル廃止・不存在・認証エラー。リトライしても直らない
-//   dailyExhausted 日次枠の枯渇（CF neurons / Groq TPD）。翌日まで回復しない
+//   dailyExhausted 日次枠の枯渇（CF neurons / Groq TPD・RPD）。翌日まで回復しない
 //   rateLimit      429（分間制限等）。retry-after を尊重して待てば回復する
 //   transient      408/5xx/ネットワーク/タイムアウト。指数バックオフでリトライ
 //   clientError    その他 4xx。リクエスト自体の問題で、既定ではリトライも切替もしない

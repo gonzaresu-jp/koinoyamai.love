@@ -30,7 +30,27 @@ let successChunks = 0; // 成功チャンク数（同上）
 let groqExhaustedDay = null; // Groq 日次枠（RPD/TPD）を使い切った UTC 日付
 let stopReason = null; // 正常終了理由（dailyExhausted / runtimeLimit）。embed まで実行して終わる
 const WAIT_NEXT_DAY = process.env.MINUTES_WAIT_NEXT_DAY === "1"; // 翌日待機継続は opt-in
-const MAX_RUNTIME_MS = parseInt(process.env.MINUTES_MAX_RUNTIME_MS || String(20 * 60 * 60 * 1000), 10); // 既定20時間
+const DEFAULT_MAX_RUNTIME_MS = 20 * 60 * 60 * 1000; // 既定20時間
+// MINUTES_MAX_RUNTIME_MS の厳密整数パース。
+// - 未設定・空文字: 既定20時間（DEFAULT_MAX_RUNTIME_MS）
+// - 非負整数（/^\d+$/ かつ安全な整数）: その値を採用（0 は実行時間上限の無効化として扱う）
+// - 負値・小数・単位付き（例: "20h"）・空白・非数値などの不正値:
+//   警告を出して既定20時間へフォールバックする（無効化したい場合は負値ではなく 0 を明示指定する）
+function parseMaxRuntimeMs(raw) {
+  if (raw === undefined || raw === null || raw === "") return DEFAULT_MAX_RUNTIME_MS;
+  const str = String(raw);
+  if (!/^\d+$/.test(str)) {
+    console.warn(`[runtime] MINUTES_MAX_RUNTIME_MS="${str}" は不正な値のため既定値(${fmtDuration(DEFAULT_MAX_RUNTIME_MS)})を使用します（上限を無効化するには 0 を指定）`);
+    return DEFAULT_MAX_RUNTIME_MS;
+  }
+  const ms = Number(str);
+  if (!Number.isSafeInteger(ms)) {
+    console.warn(`[runtime] MINUTES_MAX_RUNTIME_MS="${str}" は安全な整数範囲外のため既定値(${fmtDuration(DEFAULT_MAX_RUNTIME_MS)})を使用します`);
+    return DEFAULT_MAX_RUNTIME_MS;
+  }
+  return ms;
+}
+const MAX_RUNTIME_MS = parseMaxRuntimeMs(process.env.MINUTES_MAX_RUNTIME_MS);
 const startedAt = Date.now();
 function runtimeExceeded() { return MAX_RUNTIME_MS > 0 && Date.now() - startedAt >= MAX_RUNTIME_MS; }
 function groqExhaustedToday() { return groqExhaustedDay === NEURON_STATE_DAY(); }
@@ -46,13 +66,14 @@ const PACE_MS = parseInt(process.env.MINUTES_PACE_MS || "60000", 10); // 成功�
 const MAX_TOKENS = parseInt(process.env.MINUTES_MAX_TOKENS || "900", 10); // 1回の出力が毎分枠(OTPM 1000)を超えない既定値
 // --- Cloudflare Workers AI 日次無料枠(Neurons)管理 ----------------------------------
 // Workers AI は USD $0.011 / 1,000 neurons、無料枠は 10,000 neurons/日 (UTC 00:00 リセット)。
-// 使い切ったら Groq 予備経路へ自動切替（Groqキー未設定なら従来どおり翌日まで待機）。
+// 使い切ったら Groq 予備経路へ自動切替（両経路とも枯渇した場合は既定で embed まで実行して
+// 正常終了し次回 cron で再開。MINUTES_WAIT_NEXT_DAY=1 で翌日まで待機継続）。
 // --force-free-tier で無料枠を無視する。
 const NEURON_BUDGET = Math.min(
   parseFloat(process.env.CF_NEURON_BUDGET || "9500"), // 既定: 無料枠10,000のうち安全マージン込み
   10000
 );
-const NEURON_STATE_FILE = path.join(__dirname, "../..", "tmp", "minutes_neurons_state.json");
+const NEURON_STATE_FILE = process.env.MINUTES_NEURON_STATE_FILE || path.join(__dirname, "../..", "tmp", "minutes_neurons_state.json");
 const NEURON_STATE_DAY = () => new Date().toISOString().slice(0, 10); // UTC日付
 let neuronState = { day: NEURON_STATE_DAY(), used: 0 };
 function loadNeuronState() {
@@ -111,33 +132,45 @@ async function ensureNeurons() {
   if (neuronState.day !== NEURON_STATE_DAY()) neuronState = loadNeuronState();
   if (cfDisabled) {
     // 設定エラーで無効化された CF には予算が戻っても戻らない（モデル廃止は日跨ぎで直らない）
-    if (GROQ_API_KEY) { provider = "groq"; return; }
-    throw new Error("Cloudflare 経路が設定エラーで無効化され、Groq 予備経路も使えません");
-  }
-  if (neuronsLeft() > 0) {
+    if (!GROQ_API_KEY) {
+      throw new Error("Cloudflare 経路が設定エラーで無効化され、Groq 予備経路も使えません");
+    }
+    if (!groqExhaustedToday()) {
+      provider = "groq";
+      return;
+    }
+    // Groq も日次枠を使い切っている場合は CF 復帰判定を踏まず、下の停止／翌日待機分岐へ落とす
+  } else if (neuronsLeft() > 0) {
     if (provider !== "cloudflare") {
       provider = "cloudflare";
       console.log(`[provider] Cloudflare 予算が利用可能 → CF に戻す (model=${MODEL})`);
     }
     return;
-  }
-  if (GROQ_API_KEY && !groqExhaustedToday()) {
+  } else if (GROQ_API_KEY && !groqExhaustedToday()) {
     if (provider !== "groq") {
       provider = "groq";
       console.log(`[provider] CF 日次予算切れ → Groq 予備経路に切替 (model=${GROQ_MODEL})`);
     }
     return;
   }
-  // 両経路の日次枠が尽きた。翌日まで待機し続けると数日走り続けて
+  // 利用可能な経路の日次枠が尽きた。翌日まで待機し続けると数日走り続けて
   // 毎朝の cron を塞ぐため、既定では正常終了して次回 cron に回す。
   if (!WAIT_NEXT_DAY) {
     if (!stopReason) {
       stopReason = "dailyExhausted";
-      console.log("[provider] 両経路の日次枠を使い切ったため、embed まで実行して正常終了します（次回 cron で再開）");
+      console.log("[provider] 利用可能な経路の日次枠を使い切ったため、embed まで実行して正常終了します（次回 cron で再開）");
     }
     return;
   }
   await waitUntilNextUtcDay();
+  if (!cfDisabled && neuronsLeft() > 0) {
+    if (provider !== "cloudflare") {
+      provider = "cloudflare";
+      console.log(`[provider] UTC 日跨ぎ待機後に Cloudflare へ戻す (model=${MODEL})`);
+    }
+  } else if (GROQ_API_KEY && !groqExhaustedToday()) {
+    provider = "groq";
+  }
 }
 
 function fmtJst(ms) {
@@ -533,7 +566,7 @@ async function main() {
     // 直列→並列実行(小並列)
     let index = 0;
     let droppedChunks = 0;
-    const generated = new Array(chunks.length);
+    const generated = new Array(chunks.length).fill(null);
     const worker = async () => {
       while (index < chunks.length && !abortError && !stopReason) {
         const ci = index++;
@@ -560,7 +593,7 @@ async function main() {
             }
             // 429（レート制限）はヘッダ指示／指数バックオフで間隔を空けてリトライ
             const is429 = /429|quota|rate.?limit/i.test(e.message);
-            if (e.groqDailyExhausted || /tokens per day|requests per day|\bTPD\b|\bRPD\b/i.test(e.message)) {
+            if (e.groqDailyExhausted || (provider === "groq" && /tokens per day|requests per day|\bTPD\b|\bRPD\b/i.test(e.message))) {
               // Groq 日次枠枯渇。既定では待機し続けず正常終了し、次回 cron で再開する。
               // CF 予算が残っていれば ensureNeurons が CF に戻すため、その場合だけ続行。
               groqExhaustedDay = NEURON_STATE_DAY();
@@ -570,6 +603,7 @@ async function main() {
             } else if (e.cfDailyExhausted || /daily free allocation|used up your daily/i.test(e.message)) {
               // CF 日次枯渇: summarize 側で状態を満杯にしてあるため ensureNeurons が即 Groq へ切り替える
               await ensureNeurons();
+              if (stopReason) break;
               await sleepMs(5000);
             } else if (is429) {
               await sleepMs(e.retryAfterMs || 30000 + Math.floor(Math.random() * 8000));
@@ -608,8 +642,8 @@ async function main() {
     const workers = Array.from({ length: CONCURRENCY }, worker);
     await Promise.all(workers);
     if (abortError) throw abortError; // マーカー記録も embed フェーズも行わず異常終了する
-    // 全チャンク成功時のみ要約を一括置換（ドロップ1つでも旧要約を保持する）。
-    if (droppedChunks === 0 && generated.every(Boolean)) {
+    // 全チャンク成功時のみ要約を一括置換（ドロップや途中停止時は旧要約を保持する）。
+    if (!stopReason && droppedChunks === 0 && generated.every(Boolean)) {
       const inserted = await replaceVideoMinutes(db, { videoId, chunks, results: generated, title, streamDateJst, url });
       totalItems += inserted;
       console.log(`done: ${videoId} (${chunks.length} chunks, ${inserted} items)`);
@@ -629,4 +663,13 @@ async function main() {
   db.close();
 }
 
-main().catch(e => { console.error(e); process.exit(1); });
+if (require.main === module) {
+  main().catch(e => { console.error(e); process.exit(1); });
+}
+
+module.exports = {
+  main,
+  ensureNeurons,
+  parseMaxRuntimeMs,
+  DEFAULT_MAX_RUNTIME_MS,
+};
