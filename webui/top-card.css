@@ -1957,6 +1957,7 @@
 #next-event { display: none; }
 #next-event.show { display: flex; }
 #next-event.ne-card {
+  position: relative; z-index: 3; /* カルーセル透明層のはみ出しによるタップ奪取対策(.log-sectionと同対策) */
   align-items: center; gap: 14px; text-decoration: none; color: var(--color-text, #2c2c3e);
   margin: 0 0 18px; padding: 12px 14px; max-width: none; width: 100%; border-radius: 14px;
   background: rgba(255, 255, 255, 0.88);
