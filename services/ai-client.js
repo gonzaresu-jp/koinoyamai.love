@@ -28,7 +28,7 @@
 const aiQuota = require('./ai-quota');
 
 const FATAL_STATUSES = [401, 403, 404, 410];
-const DAILY_EXHAUSTED_RE = /daily free allocation|used up your daily|tokens per day|\bTPD\b/i;
+const DAILY_EXHAUSTED_RE = /daily free allocation|used up your daily|tokens per day|requests per day|\bTPD\b|\bRPD\b/i;
 const DEFAULT_FALLBACK_ON = ['fatalConfig', 'dailyExhausted', 'rateLimit'];
 const RETRYABLE = ['transient', 'rateLimit'];
 
