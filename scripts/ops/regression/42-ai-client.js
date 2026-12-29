@@ -166,6 +166,7 @@ module.exports = {
     // --- 分類ヘルパー単体 ---
     ok("classify: 410=fatalConfig", ai.classifyHttpError(410, "") === "fatalConfig");
     ok("classify: 429+TPD=dailyExhausted", ai.classifyHttpError(429, "tokens per day limit") === "dailyExhausted");
+    ok("classify: 429+RPD=dailyExhausted", ai.classifyHttpError(429, "Rate limit reached for model `qwen/qwen3.8-27b` on requests per day (RPD): Limit 100, Used 100") === "dailyExhausted");
     ok("classify: 429=rateLimit", ai.classifyHttpError(429, "slow down") === "rateLimit");
     ok("classify: 503=transient", ai.classifyHttpError(503, "") === "transient");
     ok("parseRetryAfterMs: Groq形式", ai.parseRetryAfterMs({ get: () => "1m30s" }) === 90000);

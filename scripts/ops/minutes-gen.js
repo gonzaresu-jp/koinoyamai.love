@@ -27,6 +27,13 @@ let cfDisabled = false; // CF が設定エラー(モデル廃止等)を返した
 let abortError = null; // 設定エラー等で実行全体を止める理由（embed フェーズにも進まない）
 let droppedTotal = 0; // 実行全体のドロップ数（開始直後の全滅検知用）
 let successChunks = 0; // 成功チャンク数（同上）
+let groqExhaustedDay = null; // Groq 日次枠（RPD/TPD）を使い切った UTC 日付
+let stopReason = null; // 正常終了理由（dailyExhausted / runtimeLimit）。embed まで実行して終わる
+const WAIT_NEXT_DAY = process.env.MINUTES_WAIT_NEXT_DAY === "1"; // 翌日待機継続は opt-in
+const MAX_RUNTIME_MS = parseInt(process.env.MINUTES_MAX_RUNTIME_MS || String(20 * 60 * 60 * 1000), 10); // 既定20時間
+const startedAt = Date.now();
+function runtimeExceeded() { return MAX_RUNTIME_MS > 0 && Date.now() - startedAt >= MAX_RUNTIME_MS; }
+function groqExhaustedToday() { return groqExhaustedDay === NEURON_STATE_DAY(); }
 function activeCfg() {
   if (provider === "groq") return { name: "groq", url: GROQ_API_URL, key: GROQ_API_KEY, model: GROQ_MODEL };
   return { name: "cloudflare", url: API_URL, key: API_KEY, model: MODEL };
@@ -114,10 +121,19 @@ async function ensureNeurons() {
     }
     return;
   }
-  if (GROQ_API_KEY) {
+  if (GROQ_API_KEY && !groqExhaustedToday()) {
     if (provider !== "groq") {
       provider = "groq";
       console.log(`[provider] CF 日次予算切れ → Groq 予備経路に切替 (model=${GROQ_MODEL})`);
+    }
+    return;
+  }
+  // 両経路の日次枠が尽きた。翌日まで待機し続けると数日走り続けて
+  // 毎朝の cron を塞ぐため、既定では正常終了して次回 cron に回す。
+  if (!WAIT_NEXT_DAY) {
+    if (!stopReason) {
+      stopReason = "dailyExhausted";
+      console.log("[provider] 両経路の日次枠を使い切ったため、embed まで実行して正常終了します（次回 cron で再開）");
     }
     return;
   }
@@ -215,7 +231,12 @@ async function summarize(chunk) {
       // モデル廃止(410)等の設定エラーはリトライしても直らない。neurons を消費しないため
       // 予算切れ切替も踏まず、放置すると全チャンクを数日かけてドロップし続ける
       // （2026-12-05〜11: 11,689チャンク・items=0・embedで全コア占有）。
-      if (e.cfDailyExhausted || e.fatalConfig) break; // リトライせず即終了 → 呼び出し側が経路を切り替える
+      if (e.classification === "dailyExhausted" && cfg.name === "groq") {
+        e.groqDailyExhausted = true;
+        groqExhaustedDay = NEURON_STATE_DAY();
+        console.error("[groq] 日次枠（RPD/TPD）を使い切りました → 以降この UTC 日は Groq を使わない");
+      }
+      if (e.cfDailyExhausted || e.groqDailyExhausted || e.fatalConfig) break; // リトライせず即終了 → 呼び出し側が経路を切り替える
       const is429 = e.classification === "rateLimit" || e.classification === "dailyExhausted";
       if (is429) {
         // 毎分レート制限はヘッダの指示を尊重、無ければ指数バックオフ（20/40/80秒＋ジッター）
@@ -230,6 +251,7 @@ async function summarize(chunk) {
   if (lastErr) {
     finalErr.retryAfterMs = lastErr.retryAfterMs;
     finalErr.cfDailyExhausted = lastErr.cfDailyExhausted;
+    finalErr.groqDailyExhausted = lastErr.groqDailyExhausted;
     finalErr.fatalConfig = lastErr.fatalConfig;
     finalErr.status = lastErr.status;
     finalErr.classification = lastErr.classification;
@@ -468,6 +490,12 @@ async function main() {
 
   let totalChunks = 0, totalItems = 0, skipped = 0;
   for (const t of targets) {
+    if (stopReason) break;
+    if (runtimeExceeded()) {
+      stopReason = "runtimeLimit";
+      console.log(`[runtime] 実行時間上限（${fmtDuration(MAX_RUNTIME_MS)}）に達したため、embed まで実行して正常終了します（次回 cron で再開）`);
+      break;
+    }
     const videoId = t.video_id;
     const noTr = await dbGet(db,
       `SELECT checked_at FROM minutes_no_transcript WHERE video_id=? AND checked_at > datetime('now', ?)`,
@@ -507,13 +535,14 @@ async function main() {
     let droppedChunks = 0;
     const generated = new Array(chunks.length);
     const worker = async () => {
-      while (index < chunks.length && !abortError) {
+      while (index < chunks.length && !abortError && !stopReason) {
         const ci = index++;
         const chunk = chunks[ci];
         let attempt = 0;
-        while (attempt < 2 && !abortError) {
+        while (attempt < 2 && !abortError && !stopReason) {
           try {
             await ensureNeurons();
+            if (stopReason) break;
             const parsed = await summarize(chunk);
             const { section, items } = normalizeResult(parsed, chunk);
             generated[ci] = { section, items };
@@ -531,10 +560,13 @@ async function main() {
             }
             // 429（レート制限）はヘッダ指示／指数バックオフで間隔を空けてリトライ
             const is429 = /429|quota|rate.?limit/i.test(e.message);
-            if (/tokens per day|TPD/i.test(e.message)) {
-              // Groq 日次TPD枯渇は翌UTC 00:15（≒JST 09:15）まで待機してから続行。
-              // 枯渇中に進めると全チャンクをドロップするだけなので待つ。
-              await waitUntilNextUtcDay();
+            if (e.groqDailyExhausted || /tokens per day|requests per day|\bTPD\b|\bRPD\b/i.test(e.message)) {
+              // Groq 日次枠枯渇。既定では待機し続けず正常終了し、次回 cron で再開する。
+              // CF 予算が残っていれば ensureNeurons が CF に戻すため、その場合だけ続行。
+              groqExhaustedDay = NEURON_STATE_DAY();
+              await ensureNeurons();
+              if (stopReason) break;
+              await sleepMs(5000);
             } else if (e.cfDailyExhausted || /daily free allocation|used up your daily/i.test(e.message)) {
               // CF 日次枯渇: summarize 側で状態を満杯にしてあるため ensureNeurons が即 Groq へ切り替える
               await ensureNeurons();
@@ -545,8 +577,9 @@ async function main() {
               await sleepMs(3000);
             }
             attempt++;
-            if (attempt < 2) continue;
+            if (attempt < 2 || stopReason) continue;
             await ensureNeurons();
+            if (stopReason) break;
             let retryErr = null;
             const retryParsed = await summarize(chunk).catch(err => { retryErr = err; return null; });
             if (retryParsed) {
@@ -558,7 +591,9 @@ async function main() {
               droppedChunks++;
               droppedTotal++;
               console.error(`  chunk ${ci} dropped`);
-              if (retryErr?.fatalConfig) {
+              if (retryErr?.groqDailyExhausted || retryErr?.cfDailyExhausted) {
+                await ensureNeurons(); // 両経路枯渇なら stopReason が立つ
+              } else if (retryErr?.fatalConfig) {
                 handleFatalConfig(retryErr);
               } else if (successChunks === 0 && droppedTotal >= 10 && !abortError) {
                 // 設定エラー以外の未知の障害でも、開始直後から全滅していたら数日回さず止める
@@ -579,11 +614,11 @@ async function main() {
       totalItems += inserted;
       console.log(`done: ${videoId} (${chunks.length} chunks, ${inserted} items)`);
     } else {
-      console.log(`done (partial): ${videoId} (${chunks.length} chunks, ${droppedChunks} dropped → マーカー未記録・次回再処理)`);
+      console.log(`done (partial): ${videoId} (${chunks.length} chunks, ${droppedChunks} dropped${stopReason ? `, stop=${stopReason}` : ""} → マーカー未記録・次回再処理)`);
     }
   }
 
-  console.log(`\n=== SUMMARY: chunks=${totalChunks} items=${totalItems} skipped=${skipped}`);
+  console.log(`\n=== SUMMARY: chunks=${totalChunks} items=${totalItems} skipped=${skipped}${stopReason ? ` stop=${stopReason}` : ""}`);
 
   if (args.embed) {
     const { embedMinutes } = require("../../services/minutes-sync");
