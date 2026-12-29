@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # minutes-gen-cron.sh - 要約自動生成 (Cloudflare Workers AI 無料枠)
 # - flock で多重起動防止 (毎日 cron が叩いても稼働中のプロセスがあればスキップ)
-# - 無料枠 9500 neurons/日を使い切ったら翌日 UTC 00:15(=JST 09:15) まで自動待機し継続
-# - cron は再始動 watchdog の役割: プロセスが落ちていれば翌朝に立ち上がり、既生成分はスキップして続行
+# - 無料枠 9500 neurons/日を使い切ったら Groq 予備経路へ自動切替し、利用可能な全経路の日次枠枯渇や
+#   実行時間上限(既定20時間)到達時は embed まで実行して正常終了（翌日待機継続は MINUTES_WAIT_NEXT_DAY=1）
+# - cron は毎朝起動し、既生成分はスキップして未処理分から続行する
 # - ログは logs/minutes-gen-YYYYMMDD.log に日別追記
 #
 # node は明示指定する: cron の PATH は /usr/bin/node（Node v18 = EOL）を掴むため
