@@ -165,7 +165,8 @@
 }
 
 /* 主要ページへの近道 */
-.quick-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 18px; }
+/* カルーセル内側の透明層(.stats-carousel-inner)が下方向にはみ出してタップを奪うため前面化(.log-sectionと同対策) */
+.quick-links { position: relative; z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 18px; }
 .quick-links a {
   display: inline-flex;
   align-items: center;
