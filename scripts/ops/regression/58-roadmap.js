@@ -71,6 +71,14 @@ module.exports = {
     ok("通常のコメントは中身ごと除く", plain === "見える", plain);
     const unclosed = excerptFromBody("見える<!--まだ終わらない -->途中には残さない<!--まだ");
     ok("未終了コメントでも <!-- と --> を残さない", unclosed === "見える途中には残さないまだ" && !unclosed.includes("<!--") && !unclosed.includes("-->"), unclosed);
+    const bang = excerptFromBody("### 概要\n\n見<!-- secret --!>える\n\n### 背景\n\n出さない");
+    ok("コメント終了 --!> でも中身ごと除き、記号を残さない", bang === "見える" && !bang.includes("<!--") && !bang.includes("-->") && !bang.includes("--!>"), bang);
+    const bangOverlap = excerptFromBody("前<!-<!-- 隠し --!>--!>後");
+    ok("重なった --!> でも <!-- と --> と --!> を残さない", bangOverlap === "前-! 後" && !bangOverlap.includes("<!--") && !bangOverlap.includes("-->") && !bangOverlap.includes("--!>"), bangOverlap);
+    const bangEnds = excerptFromBody("x<!-<!-- -->--!>y");
+    ok("--> と --!> が重なっても終了記号を残さない", bangEnds === "x-! y" && !bangEnds.includes("<!--") && !bangEnds.includes("-->") && !bangEnds.includes("--!>"), bangEnds);
+    const bangLeft = excerptFromBody("前--!>後-->まだ<!--");
+    ok("残った --!> と --> と <!-- を落とす", bangLeft === "前後まだ" && !bangLeft.includes("<!--") && !bangLeft.includes("-->") && !bangLeft.includes("--!>"), bangLeft);
 
     const open = [
       gh(1),

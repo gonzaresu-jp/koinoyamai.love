@@ -62,16 +62,16 @@ function cleanText(value, max) {
 }
 
 function stripHtmlComments(raw) {
-  // 1 回の replace では <!-<!-- -->--> のように、消した両端がつながって <!-- が残る。
-  // 完全なコメントを変化が無くなるまで外してから、残った <!-- と --> も落とす。
+  // CodeQL は「replace の結果が、その replace の受信側へ戻る」ループだけを
+  // サニタイズ完了とみなす。1 つのループに replace を並べると、最後以外は
+  // 戻る前に上書きされるので指摘が残る。終了は --> と --!> の両方（--!?>）。
   let text = String(raw || "");
-  let previous;
-  do {
-    previous = text;
-    text = text.replace(/<!--[\s\S]*?-->/g, "");
-    text = text.replace(/<!--/g, "");
-    text = text.replace(/-->/g, "");
-  } while (text !== previous);
+  while (/<!--[\s\S]*?--!?>/.test(text)) {
+    text = text.replace(/<!--[\s\S]*?--!?>/g, "");
+  }
+  while (/<!--|--!?>/.test(text)) {
+    text = text.replace(/<!--|--!?>/g, "");
+  }
   return text;
 }
 
