@@ -349,6 +349,73 @@
   font-size: 0.85em;
 }
 
+/* stat-copy-mobile-hold: スマホ幅ではボタンを画面上は隠し、数字の長押しコピーにする。
+   display:none だとキーボードと支援技術から届かないので、sr-only にして :focus-visible で見せる。 */
+@media (max-width: 800px) {
+  .count-page .stat-copy-btn {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-width: 1px;
+    min-height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .count-page .stat-copy-btn:focus-visible {
+    top: 9px;
+    right: 9px;
+    width: auto;
+    height: auto;
+    min-width: 36px;
+    min-height: 36px;
+    margin: 0;
+    padding: 0.32rem 0.46rem;
+    overflow: visible;
+    clip: auto;
+    white-space: normal;
+    border-radius: 8px;
+  }
+
+  .count-page .stat-item {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: pan-y;
+  }
+
+  .count-page .stat-pair:not(.stat-pair-keep) .stat-half.is-hold-copied,
+  .count-page .stat-item.is-hold-copied {
+    padding-bottom: 2.8rem;
+  }
+
+  .count-page .stat-item.is-hold-copied::after {
+    content: "コピーしました";
+    position: absolute;
+    top: auto;
+    right: auto;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100% - 12px);
+    box-sizing: border-box;
+    background: var(--color-primary, #B11E7C);
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.75rem;
+    line-height: 1;
+    padding: 6px 10px;
+    border-radius: 999px;
+    pointer-events: none;
+    white-space: nowrap;
+    z-index: 2;
+  }
+}
+
 .stat-item .value {
   font-size: clamp(1.5rem, 3.2vw, 2rem);
   font-weight: 800;

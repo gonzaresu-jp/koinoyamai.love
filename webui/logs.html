@@ -66,7 +66,7 @@
 <!-- =====================================================
      CSS / 基本アセット
      ===================================================== -->
-<link rel="stylesheet" href="/style.min.css?v=c2c63c0a35" />
+<link rel="stylesheet" href="/style.min.css?v=e0d1f27cbc" />
 <link rel="preload" href="/fontawesome-free-7.2.0-web/css/all.min.css" as="style"
   data-async-style="1" crossorigin="anonymous" />
 <noscript>
@@ -79,10 +79,10 @@
 
 
 <!-- スマホ用特化スタイル（必ず最後に読み込んでオーバーライドする） -->
-<link rel="preload" href="/sp.min.css?v=5c98df03e7" as="style" data-async-style="1"
+<link rel="preload" href="/sp.min.css?v=1f08b62fc0" as="style" data-async-style="1"
   media="screen and (max-width: 800px)" />
 <noscript>
-  <link rel="stylesheet" href="/sp.min.css?v=5c98df03e7" media="screen and (max-width: 800px)" />
+  <link rel="stylesheet" href="/sp.min.css?v=1f08b62fc0" media="screen and (max-width: 800px)" />
 </noscript>
 
 <link rel="stylesheet" href="/css/header.css?v=ab131d21c1" />
@@ -668,23 +668,28 @@
                                 <span>87,365 lines</span>
                             </div>
                                 <section class="log-category">
-                                    <p class="log-cat-badge change">
-                                        <i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>
-                                        変更
-                                    </p>
-                                    <ul>
-                                            <li>「まいちゃんのお部屋」（/mai-room/）で、まいちゃんの服や脚に、お部屋の窓と照明からの光が当たるようにしました。足元の影も、足の動きに合わせて落ちるようになりました。</li>
-                                            <li>お部屋のまいちゃんの髪が、束ごとにまとまって揺れるようにしました。じっとしている時の動きにも、ゆっくりしたゆらぎを足しました。</li>
-                                    </ul>
-                                </section>
-                                <section class="log-category">
                                     <p class="log-cat-badge fix">
                                         <i class="fa-solid fa-wrench" aria-hidden="true"></i>
                                         修正
                                     </p>
                                     <ul>
                                             <li>スマートフォン表示で、トップページの「アーカイブ検索」「1 年のまとめ」などのボタンがタップできないことがある不具合を修正しました。</li>
+                                            <li>スマートフォンでカウントを長押ししたとき、コピーできていないのに「コピーしました」と出ることがある不具合を修正しました。</li>
+                                            <li>各ページのフッターのSNSアイコンが、枠の上側に寄って見える不具合を修正しました。</li>
+                                            <li>スマートフォン幅でも、キーボードや読み上げからカウントをコピーできるようにしました。</li>
                                             <li>お部屋のまいちゃんの、スカートのすそのレースの一部が欠けて見えていた不具合を修正しました。</li>
+                                    </ul>
+                                </section>
+                                <section class="log-category">
+                                    <p class="log-cat-badge change">
+                                        <i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>
+                                        変更
+                                    </p>
+                                    <ul>
+                                            <li>スマートフォンでは、トップページのカウントのコピーボタンを出さず、数字を長押しするとコピーできるようにしました。パソコンではこれまでどおりボタンでコピーできます。</li>
+                                            <li>各ページのフッターを、Wiki と同じ明るいデザインに揃えました。</li>
+                                            <li>「まいちゃんのお部屋」（/mai-room/）で、まいちゃんの服や脚に、お部屋の窓と照明からの光が当たるようにしました。足元の影も、足の動きに合わせて落ちるようになりました。</li>
+                                            <li>お部屋のまいちゃんの髪が、束ごとにまとまって揺れるようにしました。じっとしている時の動きにも、ゆっくりしたゆらぎを足しました。</li>
                                     </ul>
                                 </section>
                     </div>
@@ -3591,7 +3596,7 @@
 
     <script src="/ios-helper.js" defer></script>
     <script type="module" src="/dist/main.bundle.min.js?v=7240365afe" defer></script>
-    <script src="/dist/ui-misc.min.js?v=3d711de22e" defer></script>
+    <script src="/dist/ui-misc.min.js?v=21221bef8e" defer></script>
     <script src="/js/logs-load-more.js?v=81aaf901bc"></script>
 
 </body>

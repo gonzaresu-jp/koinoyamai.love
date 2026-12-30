@@ -1252,10 +1252,14 @@ main {
    フッター
    ========================= */
 footer {
-  padding: 12px 16px;
-  color: var(--color-light-text);
+  padding: 24px 16px 28px;
+  /* Wiki の明るい面を全ページ共通にする。白文字を背景写真に直接載せると
+     コントラストが足りない（#178）ので、不透明な明るい面に暗い文字を載せる。 */
+  background: #fdf9fb;
+  color: var(--color-text);
   text-align: center;
-  box-shadow: 0 -2px 5px rgba(0, 0, 0, 0.1);
+  border-top: 1px solid #ecd3e2;
+  box-shadow: none;
   z-index: 1;
   margin-top: auto;
   position: relative;
@@ -1266,21 +1270,27 @@ footer p {
   font-weight: 600;
 }
 
-/* 白文字を背景画像の上に直接置くと、画像の明るい部分で読めなくなる（Lighthouse の
-   コントラスト不足 #178）。見出しと「Last updated」は暗いすりガラスの帯に載せる */
+/* 1 行に 1 つ・中央（inline-block だと PC で「Mai's Platform」がアイコンの横に並んでずれる） */
 footer > p {
-  /* 1 行に 1 つ・中央（inline-block だと PC で「Mai's Platform」がアイコンの横に並んでずれる） */
   display: table;
   margin-left: auto;
   margin-right: auto;
-  padding: 2px 14px;
+  padding: 4px 16px;
   border-radius: 999px;
-  background: rgba(52, 28, 60, 0.66);
+  background: #fbeef6;
+  color: var(--color-secondary);
+  border: 1px solid #ecd3e2;
 }
 
 footer p a {
-  color: white;
+  color: var(--color-primary);
+  font-weight: 700;
   text-decoration: none;
+}
+
+footer > p a:hover,
+footer > p a:focus-visible {
+  text-decoration: underline;
 }
 
 #footer-slot {
@@ -1300,7 +1310,8 @@ footer p a {
 footer .footer-links {
   align-items: flex-start;
   align-content: flex-start;
-  margin-top: 8px;
+  gap: 10px;
+  margin-top: 12px;
 }
 /* アイコンが 1 行に収まる幅では、2 行分の高さ（min-height）を取らない */
 @media (min-width: 681px) {
@@ -1308,7 +1319,7 @@ footer .footer-links {
 }
 
 .footer-links a {
-  color: var(--color-light-text);
+  color: var(--color-text);
   text-decoration: none;
   font-size: 0.9rem;
   transition: color 0.2s, transform 0.25s cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -1316,8 +1327,50 @@ footer .footer-links {
 }
 
 .footer-links a:hover {
-  color: var(--color-highlight-bg);
+  color: var(--color-primary);
   transform: translateY(-2px);
+}
+
+footer .footer-links .icon-link {
+  /* .footer-links a の display:inline-block（0,1,1）に勝つ指定。画像をチップの縦中央へ戻す */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--size) + 14px);
+  height: calc(var(--size) + 14px);
+  min-width: calc(var(--size) + 14px);
+  min-height: calc(var(--size) + 14px);
+  box-sizing: border-box;
+  background: #fff;
+  border: 1px solid #ecd3e2;
+  border-radius: 10px;
+  padding: 0;
+  box-shadow: 0 1px 4px rgba(177, 30, 124, 0.06);
+}
+
+footer .footer-links .icon-link picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+footer .footer-links .icon-link img {
+  display: block;
+  width: var(--size);
+  height: var(--size);
+  object-fit: contain;
+}
+
+footer .footer-links .icon-link:hover,
+footer .footer-links .icon-link:focus-visible {
+  background: #fbeef6;
+  border-color: var(--color-primary);
+}
+
+/* twitter.svg は白塗りのため、明るい面の上では反転して見えるようにする */
+footer .footer-links .icon-link img[src$="twitter.svg"] {
+  filter: invert(1);
 }
 
 .footer-site-nav {
@@ -1328,28 +1381,27 @@ footer .footer-links {
   margin: 16px auto 14px;
   padding: 18px 22px;
   text-align: left;
-  /* 明るい半透明だと白文字のコントラストが 4.5:1 を下回るため暗めにする（#178） */
-  background: rgba(52, 28, 60, 0.66);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #fff;
+  border: 1px solid #ecd3e2;
   border-radius: 16px;
-  /* 背景 bg-blur.webp はぼかし済み（2026-12-07）。ここでの backdrop-filter は不要（スクロール時の描画負荷を減らすため外した） */
+  box-shadow: 0 2px 10px rgba(177, 30, 124, 0.05);
 }
 
 .footer-nav-heading {
   margin: 0 0 8px;
   padding-bottom: 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid #ecd3e2;
   font-size: 0.74rem;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--color-secondary);
   display: flex;
   align-items: center;
   gap: 7px;
 }
 
 .footer-nav-heading i {
-  color: #f9a8d4;
+  color: var(--color-primary);
   font-size: 0.78rem;
 }
 
@@ -1370,7 +1422,7 @@ footer .footer-links {
   box-sizing: border-box;
   padding: 5px 8px;
   border-radius: 8px;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--color-text);
   text-decoration: none;
   font-size: 0.84rem;
   font-weight: 600;
@@ -1380,14 +1432,15 @@ footer .footer-links {
 .footer-nav-list a i {
   width: 1.25em;
   text-align: center;
-  color: #f9a8d4;
+  color: var(--color-primary);
   font-size: 0.82rem;
   flex-shrink: 0;
 }
 
-.footer-nav-list a:hover {
-  color: #fff;
-  background-color: rgba(255, 255, 255, 0.11);
+.footer-nav-list a:hover,
+.footer-nav-list a:focus-visible {
+  color: var(--color-primary);
+  background-color: #fbeef6;
   padding-left: 12px;
 }
 
