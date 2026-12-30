@@ -37,8 +37,15 @@ const COMMENTS_PER_ISSUE_CAP = 20;
 const COMMENTS_TOTAL_CAP = 120;
 const COMMENTS_FETCH_PER_PAGE = 30;
 const COMMENTS_FETCH_ISSUES_CAP = 20;
+const COMMENTS_FETCH_CONCURRENCY = 4;
+const COMMENTS_FETCH_TIMEOUT_MS = 4000;
+const COMMENTS_FETCH_DEADLINE_MS = 8000;
 const COMMENT_BODY_MAX = 400;
 const COMMENT_TREE_MAX_DEPTH = 4;
+const QUOTE_MATCH_MAX = 200;
+const PARENT_MATCH_MAX = 2000;
+const QUOTE_PARTIAL_MIN_LEN = 16;
+const QUOTE_EXACT_MIN_LEN = 12;
 const MAX_ISSUES_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_COMMENTS_RESPONSE_BYTES = 512 * 1024;
 const EXCERPT_MAX = 180;
@@ -203,6 +210,7 @@ function sanitizeCommentBody(raw, opts = {}) {
   const maxLength = Number.isInteger(opts.maxLength) && opts.maxLength > 0
     ? opts.maxLength
     : COMMENT_BODY_MAX;
+  const ellipsis = opts.ellipsis !== false;
   const text = stripHtmlComments(raw).replace(/\r\n?/g, "\n");
   let chunk = text.slice(0, EXCERPT_CHUNK_MAX);
   chunk = chunk.replace(/^[ \t]*```[^\n]*$/gm, " ");
@@ -216,37 +224,47 @@ function sanitizeCommentBody(raw, opts = {}) {
   chunk = dropCommentMarkers(chunk);
   chunk = cleanText(chunk, 4000);
   if (!chunk) return "";
-  if (chunk.length > maxLength) return chunk.slice(0, maxLength - 1) + "…";
+  if (chunk.length > maxLength) {
+    return ellipsis ? chunk.slice(0, maxLength - 1) + "…" : chunk.slice(0, maxLength);
+  }
   return chunk;
 }
 
 function extractReplySignals(cleanTextRaw) {
-  const linkMatch = /#issuecomment-([1-9]\d{0,15})\b/.exec(cleanTextRaw);
-  const linkedCommentId = linkMatch ? Number(linkMatch[1]) : null;
-
   const lines = cleanTextRaw.split("\n");
-  const quoteLines = [];
-  let inQuote = false;
-  let hadNonEmptyBeforeQuote = false;
-  let leadingQuoteEndLine = 0;
+  const nonQuoteLines = [];
+  const firstQuoteLines = [];
+  let inQuoteBlock = false;
+  let quoteBlockCount = 0;
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trimStart();
     if (trimmed.startsWith(">")) {
-      inQuote = true;
-      quoteLines.push(trimmed.replace(/^>+[ \t]?/, ""));
-      if (!hadNonEmptyBeforeQuote) leadingQuoteEndLine = i + 1;
-    } else if (inQuote) {
-      break;
-    } else if (trimmed.length > 0) {
-      hadNonEmptyBeforeQuote = true;
+      if (!inQuoteBlock) {
+        inQuoteBlock = true;
+        quoteBlockCount += 1;
+      }
+      if (quoteBlockCount === 1) {
+        firstQuoteLines.push(trimmed.replace(/^>+[ \t]?/, ""));
+      }
+    } else {
+      inQuoteBlock = false;
+      nonQuoteLines.push(lines[i]);
     }
   }
-  const hasLeadingQuote = !hadNonEmptyBeforeQuote && leadingQuoteEndLine > 0;
-  const quoteNormalized = sanitizeCommentBody(quoteLines.join("\n"), { maxLength: 200 });
+  const hasAnyQuote = quoteBlockCount > 0;
+  // 照合用の引用文は末尾に「…」を付けず先頭 N 字で切る（200 字超の引用でも親と一致させる）。
+  const quoteNormalized = sanitizeCommentBody(firstQuoteLines.join("\n"), {
+    maxLength: QUOTE_MATCH_MAX,
+    ellipsis: false,
+  });
+
+  const nonQuoteText = nonQuoteLines.join("\n");
+  const linkMatch = /#issuecomment-([1-9]\d{0,15})\b/.exec(nonQuoteText);
+  const linkedCommentId = linkMatch ? Number(linkMatch[1]) : null;
 
   let firstBodyLine = "";
-  for (let i = hasLeadingQuote ? leadingQuoteEndLine : 0; i < lines.length; i++) {
-    const t = lines[i].trim();
+  for (let i = 0; i < nonQuoteLines.length; i++) {
+    const t = nonQuoteLines[i].trim();
     if (t) {
       firstBodyLine = t;
       break;
@@ -258,10 +276,11 @@ function extractReplySignals(cleanTextRaw) {
   return {
     linkedCommentId: Number.isSafeInteger(linkedCommentId) ? linkedCommentId : null,
     quoteNormalized,
-    hasLeadingQuote,
-    leadingQuoteEndLine,
+    hasAnyQuote,
+    quoteBlockCount,
+    firstQuoteLines,
+    nonQuoteLines,
     leadingMention,
-    lines,
   };
 }
 
@@ -312,7 +331,9 @@ function normalizeIssueComments(rawComments, githubCommentCount) {
   const byId = new Map();
   for (const raw of trusted) {
     const author = cleanText(raw.user.login, 60);
-    const cleanRaw = stripHtmlComments(raw.body).replace(/\r\n?/g, "\n").slice(0, EXCERPT_CHUNK_MAX);
+    // stripHtmlComments で先頭 16,384 字に制限済み。長い引用の後ろに返信本文がある場合も
+    // 欠落させないよう、引用ブロックの切り分けを行ってから EXCERPT_CHUNK_MAX を適用する。
+    const cleanRaw = stripHtmlComments(raw.body).replace(/\r\n?/g, "\n");
     const signals = extractReplySignals(cleanRaw);
 
     // 親候補は必ず自分より前に投稿された公開済みコメントのみ（循環を防ぐ）。
@@ -321,14 +342,20 @@ function normalizeIssueComments(rawComments, githubCommentCount) {
     if (signals.linkedCommentId && byId.has(signals.linkedCommentId)) {
       parentId = signals.linkedCommentId;
       replyRelation = "link";
-    } else if (signals.quoteNormalized.length >= 6) {
+    } else if (signals.quoteNormalized.length >= QUOTE_EXACT_MIN_LEN) {
       const needle = signals.quoteNormalized.toLowerCase();
-      for (let i = processed.length - 1; i >= 0; i--) {
-        if (processed[i].matchText.includes(needle)) {
-          parentId = processed[i].id;
-          replyRelation = "quote";
-          break;
-        }
+      const candidates = [];
+      for (let i = 0; i < processed.length; i++) {
+        const parentText = processed[i].matchText;
+        if (!parentText) continue;
+        const isExact = parentText === needle;
+        const isPartial = needle.length >= QUOTE_PARTIAL_MIN_LEN && parentText.includes(needle);
+        if (isExact || isPartial) candidates.push(processed[i]);
+      }
+      // 短い部分一致や複数候補に一致する曖昧な引用は紐付けない。
+      if (candidates.length === 1) {
+        parentId = candidates[0].id;
+        replyRelation = "quote";
       }
     }
     if (parentId === null && signals.leadingMention) {
@@ -344,16 +371,26 @@ function normalizeIssueComments(rawComments, githubCommentCount) {
       }
     }
 
-    // 引用で親にぶら下げた場合は、先頭の重複引用行を外して読みやすくする（本文が空になるなら残す）。
-    let bodySource = cleanRaw;
-    if (replyRelation === "quote" && signals.hasLeadingQuote) {
-      const rest = signals.lines.slice(signals.leadingQuoteEndLine).join("\n");
-      if (sanitizeCommentBody(rest, { maxLength: COMMENT_BODY_MAX })) bodySource = rest;
+    // 外部コメントの引用が本文へ混入しないよう、引用ブロックは先頭・文中とも除去する。
+    // 公開済み親と一意に一致した単一の引用のみで構成されたコメントだけ、参照先が公開済みのため保持する。
+    let bodySource = signals.nonQuoteLines.join("\n");
+    let body = sanitizeCommentBody(bodySource, { maxLength: COMMENT_BODY_MAX });
+    if (!body) {
+      if (replyRelation === "quote" && signals.quoteBlockCount === 1) {
+        bodySource = signals.firstQuoteLines.join("\n");
+        body = sanitizeCommentBody(bodySource, { maxLength: COMMENT_BODY_MAX });
+      }
+      if (!body) {
+        if (signals.hasAnyQuote) hiddenCommentCount += 1;
+        continue;
+      }
     }
-    const body = sanitizeCommentBody(bodySource, { maxLength: COMMENT_BODY_MAX });
-    if (!body) continue;
 
-    const matchText = sanitizeCommentBody(cleanRaw, { maxLength: 1000 }).toLowerCase();
+    // 後続の引用照合には引用除去後の公開対象本文を使い、末尾に「…」を付けない。
+    const matchText = sanitizeCommentBody(bodySource, {
+      maxLength: PARENT_MATCH_MAX,
+      ellipsis: false,
+    }).toLowerCase();
     const entry = {
       id: raw.id,
       author,
@@ -655,14 +692,28 @@ async function readJsonBounded(res, maxBytes) {
     } finally {
       try { reader.releaseLock(); } catch (_) {}
     }
-    return JSON.parse(Buffer.concat(chunks, total).toString("utf8"));
+    try {
+      return JSON.parse(Buffer.concat(chunks, total).toString("utf8"));
+    } catch (_) {
+      // SyntaxError のメッセージには応答本文の断片が含まれるため固定文言へ置き換える。
+      throw new Error("github invalid json");
+    }
   }
   if (typeof res.text === "function") {
     const text = await res.text();
     if (Buffer.byteLength(text, "utf8") > maxBytes) throw new Error("github response too large");
-    return JSON.parse(text);
+    try {
+      return JSON.parse(text);
+    } catch (_) {
+      throw new Error("github invalid json");
+    }
   }
-  const data = await res.json();
+  let data;
+  try {
+    data = await res.json();
+  } catch (_) {
+    throw new Error("github invalid json");
+  }
   if (Buffer.byteLength(JSON.stringify(data), "utf8") > maxBytes) {
     throw new Error("github response too large");
   }
@@ -710,6 +761,15 @@ function createRoadmapStore(opts = {}) {
   const maxCommentsBytes = Number.isFinite(opts.maxCommentsResponseBytes) && opts.maxCommentsResponseBytes > 0
     ? opts.maxCommentsResponseBytes
     : MAX_COMMENTS_RESPONSE_BYTES;
+  const commentsFetchConcurrency = Number.isInteger(opts.commentsFetchConcurrency) && opts.commentsFetchConcurrency > 0
+    ? opts.commentsFetchConcurrency
+    : COMMENTS_FETCH_CONCURRENCY;
+  const commentsFetchTimeoutMs = Number.isFinite(opts.commentsFetchTimeoutMs) && opts.commentsFetchTimeoutMs > 0
+    ? opts.commentsFetchTimeoutMs
+    : COMMENTS_FETCH_TIMEOUT_MS;
+  const commentsFetchDeadlineMs = Number.isFinite(opts.commentsFetchDeadlineMs) && opts.commentsFetchDeadlineMs > 0
+    ? opts.commentsFetchDeadlineMs
+    : COMMENTS_FETCH_DEADLINE_MS;
 
   let memory = null;
   let inflight = null;
@@ -797,7 +857,10 @@ function createRoadmapStore(opts = {}) {
     };
   }
 
-  async function fetchIssueComments(issueNumber, etag, useToken) {
+  async function fetchIssueComments(issueNumber, etag, useToken, fetchOpts = {}) {
+    if (fetchOpts.signal && fetchOpts.signal.aborted) {
+      throw new Error("comments deadline exceeded");
+    }
     const url = new URL(`https://api.github.com/repos/${repo}/issues/${issueNumber}/comments`);
     url.searchParams.set("per_page", String(COMMENTS_FETCH_PER_PAGE));
     url.searchParams.set("page", "1");
@@ -808,9 +871,14 @@ function createRoadmapStore(opts = {}) {
     };
     if (useToken && token) headers.Authorization = `Bearer ${token}`;
     if (etag) headers["If-None-Match"] = etag;
+    const timeoutMs = Number.isFinite(fetchOpts.timeoutMs) && fetchOpts.timeoutMs > 0
+      ? fetchOpts.timeoutMs
+      : commentsFetchTimeoutMs;
+    const perSignal = AbortSignal.timeout(timeoutMs);
+    const signal = fetchOpts.signal ? AbortSignal.any([fetchOpts.signal, perSignal]) : perSignal;
     const res = await fetchImpl(url.toString(), {
       headers,
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal,
       redirect: "error",
     });
     if (res.status === 304) {
@@ -822,7 +890,7 @@ function createRoadmapStore(opts = {}) {
       };
     }
     if ((res.status === 401 || res.status === 404) && useToken && token) {
-      return fetchIssueComments(issueNumber, etag, false);
+      return fetchIssueComments(issueNumber, etag, false, fetchOpts);
     }
     if (res.status !== 200) {
       const err = new Error(`github comments status ${res.status}`);
@@ -897,21 +965,42 @@ function createRoadmapStore(opts = {}) {
       return { commentsPartial: true };
     }
 
+    const startedRealMs = Date.now();
+    const batchController = new AbortController();
     let useToken = initialUseToken;
     let attempted = 0;
     let succeeded = 0;
     let rateLimitedErr = null;
+    let timedOut = false;
+    let settled = false;
     const cappedTargets = targets.slice(0, COMMENTS_FETCH_ISSUES_CAP);
     if (targets.length > COMMENTS_FETCH_ISSUES_CAP) commentsPartial = true;
 
-    for (const { item, prevItem } of cappedTargets) {
-      if (rateLimitedErr) {
+    async function processTarget(entry) {
+      if (settled || timedOut || rateLimitedErr || batchController.signal.aborted) {
         commentsPartial = true;
-        break;
+        return;
       }
+      const remainingMs = commentsFetchDeadlineMs - (Date.now() - startedRealMs);
+      if (remainingMs <= 0) {
+        timedOut = true;
+        commentsPartial = true;
+        batchController.abort(new Error("comments deadline exceeded"));
+        return;
+      }
+      const { item, prevItem } = entry;
       attempted += 1;
       try {
-        const res = await fetchIssueComments(item.number, prevItem && prevItem.commentsEtag, useToken);
+        const res = await fetchIssueComments(
+          item.number,
+          prevItem && prevItem.commentsEtag,
+          useToken,
+          {
+            signal: batchController.signal,
+            timeoutMs: Math.min(commentsFetchTimeoutMs, remainingMs),
+          }
+        );
+        if (settled) return;
         if (!res.usedToken && useToken) useToken = false;
         if (res.notModified) {
           applyCachedComments(item, prevItem);
@@ -927,18 +1016,66 @@ function createRoadmapStore(opts = {}) {
         }
         succeeded += 1;
       } catch (err) {
+        if (settled) return;
         commentsPartial = true;
-        console.warn(`[roadmap] comments #${item.number} fetch failed:`, safeErrorMessage(err));
+        if (!timedOut && !rateLimitedErr) {
+          console.warn(`[roadmap] comments #${item.number} fetch failed:`, safeErrorMessage(err));
+        }
         if (err && (err.status === 403 || err.status === 429)) {
-          rateLimitedErr = err;
-          commentsNextRetryAt = now() + failureBackoffMs(err);
+          if (!rateLimitedErr) {
+            rateLimitedErr = err;
+            commentsNextRetryAt = now() + failureBackoffMs(err);
+            batchController.abort(err);
+          }
         }
       }
     }
 
+    async function runAllTargets() {
+      // 先頭 1 件を先に確認し、401 のトークン失効や 403/429 のレート制限を検知してから
+      // 残りを上限付き並行で取得する（レート制限時の無駄撃ちと直列待ちの両方を防ぐ）。
+      await processTarget(cappedTargets[0]);
+      if (cappedTargets.length <= 1 || settled || timedOut || rateLimitedErr) return;
+      let cursor = 1;
+      const workerCount = Math.min(commentsFetchConcurrency, cappedTargets.length - 1);
+      const workers = [];
+      for (let w = 0; w < workerCount; w++) {
+        workers.push((async () => {
+          while (cursor < cappedTargets.length && !settled && !timedOut && !rateLimitedErr) {
+            const idx = cursor;
+            cursor += 1;
+            await processTarget(cappedTargets[idx]);
+          }
+        })());
+      }
+      await Promise.all(workers);
+    }
+
+    let deadlineTimer = null;
+    const deadlinePromise = new Promise((resolve) => {
+      deadlineTimer = setTimeout(() => {
+        timedOut = true;
+        commentsPartial = true;
+        batchController.abort(new Error("comments deadline exceeded"));
+        resolve();
+      }, commentsFetchDeadlineMs);
+      if (deadlineTimer && typeof deadlineTimer.unref === "function") deadlineTimer.unref();
+    });
+
+    try {
+      await Promise.race([runAllTargets(), deadlinePromise]);
+    } finally {
+      settled = true;
+      if (deadlineTimer) clearTimeout(deadlineTimer);
+    }
+
+    if (timedOut) {
+      console.warn("[roadmap] comments fetch deadline exceeded");
+    }
+
     if (rateLimitedErr) {
       // 403 / 429 時はすでに commentsNextRetryAt を設定済み。
-    } else if (attempted > 0 && succeeded === 0) {
+    } else if ((attempted > 0 && succeeded === 0) || (timedOut && succeeded === 0)) {
       commentsNextRetryAt = now() + FAILURE_BACKOFF_MS;
     } else if (succeeded > 0) {
       commentsNextRetryAt = 0;

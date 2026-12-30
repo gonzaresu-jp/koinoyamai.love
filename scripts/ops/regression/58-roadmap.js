@@ -566,6 +566,11 @@ module.exports = {
         author_association: "CONTRIBUTOR",
         body: "bot コメント",
       }),
+      ghComment(108, {
+        user: { login: "ext-contributor", type: "User" },
+        author_association: "CONTRIBUTOR",
+        body: "CONTRIBUTOR の人間コメント（公開しない）",
+      }),
       ghComment(104, {
         user: { login: "collab-dev", type: "User" },
         author_association: "COLLABORATOR",
@@ -586,11 +591,12 @@ module.exports = {
         author_association: "OWNER",
         body: "別件ですが、モバイル幅も整えます。",
       }),
-    ], 7);
-    ok("管理メンバー以外・Bot のコメント本文は除外し件数のみ数える",
-      norm.comments.length === 5 && norm.hiddenCommentCount === 2
+    ], 8);
+    ok("管理メンバー以外（NONE / CONTRIBUTOR）・Bot のコメント本文は除外し件数のみ数える",
+      norm.comments.length === 5 && norm.hiddenCommentCount === 3
         && !JSON.stringify(norm.comments).includes("無審査コメント")
-        && !JSON.stringify(norm.comments).includes("bot コメント"),
+        && !JSON.stringify(norm.comments).includes("bot コメント")
+        && !JSON.stringify(norm.comments).includes("CONTRIBUTOR の人間コメント"),
       `len=${norm.comments.length} hidden=${norm.hiddenCommentCount}`);
     const byId = new Map(norm.comments.map((c) => [c.id, c]));
     ok("引用ブロックから親コメントを特定し、重複する先頭引用を外す",
@@ -849,6 +855,225 @@ module.exports = {
         && edgeById.get(203).parentId === 201
         && edgeById.get(203).body === "最初のコメントです、十分な長さがあります",
       JSON.stringify(edgeNorm.comments));
+
+    // ---- B1: 外部コメント引用の本文漏えい防止（先頭・文中・長文引用・引用のみ） ----
+    const longExternal = "外部の秘密テキスト" + "あ".repeat(600) + "末尾マーカー";
+    const extQuoteNorm = normalizeIssueComments([
+      ghComment(301, {
+        user: { login: "stranger", type: "User" },
+        author_association: "NONE",
+        body: "外部の秘密テキストです",
+      }),
+      ghComment(302, {
+        user: { login: "gonzaresu-jp", type: "User" },
+        author_association: "OWNER",
+        body: "> 外部の秘密テキストです\n\n対応しました。",
+      }),
+      ghComment(303, {
+        user: { login: "gonzaresu-jp", type: "User" },
+        author_association: "OWNER",
+        body: "なるほど\n\n> 文中の外部テキストそのまま\n\n了解です。",
+      }),
+      ghComment(304, {
+        user: { login: "gonzaresu-jp", type: "User" },
+        author_association: "OWNER",
+        body: `> ${longExternal}\n\n長い外部引用のあとの返信です。`,
+      }),
+      ghComment(305, {
+        user: { login: "gonzaresu-jp", type: "User" },
+        author_association: "OWNER",
+        body: "> 外部コメントを引用しただけの返信",
+      }),
+    ], 5);
+    const extQById = new Map(extQuoteNorm.comments.map((c) => [c.id, c]));
+    ok("B1: 外部コメントの先頭引用・文中引用は本文から除去し、外部文章を公開しない",
+      extQById.has(302) && extQById.get(302).body === "対応しました。"
+        && extQById.has(303) && extQById.get(303).body === "なるほど 了解です。"
+        && !JSON.stringify(extQuoteNorm.comments).includes("外部の秘密テキスト")
+        && !JSON.stringify(extQuoteNorm.comments).includes("文中の外部テキスト"),
+      JSON.stringify(extQuoteNorm.comments));
+    ok("B1: 長い外部引用のあとでも管理メンバーの返信本文が消えない",
+      extQById.has(304) && extQById.get(304).body === "長い外部引用のあとの返信です。",
+      JSON.stringify(extQById.get(304)));
+    ok("B1: 未一致の引用のみで構成されたコメントは本文を出さず hiddenCommentCount に数える",
+      !extQById.has(305) && extQuoteNorm.hiddenCommentCount === 2,
+      `has305=${extQById.has(305)} hidden=${extQuoteNorm.hiddenCommentCount}`);
+
+    // ---- B2: 200 / 201 / 500 字・複数段落の長い引用が親に紐付き返信本文が残る ----
+    const makeText = (len, tag) => (tag + "あ".repeat(len)).slice(0, len);
+    const p200 = makeText(200, "P200-");
+    const p201 = makeText(201, "P201-");
+    const p500 = makeText(500, "P500-");
+    const multiParas = Array.from({ length: 12 }, (_, idx) => `第${idx + 1}段落の仕様メモです確認用文字列`).join("\n\n");
+    const multiParasQuoted = multiParas.split("\n").map((line) => (line ? `> ${line}` : ">")).join("\n");
+    const longQuoteNorm = normalizeIssueComments([
+      ghComment(401, { body: p200 }),
+      ghComment(402, { body: `> ${p200}\n\n200字への返信` }),
+      ghComment(403, { body: p201 }),
+      ghComment(404, { body: `> ${p201}\n\n201字への返信` }),
+      ghComment(405, { body: p500 }),
+      ghComment(406, { body: `> ${p500}\n\n500字への返信` }),
+      ghComment(407, { body: multiParas }),
+      ghComment(408, { body: `${multiParasQuoted}\n\n複数段落への返信` }),
+    ], 8);
+    const lqById = new Map(longQuoteNorm.comments.map((c) => [c.id, c]));
+    ok("B2: 200 / 201 / 500 字の引用がいずれも親に紐付き、返信本文が残る",
+      lqById.get(402).parentId === 401 && lqById.get(402).body === "200字への返信"
+        && lqById.get(404).parentId === 403 && lqById.get(404).body === "201字への返信"
+        && lqById.get(406).parentId === 405 && lqById.get(406).body === "500字への返信",
+      JSON.stringify([lqById.get(402), lqById.get(404), lqById.get(406)]));
+    ok("B2: 12 段落（200 字超）の複数段落引用も親に紐付き、返信本文が残る",
+      lqById.get(408).parentId === 407 && lqById.get(408).body === "複数段落への返信",
+      JSON.stringify(lqById.get(408)));
+
+    // ---- NB6: 短い定型文の引用・複数候補に一致する引用は紐付けない ----
+    const nb6Norm = normalizeIssueComments([
+      ghComment(601, { body: "仕様を確認しました。よろしくお願いします。次回も共通の十分な長さのフレーズを含みます。" }),
+      ghComment(602, { body: "別件ですが、次回も共通の十分な長さのフレーズを含みます。進めておきます。" }),
+      ghComment(603, { body: "> よろしくお願いします\n\n短い定型文引用の返信" }),
+      ghComment(604, { body: "> 次回も共通の十分な長さのフレーズを含みます。\n\n複数候補がある引用の返信" }),
+    ], 4);
+    const nb6ById = new Map(nb6Norm.comments.map((c) => [c.id, c]));
+    ok("NB6: 短い定型文の部分一致や複数候補に一致する引用は親に紐付けず引用も除去する",
+      nb6ById.get(603).parentId === null && nb6ById.get(603).body === "短い定型文引用の返信"
+        && nb6ById.get(604).parentId === null && nb6ById.get(604).body === "複数候補がある引用の返信",
+      JSON.stringify([nb6ById.get(603), nb6ById.get(604)]));
+
+    // ---- NB10: 不正 JSON 時のログに外部応答断片を出さない ----
+    const badJsonDir = tempDir("roadmap-58-badjson-");
+    const badJsonSecret = "EXTERNAL_BAD_JSON_FRAGMENT_98765";
+    const badJsonStore = createRoadmapStore({
+      cacheFile: path.join(badJsonDir, "cache.json"),
+      token: "",
+      now: () => NOW,
+      fetchImpl: async (url) => {
+        if (url.includes("/comments")) {
+          return {
+            status: 200,
+            headers: { get: (k) => (String(k).toLowerCase() === "content-type" ? "application/json" : "") },
+            async text() { return badJsonSecret + "{not-json"; },
+          };
+        }
+        return jsonResponse(issuesFrom(url, [gh(88, { comments: 1 })], []), 200, "W/\"bj\"");
+      },
+    });
+    const badJsonLogs = [];
+    const origWarn2 = console.warn;
+    console.warn = (...parts) => { badJsonLogs.push(parts.join(" ")); };
+    try {
+      await badJsonStore.getPublicRoadmap();
+    } finally {
+      console.warn = origWarn2;
+    }
+    ok("NB10: 不正 JSON の失敗ログは固定文言で、外部応答の断片を含まない",
+      badJsonLogs.length === 1
+        && badJsonLogs[0].includes("github invalid json")
+        && !badJsonLogs[0].includes(badJsonSecret),
+      JSON.stringify(badJsonLogs));
+
+    // ---- NB1: コメント取得の上限付き並行化と全体期限（無応答時に一覧をブロックしない） ----
+    const concDir = tempDir("roadmap-58-nb1-conc-");
+    let concInFlight = 0;
+    let concMax = 0;
+    const concIssues = [1, 2, 3, 4, 5].map((n) => gh(n, { comments: 1 }));
+    const concStore = createRoadmapStore({
+      cacheFile: path.join(concDir, "cache.json"),
+      token: "",
+      commentsFetchConcurrency: 4,
+      now: () => NOW,
+      fetchImpl: async (url) => {
+        if (url.includes("/comments")) {
+          concInFlight += 1;
+          concMax = Math.max(concMax, concInFlight);
+          await new Promise((r) => setTimeout(r, 40));
+          concInFlight -= 1;
+          const num = Number(/\/issues\/(\d+)\/comments/.exec(url)[1]);
+          return jsonResponse([ghComment(700 + num, { body: `並行コメント ${num}` })], 200, `W/"p-${num}"`);
+        }
+        return jsonResponse(issuesFrom(url, concIssues, []), 200, "W/\"conc\"");
+      },
+    });
+    const concView = await concStore.getPublicRoadmap();
+    ok("NB1: 複数 issue のコメントを上限付き並行で取得する",
+      concView.unavailable === false && concView.commentsPartial === false
+        && concView.planned.length === 5
+        && concView.planned.every((it) => it.comments.length === 1)
+        && concMax >= 2 && concMax <= 4,
+      `maxConcurrent=${concMax}`);
+
+    const hangDir = tempDir("roadmap-58-nb1-hang-");
+    let hangClock = NOW;
+    let hangAborted = 0;
+    let hangCalls = 0;
+    const hangIssues = [1, 2, 3, 4, 5].map((n) => gh(n, { comments: 1 }));
+    const hangStore = createRoadmapStore({
+      cacheFile: path.join(hangDir, "cache.json"),
+      token: "",
+      ttlMs: 1000,
+      commentsFetchDeadlineMs: 120,
+      commentsFetchTimeoutMs: 5000,
+      commentsFetchConcurrency: 4,
+      now: () => hangClock,
+      fetchImpl: async (url, fetchOpts) => {
+        if (url.includes("/comments")) {
+          hangCalls += 1;
+          return new Promise((_, reject) => {
+            const sig = fetchOpts && fetchOpts.signal;
+            if (sig) {
+              sig.addEventListener("abort", () => {
+                hangAborted += 1;
+                reject(new Error("aborted"));
+              }, { once: true });
+            }
+          });
+        }
+        return jsonResponse(issuesFrom(url, hangIssues, []), 200, `W/"hang-${hangClock}"`);
+      },
+    });
+    const hangStart = Date.now();
+    const hangView = await hangStore.getPublicRoadmap();
+    const hangElapsed = Date.now() - hangStart;
+    const callsAfterHang = hangCalls;
+    hangClock += 2000;
+    await hangStore.getPublicRoadmap();
+    ok("NB1: コメント API が無応答でも全体期限で打ち切って issue 一覧を返し、直後はバックオフする",
+      hangView.unavailable === false && hangView.commentsPartial === true
+        && hangView.planned.length === 5
+        && hangView.planned.every((it) => it.comments.length === 0)
+        && hangElapsed < 1000
+        && hangAborted >= 1
+        && hangCalls === callsAfterHang,
+      `elapsed=${hangElapsed}ms aborted=${hangAborted} calls=${callsAfterHang}->${hangCalls}`);
+
+    // 先頭 1 件が成功し残りが signal を無視して無応答でも、全体期限で打ち切り成功分を返す
+    const partialHangDir = tempDir("roadmap-58-nb1-partial-");
+    const partialHangIssues = [1, 2, 3, 4].map((n) => gh(n, { comments: 1 }));
+    const partialHangStore = createRoadmapStore({
+      cacheFile: path.join(partialHangDir, "cache.json"),
+      token: "",
+      commentsFetchDeadlineMs: 120,
+      commentsFetchTimeoutMs: 5000,
+      commentsFetchConcurrency: 4,
+      now: () => NOW,
+      fetchImpl: async (url) => {
+        if (url.includes("/comments")) {
+          const num = Number(/\/issues\/(\d+)\/comments/.exec(url)[1]);
+          if (num === 1) return jsonResponse([ghComment(751, { body: "先頭だけ取得成功" })], 200, "W/\"p1\"");
+          return new Promise(() => {});
+        }
+        return jsonResponse(issuesFrom(url, partialHangIssues, []), 200, "W/\"ph\"");
+      },
+    });
+    const phStart = Date.now();
+    const phView = await partialHangStore.getPublicRoadmap();
+    const phElapsed = Date.now() - phStart;
+    ok("NB1: 一部のコメント API が無応答（signal 無視）でも全体期限で打ち切り、取得済み分と issue 一覧を返す",
+      phView.unavailable === false && phView.commentsPartial === true
+        && phView.planned.length === 4
+        && phView.planned[0].comments.length === 1 && phView.planned[0].comments[0].body === "先頭だけ取得成功"
+        && phView.planned[1].comments.length === 0
+        && phElapsed < 1000,
+      `elapsed=${phElapsed}ms`);
 
     // フロントエンドの CSP・XSS 静的検査
     const frontJs = fs.readFileSync(path.join(projectDir, "webui", "js", "future-roadmap.js"), "utf8");
