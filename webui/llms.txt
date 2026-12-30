@@ -23,6 +23,7 @@
 - [最新通知履歴](https://koinoyamai.love/api/history): 各プラットフォームから検知した最新の通知履歴
 - [年別流行語](https://koinoyamai.love/api/buzzwords): 配信アーカイブ文字起こしに基づく年別流行語ランキング
 - [年別まとめ統計](https://koinoyamai.love/api/recap/2026): 年ごとの配信・アーカイブ・通知統計
+- [開発予定](https://koinoyamai.love/api/roadmap): ラベル roadmap の GitHub issue から作る今後の開発予定と完了項目。取得できないときは前回の内容、または空の案内を返す
 
 ## 主要ページ
 
@@ -35,6 +36,7 @@
 - [1年のまとめ](https://koinoyamai.love/recap/): 年別の配信・通知振り返り
 - [アップデート履歴](https://koinoyamai.love/logs/): サイトの更新履歴と品質評価
 - [システム稼働状況](https://koinoyamai.love/status/): サーバーリソース・稼働状況
+- [今後の開発予定](https://koinoyamai.love/future/): 開発予定と完了した項目（データは /api/roadmap）
 
 ## 利用上の注意
 

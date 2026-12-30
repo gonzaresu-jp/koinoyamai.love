@@ -7,6 +7,7 @@ body:
     attributes:
       value: |
         機能の提案ありがとうございます。分かる範囲で構いませんので、各項目を埋めてください。
+        公開ページ「今後の開発予定」（/future/）に載せるかは、メンテナが roadmap ラベルを付けて判断します。このテンプレートだけでは載りません。
   - type: textarea
     id: summary
     attributes:
