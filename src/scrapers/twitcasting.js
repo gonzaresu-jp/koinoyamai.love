@@ -40,7 +40,18 @@ const lastLiveStatus = new Map();
 // 成功したら通常間隔へ即復帰する。429 は最低60秒、5xx/接続エラーも上限付きで伸ばす。
 const API_BACKOFF_MAX_MS = 10 * 60 * 1000;
 const API_ERROR_LOG_INTERVAL_MS = 60 * 60 * 1000;
-const apiErrorState = new Map(); // screenId -> { failures, lastStatus, lastLogAt, suppressed, delayMs, shouldLog }
+const apiErrorState = new Map(); // screenId -> noteApiResult が返すエラー状態
+
+// apiErrorState の値:
+//   failures         連続失敗回数
+//   lastStatus       直近の HTTP ステータス（接続エラー・認証情報未設定は 0）
+//   reason           status=0 のときの短い原因（それ以外は null）
+//   lastLogAt        最後にログを出した時刻(ms)
+//   suppressed       lastLogAt 以降に抑制したログ件数（ログを出すたび 0 に戻る）
+//   suppressedForLog 今回のログに載せる抑制件数（ログを出さない回は 0）
+//   delayMs          次回 API 呼び出しまでの待機(ms)
+//   nextApiAt        次に API を呼んでよい時刻(ms)
+//   shouldLog        今回ログ・状態通知を出すか
 
 function apiBackoffDelayMs(status, consecutiveFailures, baseIntervalMs = CHECK_INTERVAL_MS) {
     const failures = Math.max(1, consecutiveFailures | 0);
@@ -53,29 +64,30 @@ function apiBackoffDelayMs(status, consecutiveFailures, baseIntervalMs = CHECK_I
 
 // API 結果を記録し、次回までの待機とログ要否を返す。
 // ログは初回・ステータス変化時・前回ログから1時間経過時のみ（継続中は suppressed に数える）。
-function noteApiResult(screenId, status, now = Date.now(), stateMap = apiErrorState) {
+function noteApiResult(screenId, status, now = Date.now(), stateMap = apiErrorState, reason = null) {
     const okStatus = status >= 200 && status < 300;
     const prev = stateMap.get(screenId);
     if (okStatus) {
         const recovered = !!(prev && prev.failures > 0);
-        const suppressed = prev ? prev.suppressed : 0;
+        const suppressedForLog = prev ? prev.suppressed : 0;
         stateMap.delete(screenId);
-        return { failures: 0, delayMs: CHECK_INTERVAL_MS, shouldLog: recovered, recovered, suppressed, status };
+        return { failures: 0, delayMs: CHECK_INTERVAL_MS, shouldLog: recovered, recovered, suppressedForLog };
     }
     const failures = (prev ? prev.failures : 0) + 1;
     const statusChanged = !prev || prev.lastStatus !== status;
     const logDue = !prev || statusChanged || (now - prev.lastLogAt >= API_ERROR_LOG_INTERVAL_MS);
-    const suppressed = logDue ? 0 : (prev.suppressed + 1);
+    const delayMs = apiBackoffDelayMs(status, failures);
     const state = {
         failures,
         lastStatus: status,
+        reason,
         lastLogAt: logDue ? now : prev.lastLogAt,
-        suppressed,
-        delayMs: apiBackoffDelayMs(status, failures),
-        nextApiAt: now + apiBackoffDelayMs(status, failures),
+        suppressed: logDue ? 0 : (prev.suppressed + 1),
+        suppressedForLog: logDue && prev ? prev.suppressed : 0,
+        delayMs,
+        nextApiAt: now + delayMs,
         shouldLog: logDue,
         recovered: false,
-        status,
     };
     stateMap.set(screenId, state);
     return state;
@@ -83,6 +95,18 @@ function noteApiResult(screenId, status, now = Date.now(), stateMap = apiErrorSt
 
 function getApiErrorState(screenId) {
     return apiErrorState.get(screenId) || null;
+}
+
+// 接続エラー等（HTTP 応答なし）の短い原因。エラーコードがあればそれだけを使う。
+function shortErrorReason(e) {
+    const raw = (e && (e.code || e.message)) || String(e);
+    return String(raw).split('\n')[0].slice(0, 120);
+}
+
+function describeApiError(state) {
+    const reason = state.reason ? `: ${state.reason}` : '';
+    const suppressed = state.suppressedForLog ? `, suppressed ${state.suppressedForLog} logs` : '';
+    return `TwitCasting API returned status ${state.lastStatus}${reason} (consecutive ${state.failures}, next retry in ${Math.round(state.delayMs / 1000)}s${suppressed})`;
 }
 
 function loadSeen() {
@@ -288,37 +312,49 @@ function startWatcher(screenId, intervalMs=CHECK_INTERVAL_MS, onError = null, on
 
     console.log(`[TwitCasting] ${screenId} の監視開始 (間隔: ${intervalMs/1000}秒)`);
 
+    // コールバックの失敗（同期 throw・async reject）で監視ループを止めない
+    const safeCall = (name, fn, ...args) => {
+        if (typeof fn !== 'function') return;
+        const report = (e) => console.error(`[${screenId}] ${name} callback error:`, e && (e.stack || e.message) || String(e));
+        try {
+            Promise.resolve(fn(...args)).catch(report);
+        } catch (e) {
+            report(e);
+        }
+    };
+
+    // 状態通知もログと同じ間引き（初回・変化時・1時間ごと）で送る
+    const dueApiErrorMessage = () => {
+        const apiState = getApiErrorState(screenId);
+        return apiState && apiState.shouldLog ? describeApiError(apiState) : null;
+    };
+
     let running = false;
 
     const loop = async () => {
         if (running) return;
         running = true;
-        let nextDelayMs = intervalMs;
         try {
             await checkLiveStatus(screenId);
-            const apiState = getApiErrorState(screenId);
-            if (apiState && apiState.failures > 0) {
-                // ループ自体は通常間隔のまま（private チェックの60秒間引きを維持し、
-                // API 呼び出しだけ nextApiAt までスキップする）。
-                // 状態通知もログと同じ間引き（初回・変化時・1時間ごと）で送る
-                if (apiState.shouldLog && typeof onError === 'function') {
-                    onError(`TwitCasting API returned status ${apiState.lastStatus} (consecutive ${apiState.failures}, next retry in ${Math.round(apiState.delayMs / 1000)}s)`);
-                }
-            } else if (typeof onRecovery === 'function') {
-                onRecovery();
+            if (getApiErrorState(screenId)) {
+                const apiMsg = dueApiErrorMessage();
+                if (apiMsg) safeCall('onError', onError, apiMsg);
+            } else {
+                safeCall('onRecovery', onRecovery);
             }
         } catch (e) {
             const msg = e && (e.stack || e.message) ? (e.stack || e.message) : String(e);
             console.error(`[${screenId}] watcher error:`, msg);
-            if (typeof onError === 'function') {
-                onError(msg);
-            }
+            // 同じ回に API エラーの通知も予定されていれば、取りこぼさないよう1件にまとめる
+            const apiMsg = dueApiErrorMessage();
+            safeCall('onError', onError, apiMsg ? `${apiMsg}\n${msg}` : msg);
         } finally {
             running = false;
+            // ループ自体は常に通常間隔（private チェックの60秒間引きを維持し、
+            // API 呼び出しだけ checkLiveStatus が nextApiAt までスキップする）。
+            const t = setTimeout(loop, intervalMs);
+            if (t && typeof t.unref === 'function') t.unref();
         }
-
-        const t = setTimeout(loop, nextDelayMs);
-        if (t && typeof t.unref === 'function') t.unref();
     };
 
     loop();
@@ -332,39 +368,45 @@ async function checkLiveStatus(screenId){
 
     let currentLiveId = lastLiveStatus.get(screenId) || null;
     const prevLiveId = currentLiveId;
-    let apiPhase = true; // API 取得フェーズのエラーだけ間引き対象にする（private チェックのエラーは従来どおり）
-    let apiFailed = false;
+    let apiFailed = false; // API エラー中・バックオフ中（公開ライブの有無が不明）
 
     try{
         let movie = null;
         const existingApiState = getApiErrorState(screenId);
-        if (existingApiState && existingApiState.failures > 0 && Date.now() < existingApiState.nextApiAt) {
+        if (existingApiState && Date.now() < existingApiState.nextApiAt) {
             // バックオフ中: API は呼ばず、private チェック（60秒間引き）だけ続ける
             apiFailed = true;
-            apiPhase = false;
             existingApiState.shouldLog = false;
         } else {
-            if(!CLIENT_ID || !CLIENT_SECRET) throw new Error('TWITCASTING_CLIENT_ID / TWITCASTING_CLIENT_SECRET 未設定 (環境変数で設定してください)');
+            let status = 0;
+            let reason = null;
+            let data = null;
+            try {
+                if(!CLIENT_ID || !CLIENT_SECRET) throw new Error('TWITCASTING_CLIENT_ID / TWITCASTING_CLIENT_SECRET 未設定 (環境変数で設定してください)');
 
-            const basicAuth = Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64');
-            const res = await axios.get(`${API_BASE_URL}/users/${screenId}/movies?limit=1&status=live`, {
-                headers: { 'Authorization': `Basic ${basicAuth}`, 'X-Api-Version':'2.0' },
-                validateStatus:()=>true,
-                timeout: 15000
-            });
-
-            const apiState = noteApiResult(screenId, res.status);
-            apiPhase = false;
-            if (apiState.failures > 0) {
-                apiFailed = true;
-                if (apiState.shouldLog) {
-                    console.warn(`[${screenId}] TwitCasting API returned status ${res.status} (consecutive ${apiState.failures}, next retry in ${Math.round(apiState.delayMs / 1000)}s${apiState.suppressed ? `, suppressed ${apiState.suppressed} logs` : ''})`);
-                }
-            } else if (apiState.recovered) {
-                console.log(`[${screenId}] TwitCasting API recovered (status ${res.status})`);
+                const basicAuth = Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64');
+                const res = await axios.get(`${API_BASE_URL}/users/${screenId}/movies?limit=1&status=live`, {
+                    headers: { 'Authorization': `Basic ${basicAuth}`, 'X-Api-Version':'2.0' },
+                    validateStatus:()=>true,
+                    timeout: 15000
+                });
+                status = res.status;
+                data = res.data;
+            } catch (e) {
+                // 接続エラー・認証情報未設定など。HTTP エラーと同じく間引き、private チェックは続ける。
+                reason = shortErrorReason(e);
             }
 
-            movie = Array.isArray(res.data?.movies) ? res.data.movies[0] : null;
+            const apiState = noteApiResult(screenId, status, Date.now(), apiErrorState, reason);
+            apiFailed = apiState.failures > 0;
+            if (apiFailed) {
+                if (apiState.shouldLog) console.warn(`[${screenId}] ${describeApiError(apiState)}`);
+            } else {
+                if (apiState.recovered) {
+                    console.log(`[${screenId}] TwitCasting API recovered (status ${status}${apiState.suppressedForLog ? `, suppressed ${apiState.suppressedForLog} logs` : ''})`);
+                }
+                movie = Array.isArray(data?.movies) ? data.movies[0] : null;
+            }
         }
 
         if (movie) {
@@ -428,7 +470,7 @@ async function checkLiveStatus(screenId){
         const now = Date.now();
         const sinceLast = now - (lastPrivateCheckAt.get(screenId) || 0);
         if (PRIVATE_CHECK_INTERVAL_MS <= 0 || sinceLast >= PRIVATE_CHECK_INTERVAL_MS) {
-            isPrivate = await checkPrivateLive(screenId);
+            isPrivate = await module.exports.checkPrivateLive(screenId); // テストで差し替えられるよう exports 経由
             lastPrivateCheckAt.set(screenId, now);
             lastPrivateResult.set(screenId, isPrivate);
         } else {
@@ -457,27 +499,20 @@ async function checkLiveStatus(screenId){
             return 'private';
         }
 
-        if (!apiFailed) {
+        // API エラー中は公開ライブが終わったか分からないため ID を保持する
+        // （消すと復旧後に同じ movie.id で重複通知する）。private の終了は上のチェックで確定できる。
+        if (!apiFailed || prevLiveId === 'private') {
             if (prevLiveId !== null) {
                 console.log(`[${screenId}] Polling Result: ⚪ Offline (No public or private live detected). previous=${prevLiveId}`);
             } else {
                 console.log(`[${screenId}] Polling Result: ⚪ Offline (No public or private live detected)`);
             }
+            lastLiveStatus.set(screenId, null);
         }
-        lastLiveStatus.set(screenId, null);
         return null;
 
     } catch (e) {
         const msg = e && (e.message || e.stack) || String(e);
-        if (apiPhase) {
-            // 接続エラー・認証情報未設定など。高速リトライとログ連打を避けて間引く。
-            const status = (e && e.response && e.response.status) || 0;
-            const apiState = noteApiResult(screenId, status);
-            if (apiState.shouldLog) {
-                console.error(`[${screenId}] checkLiveStatus error:`, msg, `(consecutive ${apiState.failures}, next retry in ${Math.round(apiState.delayMs / 1000)}s)`);
-            }
-            return null;
-        }
         console.error(`[${screenId}] checkLiveStatus error:`, msg);
         console.log(`[${screenId}] Polling Result: ⚠️ Error occurred`);
         throw e;
