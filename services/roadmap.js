@@ -5,8 +5,9 @@
  *
  * GitHub issue のうちラベル roadmap だけを対象にする。ブラウザは自サイトの
  * GET /api/roadmap だけを叩き、GitHub トークンはサーバーの環境変数に置く。
- * 取得は 1 時間に 1 回（ETag の 304 はレート制限対象外）。失敗時は直前の
- * ディスクキャッシュを返し、キャッシュが無ければ空の案内を返す。
+ * 取得は 1 時間に 1 回（ETag の 304 はレート制限対象外）。失敗したあとは
+ * 5 分間（403 / 429 は GitHub の指定に従い 1〜60 分）GitHub へ出さず、
+ * 直前のディスクキャッシュか空の案内を返す。
  *
  * 除外: Pull Request、タイトルに「定期評価」を含む記録用 issue、
  * wontfix / duplicate / invalid / question / dependencies / github_actions。
@@ -24,7 +25,15 @@ const CLOSED_CAP = 30;
 const CLOSED_MAX_AGE_DAYS = 180;
 const CLOSED_MAX_AGE_MS = CLOSED_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
 const EXCERPT_MAX = 180;
+// 本文は先頭だけを見る。テンプレートの「概要」は先頭にあり、公開するのは 180 字だけ。
+const EXCERPT_SCAN_MAX = 16384;
+// 記法を外す正規表現に渡す上限。「[」の羅列などで O(N^2) になる式があるため短く切る。
+const EXCERPT_CHUNK_MAX = 4096;
 const FETCH_TIMEOUT_MS = 8000;
+const FAILURE_BACKOFF_MS = 5 * 60 * 1000;
+const FAILURE_BACKOFF_MIN_MS = 60 * 1000;
+const FAILURE_BACKOFF_MAX_MS = 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
 const USER_AGENT = "koinoyamai-roadmap/1.0 (+https://koinoyamai.love/future/)";
 const EXCLUDE_LABELS = new Set([
   "wontfix",
@@ -61,30 +70,77 @@ function cleanText(value, max) {
     .slice(0, max);
 }
 
+const COMMENT_MARKERS = ["<!--", "-->", "--!>"];
+
+function dropCommentMarkers(text) {
+  // 1 文字ずつ積み、末尾が記号になったら取り除く。取り除いた前後がつながって
+  // 新しい記号になる場合（<!<!---- など）も次の文字で検出できるので、1 回の走査で残らない。
+  const out = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    out.push(ch);
+    if (ch !== "-" && ch !== ">") continue;
+    const tail = out.slice(-4).join("");
+    const marker = COMMENT_MARKERS.find((m) => tail.endsWith(m));
+    if (marker) out.length -= marker.length;
+  }
+  return out.join("");
+}
+
 function stripHtmlComments(raw) {
-  // CodeQL は「replace の結果が、その replace の受信側へ戻る」ループだけを
-  // サニタイズ完了とみなす。1 つのループに replace を並べると、最後以外は
-  // 戻る前に上書きされるので指摘が残る。終了は --> と --!> の両方（--!?>）。
-  let text = String(raw || "");
-  while (/<!--[\s\S]*?--!?>/.test(text)) {
-    text = text.replace(/<!--[\s\S]*?--!?>/g, "");
+  // 正規表現の反復置換は重なり入力で O(N^2) になるため、先頭から 1 回だけ走査する。
+  // コメントは <!-- から、先に現れる --> または --!> まで。
+  const full = String(raw || "");
+  const src = full.slice(0, EXCERPT_SCAN_MAX);
+  const truncated = full.length > src.length;
+  // 見つけた終端の位置は、走査位置が追い越すまで使い回す。毎回探し直すと、
+  // 片方の終端が出てこない本文で末尾までの探索を繰り返して O(N^2) になる。
+  const nextAt = (marker, from, known) => (known === -1 || known >= from ? known : src.indexOf(marker, from));
+  const parts = [];
+  let arrow = -2;
+  let bang = -2;
+  let i = 0;
+  while (i < src.length) {
+    const start = src.indexOf("<!--", i);
+    if (start < 0) {
+      parts.push(src.slice(i));
+      break;
+    }
+    parts.push(src.slice(i, start));
+    const from = start + 4;
+    arrow = nextAt("-->", from, arrow);
+    bang = nextAt("--!>", from, bang);
+    if (arrow < 0 && bang < 0) {
+      // 本文を途中で切ったときは、終端が切った先にあるかもしれない。コメントの中身を出さないよう捨てる。
+      if (!truncated) parts.push(src.slice(from));
+      break;
+    }
+    i = arrow >= 0 && (bang < 0 || arrow < bang) ? arrow + 3 : bang + 4;
   }
-  while (/<!--|--!?>/.test(text)) {
-    text = text.replace(/<!--|--!?>/g, "");
-  }
-  return text;
+  return dropCommentMarkers(parts.join(""));
+}
+
+function summarySection(text) {
+  const heading = /(?:^|\n)#{1,6}[ \t]*概要[ \t]*\n+/.exec(text);
+  if (!heading) return "";
+  const rest = text.slice(heading.index + heading[0].length);
+  const end = rest.search(/\n#{1,6}[ \t]/);
+  return end < 0 ? rest : rest.slice(0, end);
 }
 
 function excerptFromBody(body) {
-  let text = stripHtmlComments(body);
-  const summary = text.match(/(?:^|\n)#{1,6}[ \t]*概要[ \t]*\n+([\s\S]*?)(?=\n#{1,6}[ \t]|\s*$)/);
-  let chunk = summary && summary[1] && summary[1].trim() ? summary[1] : text;
+  // GitHub の Issue Form は CRLF で保存されることがある。
+  const text = stripHtmlComments(body).replace(/\r\n?/g, "\n");
+  const summary = summarySection(text);
+  let chunk = (summary.trim() ? summary : text).replace(/^(?:[ \t]*\n)+/, "").slice(0, EXCERPT_CHUNK_MAX);
   chunk = chunk.replace(/^#{1,6}[ \t].*$/gm, " ");
   chunk = chunk.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
   chunk = chunk.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
   chunk = chunk.replace(/`([^`]+)`/g, "$1");
   chunk = chunk.replace(/<[^>]+>/g, " ");
   chunk = chunk.replace(/[*_~>|#]+/g, " ");
+  // リンクやコードの記号を外したことで <!-- がつながる場合がある。
+  chunk = dropCommentMarkers(chunk);
   chunk = cleanText(chunk, 4000);
   if (!chunk) return "";
   if (chunk.length > EXCERPT_MAX) return chunk.slice(0, EXCERPT_MAX - 1) + "…";
@@ -212,6 +268,27 @@ function headerGet(headers, name) {
   return key ? String(headers[key] || "") : "";
 }
 
+function rateLimitDelayMs(headers, nowMs) {
+  const retry = headerGet(headers, "retry-after").trim();
+  if (retry) {
+    const until = /^\d+$/.test(retry) ? nowMs + Number(retry) * 1000 : Date.parse(retry);
+    if (Number.isFinite(until)) return until - nowMs;
+  }
+  // X-RateLimit-Reset は権限不足の 403 にも付く。残数があるならレート制限ではないので使わない。
+  const remaining = headerGet(headers, "x-ratelimit-remaining").trim();
+  if (remaining && remaining !== "0") return null;
+  const reset = headerGet(headers, "x-ratelimit-reset").trim();
+  if (/^\d+$/.test(reset)) return Number(reset) * 1000 - nowMs;
+  return null;
+}
+
+function failureBackoffMs(err) {
+  const hinted = err ? err.retryAfterMs : undefined;
+  if (!Number.isFinite(hinted)) return FAILURE_BACKOFF_MS;
+  // Retry-After: 0 や過去の Reset でも、リクエストごとに GitHub へ出ないよう下限を置く。
+  return Math.min(Math.max(hinted, FAILURE_BACKOFF_MIN_MS), FAILURE_BACKOFF_MAX_MS);
+}
+
 function createRoadmapStore(opts = {}) {
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
   const cacheFile = opts.cacheFile
@@ -228,6 +305,7 @@ function createRoadmapStore(opts = {}) {
 
   let memory = null;
   let inflight = null;
+  let nextRetryAt = 0;
 
   function refuseTokenLeak(value) {
     if (!token) return;
@@ -241,7 +319,9 @@ function createRoadmapStore(opts = {}) {
   function readCache() {
     if (memory && Array.isArray(memory.items) && typeof memory.fetchedAt === "number") return memory;
     const disk = readJsonSyncSafe(cacheFile);
-    if (!disk || !Array.isArray(disk.items) || typeof disk.fetchedAt !== "number") return null;
+    if (!disk || !Array.isArray(disk.items) || !Number.isFinite(disk.fetchedAt)) return null;
+    // 範囲外や未来の時刻は壊れたファイル。使うと日時の変換で落ちるか、期限切れにならない。
+    if (disk.fetchedAt <= 0 || disk.fetchedAt > now() + CLOCK_SKEW_MS) return null;
     memory = {
       fetchedAt: disk.fetchedAt,
       etagOpen: typeof disk.etagOpen === "string" ? disk.etagOpen : null,
@@ -274,11 +354,15 @@ function createRoadmapStore(opts = {}) {
     if (res.status === 304) {
       return { notModified: true, etag: headerGet(res.headers, "etag") || etag || null, issues: null };
     }
-    if (res.status === 401 && useToken && token) return fetchState(state, etag, false);
-    if (res.status === 404) return { notModified: false, etag: null, issues: [] };
+    // 404 は成功にしない。該当 0 件やラベル未作成は 200 の [] で返るので、404 は
+    // リポジトリ設定やトークン権限の誤り。空で上書きせず前回の内容を残す。
+    if ((res.status === 401 || res.status === 404) && useToken && token) return fetchState(state, etag, false);
     if (res.status !== 200) {
       const err = new Error(`github status ${res.status}`);
       err.status = res.status;
+      if (res.status === 403 || res.status === 429) {
+        err.retryAfterMs = rateLimitDelayMs(res.headers, now());
+      }
       throw err;
     }
     const ctype = headerGet(res.headers, "content-type");
@@ -328,12 +412,20 @@ function createRoadmapStore(opts = {}) {
       if (cached) return viewOf(cached, repo, t, { stale: true });
       return emptyView();
     }
+    if (t < nextRetryAt) {
+      if (cached) return viewOf(cached, repo, t, { stale: true });
+      return emptyView();
+    }
     try {
       const record = await refresh(cached);
+      nextRetryAt = 0;
       return viewOf(record, repo, now(), { stale: false });
     } catch (err) {
       const message = err && err.message ? String(err.message) : "error";
-      console.warn("[roadmap] github fetch failed:", token ? message.replaceAll(token, "[redacted]") : message.slice(0, 200));
+      const safe = token ? message.replaceAll(token, "[redacted]") : message;
+      console.warn("[roadmap] github fetch failed:", safe.slice(0, 200));
+      // 取得に時間がかかった失敗（タイムアウト等）でも待ち時間が減らないよう、失敗した時点から数える。
+      nextRetryAt = now() + failureBackoffMs(err);
       if (cached) return viewOf(cached, repo, t, { stale: true });
       return emptyView();
     }

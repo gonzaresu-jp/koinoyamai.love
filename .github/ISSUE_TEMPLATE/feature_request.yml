@@ -1,13 +1,13 @@
 name: 機能要望
-description: 機能の提案・改善の要望はこちら。このテンプレートから作った issue は「今後の開発予定」に載ります
+description: 機能の提案・改善の要望はこちら
 title: "[Feature] "
-labels: ["enhancement", "roadmap"]
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
         機能の提案ありがとうございます。分かる範囲で構いませんので、各項目を埋めてください。
-        このテンプレートで作成した issue には roadmap ラベルが付きます。公開ページ「今後の開発予定」（/future/）に、未完了は予定、close 後は完了として載ります。載せたくない提案は roadmap ラベルを外してください。
+        公開ページ「今後の開発予定」（/future/）に載せるかは、メンテナが roadmap ラベルを付けて判断します。このテンプレートだけでは載りません。
   - type: textarea
     id: summary
     attributes:
