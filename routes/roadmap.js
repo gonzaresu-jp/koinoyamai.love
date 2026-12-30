@@ -1,6 +1,6 @@
 "use strict";
 
-const { createRoadmapStore } = require("../services/roadmap");
+const { LIMITS, createRoadmapStore } = require("../services/roadmap");
 
 function register(app, store = createRoadmapStore()) {
   app.get("/api/roadmap", async (req, res) => {
@@ -15,8 +15,9 @@ function register(app, store = createRoadmapStore()) {
         updatedAt: null,
         stale: false,
         unavailable: true,
+        commentsPartial: false,
         label: "roadmap",
-        limits: { open: 40, closed: 30, closedMaxAgeDays: 180 },
+        limits: LIMITS,
         planned: [],
         done: [],
         known: [],

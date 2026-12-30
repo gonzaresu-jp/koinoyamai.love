@@ -176,7 +176,8 @@ bash scripts/deploy/deploy-staging.sh <branch> [--worker] [--sync-db] [--dry-run
 - 既知の問題: `roadmap` と `bug` を付け、`enhancement` は付けない。close すると解消済みになる。
 - 載せない: ラベルが無い issue。タイトルに「定期評価」を含む記録（定期評価ログ）は、ラベルが付いていても除外する。`wontfix` / `duplicate` / `invalid` / `question` / `dependencies` / `github_actions` も除外する。
 - 件数: open は予定・既知の問題それぞれ最大 40 件。close は完了・解消済みそれぞれ直近 180 日・最大 30 件。
-- 取得: API プロセスの `GET /api/roadmap`。GitHub へは最大 1 時間に 1 回（ETag が 304 のときはレート制限に数えられない）。失敗したあとは 5 分間（403 / 429 で `Retry-After` か、残数 0 の `X-RateLimit-Reset` があればそれに従い 1〜60 分）GitHub へ出さず、`data/roadmap-cache.json`（Git 管理外）の前回内容を返す。一度も取得できていなければ空の案内を返す。ページ自体は残る。トークンは `ROADMAP_GITHUB_TOKEN`（無ければ `GITHUB_TOKEN`）をサーバー環境変数でのみ使う。未設定でも公開リポジトリなので取得できる。ブラウザには出さない。
+- コメント表示: 各 issue のコメントは折りたたみツリーとして表示できる。roadmap 付与はメンテナのみという前提を守るため、公開ページへ本文を表示するのは管理メンバー（`OWNER` / `MEMBER` / `COLLABORATOR`、Bot 除く）のコメントだけに限定する（それ以外のコメントは本文を取得・返却せず、GitHub への案内リンクのみ出す）。本文は単一走査のサニタイズで HTML コメント・タグ・Markdown 記法を落とし、`textContent` のみで描画する。件数上限は 1 issue あたり 20 件・全体 120 件・1 回の更新でコメント取得する issue は最大 20 件。返信関係は `#issuecomment-<id>`・引用ブロック（`>`）・先頭 `@mention` から直前の公開コメントへ紐付け（深さ最大 4 段）、該当しないものは無理に階層化せず時系列の兄弟として並べる。
+- 取得: API プロセスの `GET /api/roadmap`。GitHub へは最大 1 時間に 1 回（ETag が 304 のときはレート制限に数えられない）。失敗したあとは 5 分間（403 / 429 で `Retry-After` か、残数 0 の `X-RateLimit-Reset` があればそれに従い 1〜60 分）GitHub へ出さず、`data/roadmap-cache.json`（Git 管理外）の前回内容を返す。コメント取得だけ失敗した場合は issue 一覧の表示を止めず、前回キャッシュまたは空配列へフォールバックし、コメント取得側にもバックオフを掛ける。一度も取得できていなければ空の案内を返す。ページ自体は残る。トークンは `ROADMAP_GITHUB_TOKEN`（無ければ `GITHUB_TOKEN`）をサーバー環境変数でのみ使う。未設定でも公開リポジトリなので取得できる。ブラウザには出さない。
 
 ## updatelogs.json の更新ルール（AGENTS.md §12 の詳細）
 

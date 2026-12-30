@@ -135,3 +135,204 @@
         .roadmap-title:focus-visible strong {
             text-decoration: underline;
         }
+
+        .roadmap-comments {
+            margin-top: 8px;
+        }
+
+        .roadmap-comments-summary {
+            padding: 4px 0;
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: var(--color-secondary, #7F2534);
+            cursor: pointer;
+        }
+
+        .roadmap-comments-summary:hover,
+        .roadmap-comments-summary:focus-visible {
+            color: var(--color-primary, #B11E7C);
+            text-decoration: underline;
+        }
+
+        .roadmap-comments-icon {
+            margin-right: 6px;
+            font-size: 0.85rem;
+            color: var(--color-primary, #B11E7C);
+        }
+
+        .roadmap-comments-external {
+            margin: 6px 0 0;
+            font-size: 0.88rem;
+        }
+
+        .roadmap-comments-ext-link {
+            display: inline-flex;
+            align-items: center;
+            color: var(--color-secondary, #7F2534);
+            text-decoration: none;
+        }
+
+        .roadmap-comments-ext-link:hover,
+        .roadmap-comments-ext-link:focus-visible {
+            color: var(--color-primary, #B11E7C);
+            text-decoration: underline;
+        }
+
+        .plan-list .comment-tree {
+            list-style: none;
+            margin: 8px 0 0;
+            padding-left: 16px;
+            border-left: 2px solid var(--color-highlight-bg, #f7e0ef);
+        }
+
+        .plan-list .comment-tree-nested {
+            margin-top: 6px;
+            padding-left: 14px;
+            border-left: 2px solid var(--color-primary-alpha, #B11E7CBF);
+        }
+
+        .plan-list .comment-tree li.comment-node {
+            margin: 0 0 10px;
+            padding-left: 10px;
+            position: relative;
+        }
+
+        .plan-list .comment-tree li.comment-node:last-child {
+            margin-bottom: 0;
+        }
+
+        .plan-list .comment-tree li.comment-node::before,
+        .done-list .comment-tree li.comment-node::before {
+            content: "";
+            position: absolute;
+            left: -16px;
+            top: 16px;
+            width: 14px;
+            height: 2px;
+            background: var(--color-highlight-bg, #f7e0ef);
+        }
+
+        .plan-list .comment-tree-nested > li.comment-node::before,
+        .done-list .comment-tree-nested > li.comment-node::before {
+            left: -14px;
+            width: 12px;
+            background: var(--color-primary-alpha, #B11E7CBF);
+        }
+
+        .comment-card {
+            background: rgba(255, 255, 255, 0.85);
+            border: 1px solid rgba(177, 30, 124, 0.18);
+            border-radius: 8px;
+            padding: 10px 12px;
+        }
+
+        .comment-meta {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 4px 10px;
+            font-size: 0.84rem;
+            color: #555;
+        }
+
+        .comment-author {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-weight: 700;
+            color: var(--color-secondary, #7F2534);
+        }
+
+        .comment-meta-icon {
+            font-size: 0.78rem;
+            color: var(--color-primary, #B11E7C);
+        }
+
+        .comment-date {
+            font-size: 0.8rem;
+            color: #555;
+        }
+
+        .comment-link {
+            margin-left: auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--color-primary, #B11E7C);
+            text-decoration: none;
+        }
+
+        .comment-link:hover,
+        .comment-link:focus-visible {
+            text-decoration: underline;
+        }
+
+        .comment-link-icon {
+            font-size: 0.72rem;
+        }
+
+        .comment-body {
+            margin: 6px 0 0;
+            font-size: 0.92rem;
+            line-height: 1.55;
+            color: var(--color-text, #2c2c3e);
+            word-break: break-word;
+        }
+
+        .comment-replies {
+            margin-top: 6px;
+        }
+
+        .comment-replies-summary {
+            padding: 2px 0;
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: var(--color-secondary, #7F2534);
+            cursor: pointer;
+        }
+
+        .comment-replies-summary:hover,
+        .comment-replies-summary:focus-visible {
+            color: var(--color-primary, #B11E7C);
+            text-decoration: underline;
+        }
+
+        .comment-replies-icon {
+            margin-right: 5px;
+            font-size: 0.76rem;
+            color: var(--color-primary, #B11E7C);
+        }
+
+        .roadmap-comments-foot {
+            margin: 8px 0 0;
+            font-size: 0.84rem;
+            color: #555;
+        }
+
+        @media (max-width: 600px) {
+            .plan-list .comment-tree {
+                padding-left: 10px;
+            }
+
+            .plan-list .comment-tree-nested {
+                padding-left: 10px;
+            }
+
+            .plan-list .comment-tree li.comment-node {
+                padding-left: 8px;
+            }
+
+            .plan-list .comment-tree li.comment-node::before,
+            .done-list .comment-tree li.comment-node::before,
+            .plan-list .comment-tree-nested > li.comment-node::before,
+            .done-list .comment-tree-nested > li.comment-node::before {
+                left: -10px;
+                width: 8px;
+            }
+
+            .comment-card {
+                padding: 8px 10px;
+            }
+        }

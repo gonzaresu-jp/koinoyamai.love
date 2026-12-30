@@ -10,7 +10,12 @@ const path = require("path");
 const {
   LIMITS,
   TTL_MS,
+  COMMENT_BODY_MAX,
+  COMMENT_TREE_MAX_DEPTH,
   excerptFromBody,
+  sanitizeCommentBody,
+  normalizeIssueComments,
+  buildCommentTree,
   createRoadmapStore,
 } = require("../../../services/roadmap");
 
@@ -432,6 +437,7 @@ module.exports = {
       fetchedAt: Date.now(),
       etagOpen: null,
       etagClosed: null,
+      commentsPartial: false,
       items: [{
         number: 4242,
         title: "表示テスト",
@@ -441,17 +447,415 @@ module.exports = {
         updatedAt: "2026-12-30T00:00:00.000Z",
         closedAt: null,
         createdAt: "2026-12-30T00:00:00.000Z",
+        githubCommentCount: 2,
+        commentsFetched: true,
+        commentsTruncated: false,
+        hiddenCommentCount: 1,
+        comments: [
+          {
+            id: 11,
+            author: "gonzaresu-jp",
+            body: "親コメント",
+            createdAt: "2026-12-30T01:00:00.000Z",
+            updatedAt: "2026-12-30T01:00:00.000Z",
+            parentId: null,
+            replyRelation: null,
+          },
+          {
+            id: 12,
+            author: "collab",
+            body: "子コメント",
+            createdAt: "2026-12-30T02:00:00.000Z",
+            updatedAt: "2026-12-30T02:00:00.000Z",
+            parentId: 11,
+            replyRelation: "quote",
+          },
+        ],
       }],
     }));
     const second = await request("GET", "/api/roadmap");
-    ok("API はキャッシュした予定を返す",
+    ok("API はキャッシュした予定とコメントを返す",
       second.status === 200 && second.json && second.json.unavailable === false && second.json.planned && second.json.planned[0]
         && second.json.planned[0].title === "表示テスト"
         && second.json.planned[0].url === "https://github.com/gonzaresu-jp/koinoyamai.love/issues/4242"
+        && second.json.planned[0].comments.length === 2
+        && second.json.planned[0].comments[1].parentId === 11
+        && second.json.planned[0].comments[1].url === "https://github.com/gonzaresu-jp/koinoyamai.love/issues/4242#issuecomment-12"
+        && second.json.planned[0].hiddenCommentCount === 1
         && String(second.headers["cache-control"] || "").includes("max-age=300"),
-      second.raw && second.raw.slice(0, 240));
+      second.raw && second.raw.slice(0, 320));
     ok("API 応答にトークンが無い", !/Bearer|ghp_|github_pat_/.test(second.raw || ""));
     const oa = await request("GET", "/api/openapi.json");
-    ok("OpenAPI に /api/roadmap がある", !!(oa.json && oa.json.paths && oa.json.paths["/api/roadmap"]));
+    ok("OpenAPI に /api/roadmap と RoadmapComment がある",
+      !!(oa.json && oa.json.paths && oa.json.paths["/api/roadmap"]
+        && oa.json.components && oa.json.components.schemas && oa.json.components.schemas.RoadmapComment));
+
+    // ---- コメント サニタイズ境界 ----
+    const cSan = sanitizeCommentBody("<b>重要</b> <script>alert(1)</script> [詳細](https://evil.example) 1 < 2");
+    ok("コメント本文からタグとリンク先を除き、比較記号は残す",
+      cSan === "重要 alert(1) 詳細 1 < 2" && !cSan.includes("<script") && !cSan.includes("<b>"), cSan);
+    const cTagBypass = [
+      "<<script>alert(1)</script>",
+      "<scr<script>ipt>x</script>",
+      "<`script`>x</`script`>",
+      "[<](https://x)script>x",
+      "<img src=x onerror=alert(1)>",
+      "<a href=\"x\">ok</a><!-- hidden -->",
+      "前<!-<!-- 隠し --!>--!>後",
+      "見える<!-- 内部" + "x".repeat(20000) + "-->後ろ",
+      "<script 未終了のまま",
+    ].map((s) => sanitizeCommentBody(s));
+    ok("コメント本文のタグ・コメント記号バイパス入力で記号や未終了タグを残さない",
+      cTagBypass.every((out) => !hasMarker(out) && !/<[a-z/!?]/i.test(out))
+        && cTagBypass[7] === "見える"
+        && cTagBypass[8] === "",
+      JSON.stringify(cTagBypass));
+    const cLong = sanitizeCommentBody("い".repeat(COMMENT_BODY_MAX + 100));
+    ok("コメント本文は上限文字数で打ち切る",
+      cLong.length === COMMENT_BODY_MAX && cLong.endsWith("…"), String(cLong.length));
+    const cLeaked = [];
+    for (let n = 0; n < pieces.length ** 6; n++) {
+      let src = "";
+      for (let k = n, i = 0; i < 6; i++, k = Math.floor(k / pieces.length)) src += pieces[k % pieces.length];
+      const out = sanitizeCommentBody("<!" + src + "--");
+      if (hasMarker(out) || /<[a-z/!?]/i.test(out)) cLeaked.push(src);
+    }
+    ok("コメント本文でも記号 6 文字の組み合わせすべてで危険な記号を残さない",
+      cLeaked.length === 0, JSON.stringify(cLeaked.slice(0, 3)));
+    const cHeavy = {
+      ...heavy,
+      openTags: fill("<a "),
+      nestedTags: fill("<<script>"),
+      fences: fill("```js\n"),
+    };
+    let cHeavyMs = 0;
+    const cHeavyLeaks = [];
+    for (const [name, src] of Object.entries(cHeavy)) {
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const from = process.hrtime.bigint();
+        const out = sanitizeCommentBody(src);
+        if (hasMarker(out) || /<[a-z/!?]/i.test(out)) cHeavyLeaks.push(name);
+        best = Math.min(best, Number(process.hrtime.bigint() - from) / 1e6);
+      }
+      cHeavyMs += best;
+    }
+    ok("64KB の重いコメント 13 種を合計 400ms 以内に処理し、記号も残さない",
+      cHeavyMs < 400 && cHeavyLeaks.length === 0, `${cHeavyMs.toFixed(1)}ms ${cHeavyLeaks.join(",")}`);
+
+    // ---- 外部コメント除外 & ツリー組み立て ----
+    const ghComment = (id, extra) => Object.assign({
+      id,
+      body: "コメント本文" + id,
+      user: { login: "gonzaresu-jp", type: "User" },
+      author_association: "OWNER",
+      created_at: new Date(NOW - (1000 - id) * 1000).toISOString(),
+      updated_at: new Date(NOW - (1000 - id) * 1000).toISOString(),
+      html_url: "https://evil.example/issues/1#issuecomment-" + id,
+    }, extra || {});
+
+    const norm = normalizeIssueComments([
+      ghComment(101, { body: "キャッシュ設計を固めます。\r\nETag を使って 304 を活かします。" }),
+      ghComment(102, {
+        user: { login: "stranger", type: "User" },
+        author_association: "NONE",
+        body: "外部ユーザーの無審査コメント <script>alert(1)</script>",
+      }),
+      ghComment(103, {
+        user: { login: "github-actions[bot]", type: "Bot" },
+        author_association: "CONTRIBUTOR",
+        body: "bot コメント",
+      }),
+      ghComment(104, {
+        user: { login: "collab-dev", type: "User" },
+        author_association: "COLLABORATOR",
+        body: "> ETag を使って 304 を活かします。\n\nいいですね！バックオフも合わせましょう。",
+      }),
+      ghComment(105, {
+        user: { login: "gonzaresu-jp", type: "User" },
+        author_association: "OWNER",
+        body: "@collab-devさん 了解です、5 分バックオフで進めます。",
+      }),
+      ghComment(106, {
+        user: { login: "gonzaresu-jp", type: "User" },
+        author_association: "OWNER",
+        body: "https://github.com/gonzaresu-jp/koinoyamai.love/issues/1#issuecomment-101 への補足です。",
+      }),
+      ghComment(107, {
+        user: { login: "gonzaresu-jp", type: "User" },
+        author_association: "OWNER",
+        body: "別件ですが、モバイル幅も整えます。",
+      }),
+    ], 7);
+    ok("管理メンバー以外・Bot のコメント本文は除外し件数のみ数える",
+      norm.comments.length === 5 && norm.hiddenCommentCount === 2
+        && !JSON.stringify(norm.comments).includes("無審査コメント")
+        && !JSON.stringify(norm.comments).includes("bot コメント"),
+      `len=${norm.comments.length} hidden=${norm.hiddenCommentCount}`);
+    const byId = new Map(norm.comments.map((c) => [c.id, c]));
+    ok("引用ブロックから親コメントを特定し、重複する先頭引用を外す",
+      byId.get(104).parentId === 101 && byId.get(104).replyRelation === "quote"
+        && byId.get(104).body === "いいですね！バックオフも合わせましょう。",
+      JSON.stringify(byId.get(104)));
+    ok("先頭 @メンション（日本語敬称付き）から直前の相手コメントへぶら下げる",
+      byId.get(105).parentId === 104 && byId.get(105).replyRelation === "mention",
+      JSON.stringify(byId.get(105)));
+    ok("#issuecomment-ID リンクから明示的な親コメントへぶら下げる",
+      byId.get(106).parentId === 101 && byId.get(106).replyRelation === "link",
+      JSON.stringify(byId.get(106)));
+    ok("返信手がかりの無いコメントは無理に階層化せずルートに残す",
+      byId.get(107).parentId === null && byId.get(107).replyRelation === null,
+      JSON.stringify(byId.get(107)));
+
+    const tree = buildCommentTree(norm.comments);
+    ok("フラットなコメント列から親子ツリーを組み立てる",
+      tree.length === 2
+        && tree[0].id === 101
+        && tree[0].children.map((c) => c.id).join(",") === "104,106"
+        && tree[0].children[0].children.map((c) => c.id).join(",") === "105"
+        && tree[1].id === 107,
+      JSON.stringify(tree.map((r) => ({ id: r.id, ch: r.children.map((c) => c.id) }))));
+
+    const deepChain = [
+      { id: 1, author: "a", body: "d0", parentId: null },
+      { id: 2, author: "b", body: "d1", parentId: 1 },
+      { id: 3, author: "a", body: "d2", parentId: 2 },
+      { id: 4, author: "b", body: "d3", parentId: 3 },
+      { id: 5, author: "a", body: "d4", parentId: 4 },
+      { id: 6, author: "b", body: "d5", parentId: 5 },
+    ];
+    const deepTree = buildCommentTree(deepChain);
+    const maxDepthSeen = (nodes) => nodes.reduce((m, n) => Math.max(m, n.depth, maxDepthSeen(n.children)), 0);
+    const countNodes = (nodes) => nodes.reduce((sum, n) => sum + 1 + countNodes(n.children), 0);
+    ok("深い返信チェーンは最大階層で頭打ちにしつつ全件を保持する",
+      maxDepthSeen(deepTree) === COMMENT_TREE_MAX_DEPTH - 1 && countNodes(deepTree) === 6,
+      `maxDepth=${maxDepthSeen(deepTree)} count=${countNodes(deepTree)}`);
+
+    // ---- コメント件数上限（issue あたり / 全体）・キャッシュ・フォールバック・バックオフ・応答サイズ上限 ----
+    const manyComments = [];
+    for (let i = 1; i <= 25; i++) manyComments.push(ghComment(500 + i, { body: "進捗メモ " + i }));
+    const issueCapNorm = normalizeIssueComments(manyComments, 25);
+    ok("1 issue あたりのコメントは上限 20 件で打ち切り truncated を立てる",
+      issueCapNorm.comments.length === LIMITS.commentsPerIssue && issueCapNorm.commentsTruncated === true,
+      `len=${issueCapNorm.comments.length} trunc=${issueCapNorm.commentsTruncated}`);
+
+    const totalCapDir = tempDir("roadmap-58-ctotal-");
+    const eightIssues = [];
+    for (let n = 1; n <= 8; n++) eightIssues.push(gh(n, { comments: 20 }));
+    let totalCommentFetches = 0;
+    const totalCapStore = createRoadmapStore({
+      cacheFile: path.join(totalCapDir, "cache.json"),
+      token: "",
+      now: () => NOW,
+      fetchImpl: async (url) => {
+        if (url.includes("/comments")) {
+          totalCommentFetches += 1;
+          const num = Number(/\/issues\/(\d+)\/comments/.exec(url)[1]);
+          const list = [];
+          for (let i = 1; i <= 20; i++) list.push(ghComment(num * 100 + i, { body: `i${num}-c${i}` }));
+          return jsonResponse(list, 200, `W/"c-${num}"`);
+        }
+        return jsonResponse(issuesFrom(url, eightIssues, []), 200, "W/\"tot\"");
+      },
+    });
+    const totalCapView = await totalCapStore.getPublicRoadmap();
+    const totalReturned = totalCapView.planned.reduce((s, it) => s + it.comments.length, 0);
+    ok("全体のコメント件数は上限 120 件で打ち切り、超過した issue は truncated になる",
+      totalCommentFetches === 8
+        && totalReturned === LIMITS.commentsTotal
+        && totalCapView.planned[5].comments.length === 20
+        && totalCapView.planned[6].comments.length === 0
+        && totalCapView.planned[6].commentsTruncated === true,
+      `fetches=${totalCommentFetches} returned=${totalReturned}`);
+    ok("コメント URL は自リポジトリの issuecomment 形式のみ",
+      totalCapView.planned[0].comments[0].url === "https://github.com/gonzaresu-jp/koinoyamai.love/issues/1#issuecomment-101",
+      totalCapView.planned[0].comments[0].url);
+
+    // コメント API 失敗時は issue 一覧を壊さず前回コメント（無ければ空）へフォールバック & バックオフ
+    const fbDir = tempDir("roadmap-58-cfb-");
+    let fbClock = NOW;
+    let fbMode = "ok";
+    let fbCommentCalls = 0;
+    const fbStore = createRoadmapStore({
+      cacheFile: path.join(fbDir, "cache.json"),
+      token: "",
+      ttlMs: 1000,
+      now: () => fbClock,
+      fetchImpl: async (url) => {
+        if (url.includes("/comments")) {
+          fbCommentCalls += 1;
+          if (fbMode === "ok") {
+            return jsonResponse([ghComment(901, { body: "初回コメント" })], 200, "W/\"c1\"");
+          }
+          if (fbMode === "ratelimit") {
+            return jsonResponse({ message: "rate limit" }, 403, "", { "retry-after": "120" });
+          }
+          if (fbMode === "oversize") {
+            return jsonResponse([ghComment(902, { body: "x".repeat(2000) })], 200, "", { "content-length": "9999999" });
+          }
+          return jsonResponse({ message: "err" }, 503, "");
+        }
+        const updated = new Date(fbClock).toISOString();
+        return jsonResponse(issuesFrom(url, [
+          gh(1, { comments: 1, updated_at: updated }),
+          gh(2, { comments: 1, updated_at: updated }),
+        ], []), 200, `W/"i-${fbClock}"`);
+      },
+    });
+    const fbFirst = await fbStore.getPublicRoadmap();
+    ok("初回取得でコメントが入り commentsPartial は false",
+      fbFirst.unavailable === false && fbFirst.commentsPartial === false
+        && fbFirst.planned[0].comments.length === 1 && fbFirst.planned[0].comments[0].body === "初回コメント",
+      `calls=${fbCommentCalls}`);
+
+    fbMode = "oversize";
+    fbClock += 2000;
+    const fbOversize = await fbStore.getPublicRoadmap();
+    ok("コメント応答がサイズ上限を超えたときは前回コメントを残し issue 一覧は壊さない",
+      fbOversize.unavailable === false && fbOversize.commentsPartial === true
+        && fbOversize.planned.length === 2
+        && fbOversize.planned[0].comments.length === 1 && fbOversize.planned[0].comments[0].body === "初回コメント",
+      `partial=${fbOversize.commentsPartial}`);
+
+    // 全コメント取得失敗後の 5 分バックオフ中はコメント API を呼ばない
+    const callsAfterOversize = fbCommentCalls;
+    fbClock += 2000;
+    await fbStore.getPublicRoadmap();
+    ok("コメント取得全滅後のバックオフ中はコメント API を再呼び出ししない",
+      fbCommentCalls === callsAfterOversize, `before=${callsAfterOversize} after=${fbCommentCalls}`);
+
+    // バックオフ経過後に 403 Retry-After を受けたら残りの issue のコメント取得も打ち切る
+    fbMode = "ratelimit";
+    fbClock += 5 * MIN;
+    const callsBeforeRL = fbCommentCalls;
+    const fbRL = await fbStore.getPublicRoadmap();
+    ok("コメント取得の 403 レート制限時は残りの issue を即打ち切り、issue 一覧は維持する",
+      fbCommentCalls === callsBeforeRL + 1 && fbRL.unavailable === false && fbRL.commentsPartial === true,
+      `delta=${fbCommentCalls - callsBeforeRL}`);
+
+    // 403 の Retry-After(120秒) の直前は呼ばず、120秒後に回復する
+    fbMode = "ok";
+    fbClock += 119 * 1000;
+    const callsHeldRL = fbCommentCalls;
+    await fbStore.getPublicRoadmap();
+    fbClock += 1000;
+    const fbRecovered = await fbStore.getPublicRoadmap();
+    ok("コメント 403 の Retry-After 経過後にコメント取得が回復する",
+      fbCommentCalls === callsHeldRL + 2 && fbRecovered.commentsPartial === false,
+      `held=${callsHeldRL} after=${fbCommentCalls}`);
+
+    // キャッシュ無しの初回でコメント API が落ちても issue 一覧はコメント無しで表示できる
+    const coldFailDir = tempDir("roadmap-58-coldfail-");
+    const coldFailStore = createRoadmapStore({
+      cacheFile: path.join(coldFailDir, "cache.json"),
+      token: "",
+      now: () => NOW,
+      fetchImpl: async (url) => {
+        if (url.includes("/comments")) throw new Error("connect ECONNREFUSED");
+        return jsonResponse(issuesFrom(url, [gh(55, { comments: 2 })], []), 200, "W/\"cf\"");
+      },
+    });
+    const coldFailView = await coldFailStore.getPublicRoadmap();
+    ok("初回からコメント API が失敗しても issue 一覧はコメント無しで正常に返す",
+      coldFailView.unavailable === false && coldFailView.commentsPartial === true
+        && coldFailView.planned.length === 1 && coldFailView.planned[0].number === 55
+        && coldFailView.planned[0].comments.length === 0,
+      JSON.stringify(coldFailView.planned[0]));
+
+    // ストリーミング res.body のサイズ上限・304 ETag・401 トークンフォールバック・自己メンション無視・引用のみ保持
+    const streamDir = tempDir("roadmap-58-stream-");
+    const streamStore = createRoadmapStore({
+      cacheFile: path.join(streamDir, "cache.json"),
+      token: "",
+      maxCommentsResponseBytes: 64,
+      now: () => NOW,
+      fetchImpl: async (url) => {
+        if (url.includes("/comments")) {
+          const payload = Buffer.from(JSON.stringify([ghComment(910, { body: "あ".repeat(100) })]));
+          let pos = 0;
+          return {
+            status: 200,
+            headers: { get: (k) => (String(k).toLowerCase() === "content-type" ? "application/json" : "") },
+            body: {
+              getReader() {
+                return {
+                  async read() {
+                    if (pos >= payload.length) return { done: true, value: undefined };
+                    const chunk = payload.subarray(pos, pos + 32);
+                    pos += 32;
+                    return { done: false, value: chunk };
+                  },
+                  async cancel() {},
+                  releaseLock() {},
+                };
+              },
+            },
+          };
+        }
+        return jsonResponse(issuesFrom(url, [gh(66, { comments: 1 })], []), 200, "W/\"st\"");
+      },
+    });
+    const streamView = await streamStore.getPublicRoadmap();
+    ok("Content-Length 無しの巨大ストリーム応答もサイズ上限で遮断しフォールバックする",
+      streamView.unavailable === false && streamView.commentsPartial === true
+        && streamView.planned[0].comments.length === 0);
+
+    const etagDir = tempDir("roadmap-58-c304-");
+    let etagClock = NOW;
+    let c304Hit = 0;
+    let cAuthSeen = 0;
+    let cAnonSeen = 0;
+    const etagStore = createRoadmapStore({
+      cacheFile: path.join(etagDir, "cache.json"),
+      token: secret,
+      ttlMs: 1000,
+      now: () => etagClock,
+      fetchImpl: async (url, fetchOpts) => {
+        const auth = fetchOpts && fetchOpts.headers && fetchOpts.headers.Authorization;
+        if (url.includes("/comments")) {
+          if (auth) {
+            cAuthSeen += 1;
+            return jsonResponse({ message: "bad" }, 401, "");
+          }
+          cAnonSeen += 1;
+          const inm = fetchOpts && fetchOpts.headers && fetchOpts.headers["If-None-Match"];
+          if (inm === "W/\"cm1\"") {
+            c304Hit += 1;
+            return jsonResponse(null, 304, inm);
+          }
+          return jsonResponse([ghComment(920, { body: "304で維持されるコメント" })], 200, "W/\"cm1\"");
+        }
+        return jsonResponse(issuesFrom(url, [gh(77, { comments: 1, updated_at: new Date(etagClock).toISOString() })], []), 200, `W/"i-${etagClock}"`);
+      },
+    });
+    const etagFirst = await etagStore.getPublicRoadmap();
+    etagClock += 2000;
+    const etagSecond = await etagStore.getPublicRoadmap();
+    ok("コメントの 401 はトークン無しへフォールバックし、ETag 304 で前回コメントを維持する",
+      cAuthSeen === 2 && cAnonSeen === 2 && c304Hit === 1
+        && etagFirst.planned[0].comments[0].body === "304で維持されるコメント"
+        && etagSecond.planned[0].comments[0].body === "304で維持されるコメント"
+        && !JSON.stringify(etagSecond).includes(secret),
+      `auth=${cAuthSeen} anon=${cAnonSeen} c304=${c304Hit}`);
+
+    const edgeNorm = normalizeIssueComments([
+      ghComment(201, { user: { login: "alice", type: "User" }, body: "最初のコメントです、十分な長さがあります" }),
+      ghComment(202, { user: { login: "alice", type: "User" }, body: "@alice 自分宛メンションは入れ子にしない" }),
+      ghComment(203, { user: { login: "bob", type: "User" }, body: "> 最初のコメントです、十分な長さがあります" }),
+    ], 3);
+    const edgeById = new Map(edgeNorm.comments.map((c) => [c.id, c]));
+    ok("自己メンションは親にせず、引用のみのコメントは本文を空にせず残す",
+      edgeById.get(202).parentId === null
+        && edgeById.get(203).parentId === 201
+        && edgeById.get(203).body === "最初のコメントです、十分な長さがあります",
+      JSON.stringify(edgeNorm.comments));
+
+    // フロントエンドの CSP・XSS 静的検査
+    const frontJs = fs.readFileSync(path.join(projectDir, "webui", "js", "future-roadmap.js"), "utf8");
+    ok("future-roadmap.js は innerHTML やインライン style を使わず SAFE_COMMENT_URL で検証する",
+      !/(innerHTML|outerHTML|insertAdjacentHTML|\.style\s*[.=]|document\.write)/.test(frontJs)
+        && frontJs.includes("SAFE_COMMENT_URL")
+        && frontJs.includes("details")
+        && frontJs.includes("summary"));
   },
 };
