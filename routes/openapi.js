@@ -45,7 +45,7 @@ function buildOpenApiSpec() {
       title: "まいちゃん通知 (koinoyamai.love) Public Read-Only API",
       version: "1.0.0",
       description:
-        "VTuber「恋乃夜まい」非公式ファンサイト koinoyamai.love の認証不要・公開読み取り専用 API 仕様。配信アーカイブ検索、配信予定、通知履歴・統計、年別まとめを提供します。",
+        "VTuber「恋乃夜まい」非公式ファンサイト koinoyamai.love の認証不要・公開読み取り専用 API 仕様。配信アーカイブ検索、配信予定、通知履歴・統計、年別まとめ、開発予定を提供します。",
     },
     externalDocs: {
       description: "AI エージェント向け案内板 (llms.txt)",
@@ -60,6 +60,7 @@ function buildOpenApiSpec() {
       { name: "Notifications", description: "通知履歴・統計・年別まとめ" },
       { name: "Shortcut", description: "iOS ショートカット・音声アシスタント向けの読み上げ API" },
       { name: "System", description: "ヘルスチェック" },
+      { name: "Roadmap", description: "今後の開発予定（GitHub issue の roadmap ラベル。サーバーがキャッシュする）" },
     ],
     paths: {
       "/api/archive/videos": {
@@ -465,6 +466,31 @@ function buildOpenApiSpec() {
           },
         },
       },
+      "/api/roadmap": {
+        get: {
+          tags: ["Roadmap"],
+          operationId: "getRoadmap",
+          summary: "今後の開発予定と完了した項目を取得する",
+          description:
+            "ラベル roadmap の GitHub issue を返す。open は予定（bug のみは既知の問題）、close は完了（bug のみは解消済み、直近 180 日・最大 30 件）。定期評価ログは含まない。GitHub に接続できないときは直前の内容を stale: true で返し、内容が一度も無いときは unavailable: true と空配列を返す。",
+          responses: {
+            200: jsonResponse("開発予定", {
+              type: "object",
+              properties: {
+                updatedAt: { type: ["string", "null"], format: "date-time" },
+                stale: { type: "boolean" },
+                unavailable: { type: "boolean" },
+                label: { type: "string" },
+                limits: { type: "object", additionalProperties: { type: "integer" } },
+                planned: { type: "array", items: { $ref: "#/components/schemas/RoadmapItem" } },
+                done: { type: "array", items: { $ref: "#/components/schemas/RoadmapItem" } },
+                known: { type: "array", items: { $ref: "#/components/schemas/RoadmapItem" } },
+                resolved: { type: "array", items: { $ref: "#/components/schemas/RoadmapItem" } },
+              },
+            }),
+          },
+        },
+      },
       "/api/health": {
         get: {
           tags: ["System"],
@@ -487,6 +513,18 @@ function buildOpenApiSpec() {
     },
     components: {
       schemas: {
+        RoadmapItem: {
+          type: "object",
+          properties: {
+            number: { type: "integer" },
+            title: { type: "string" },
+            url: { type: "string", format: "uri" },
+            excerpt: { type: "string" },
+            state: { type: "string", enum: ["open", "closed"] },
+            updatedAt: { type: ["string", "null"] },
+            closedAt: { type: ["string", "null"] },
+          },
+        },
         VideoItem: {
           type: "object",
           properties: {

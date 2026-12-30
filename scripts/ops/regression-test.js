@@ -210,6 +210,9 @@ async function main() {
       NOTIFY_HMAC_SECRET: HMAC_SECRET,
       TAILNET_ADMIN_SECRET: ADMIN_SECRET,
       SSE_MAX_PER_CLIENT: "5",
+      // [58] 開発予定。回帰テストから GitHub へ出さない。キャッシュは一時ディレクトリ。
+      ROADMAP_CACHE_PATH: path.join(runtimePagesDir, "roadmap-cache.json"),
+      ROADMAP_DISABLE_NETWORK: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

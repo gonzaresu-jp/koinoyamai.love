@@ -172,6 +172,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `scraper-status.js` | `/api/scraper-status`, `/api/internal/scraper-status` |
 | `subscriptions.js` | プラットフォーム購読設定、VAPID 公開鍵、テスト送信 |
 | `system.js` | `/api/system-info`（公開・リソースのみ） |
+| `roadmap.js` | `GET /api/roadmap`（公開・認証不要）。GitHub issue のラベル `roadmap` を 1 時間キャッシュで返す。失敗時は直前の `data/roadmap-cache.json`（Git 管理外）。トークンは `ROADMAP_GITHUB_TOKEN` または `GITHUB_TOKEN`（ブラウザへ出さない）。本体は `services/roadmap.js` |
 | `twitter-media.js` | `/api/twitter-media*`（一覧〔`type`・本文 `q`・年月 `month=YYYY-MM`（日本時間）で絞り込み〕・`/months`・`/file/:id` ともにメイン `@koinoya_mai` に厳格限定） |
 | `user-auth.js` | `/auth/google|discord`(OAuth), `/auth/token-exchange`, `/auth/logout` |
 | `user-profile.js` | `/api/user/me|oshi|notification-settings|devices|link-subscription` |
@@ -199,6 +200,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `hybrid-search.js` | 全文検索（nassy）× ベクトル検索（pi-vector / llama-embed）RRF 統合サービス（LRU・inflight・フォールバック付き） |
 | `archive-snapshot.js` | アーカイブ一覧・統計・流行語・バッジ有無スナップショット（`webui/archive-snapshot.json`）同期・絞込/ソート |
 | `events-snapshot.js` | 週間・月間スケジュールスナップショット（`webui/events-snapshot.json`）生成・キャッシュ・日替わり更新 |
+| `roadmap.js` | 開発予定（`GET /api/roadmap`）。ラベル `roadmap` の issue を取得し、open / close・bug・期間で分類する。ETag の 304 を使い、失敗時は直前キャッシュ |
 | `scheduler.js` | 定期タスク（`startPeriodicTasks`） |
 | `milestone.js`（`src/core/`・再利用） | 記念日スケジューラ |
 | `minutes-sync.js` | 要約(`video_minutes`)→ベクトルDB 同期 |
@@ -232,7 +234,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `head.php` / `header.php` / `footer.php` | 共通テンプレート（`header.php` に JST 表示・認証 JS） |
 | `updatelogs.json` | 更新履歴のデータ（新しい順）。`pages/logs.html` → `logs.html`（コード成長グラフ付き）とフッターの「Last updated」の元。形式は `AGENTS.md §12` |
 | `pages/wiki-data.json` | 非公式 Wiki（`pages/wiki.html` → `wiki.html`）の構造化データ（最終更新日・登録者数・アーカイブ統計・配信タグ・経歴・出典）。`scripts/ops/wiki-update.js` が決定論的データ＋検証済み AI 抽出で追記提案し、`scripts/ops/wiki-update-pr.sh` が Draft PR で留める（自動マージなし） |
-| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki / logs（更新履歴。データは `updatelogs.json`）/ download（アプリ配布。Android の版・更新内容・サイズは `dl/android.json`、Windows は Microsoft Store 配布で版表示のみ csproj 由来。リリース時に `sizeBytes` も更新して `npm run build`。`docs/agents/10-apps.md`）/ privacy（プライバシーポリシー。取得情報・利用目的・外部送信先・Cookie・削除方法）。**実行時ページ**（下記）: index（トップ）/ archive（配信アーカイブ）。**PHP のまま残っているもの**: 共通部品（`header.php` / `footer.php` は render-pages が部品として読む）。**編集は `pages/` 側**（生成物は直接編集しない） |
+| `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来。本文は `GET /api/roadmap`。GitHub の `roadmap` ラベル）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki / logs（更新履歴。データは `updatelogs.json`）/ download（アプリ配布。Android の版・更新内容・サイズは `dl/android.json`、Windows は Microsoft Store 配布で版表示のみ csproj 由来。リリース時に `sizeBytes` も更新して `npm run build`。`docs/agents/10-apps.md`）/ privacy（プライバシーポリシー。取得情報・利用目的・外部送信先・Cookie・削除方法）。**実行時ページ**（下記）: index（トップ）/ archive（配信アーカイブ）。**PHP のまま残っているもの**: 共通部品（`header.php` / `footer.php` は render-pages が部品として読む）。**編集は `pages/` 側**（生成物は直接編集しない） |
 | `pages/recap.html` → `recap.html` | **1 年のまとめ**（`/recap/` と `/recap/<年>/`。nginx は同じ `recap.html` を返し、年は `js/recap.js` が URL から読む）。データは `GET /api/recap/<年>`（`services/year-recap.js`。アーカイブのスナップショット＋通知の記録＋流行語＋通知を受け取っている端末数）。その年の間は 10 分キャッシュで毎回最新、年が明けたら `final: true` で確定。年ごとの作業は不要。「画像で保存」は Canvas で 1080×1350 の PNG を描く（外部ライブラリなし） |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |
 | `ios-helper.js` | iOS の PWA 判定と「ホーム画面に追加」案内。**`window.iosHelper` として公開**し、`js/main.js` が通知トグル時に参照（未参照だと iPhone で登録が無言失敗する） |

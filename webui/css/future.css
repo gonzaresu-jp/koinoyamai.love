@@ -87,3 +87,51 @@
         .done-list li .note {
             color: #666;
         }
+
+        .future-intro [hidden] {
+            display: none !important;
+        }
+
+        .roadmap-lead {
+            margin: 0 0 8px;
+        }
+
+        .roadmap-status,
+        .roadmap-sub,
+        .roadmap-empty {
+            margin: 0 0 12px;
+            color: #444;
+            font-size: 0.95rem;
+        }
+
+        .roadmap-status {
+            color: var(--color-secondary, #7F2534);
+            font-weight: 700;
+        }
+
+        .plan-list li.roadmap-item::before {
+            content: none;
+        }
+
+        .roadmap-mark {
+            position: absolute;
+            left: 0;
+            top: 0.25em;
+            color: var(--color-primary, #B11E7C);
+            font-size: 0.75rem;
+        }
+
+        .done-list .roadmap-mark {
+            color: var(--color-secondary, #7F2534);
+        }
+
+        .roadmap-title {
+            color: inherit;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        .roadmap-title:hover strong,
+        .roadmap-title:focus-visible strong {
+            text-decoration: underline;
+        }
