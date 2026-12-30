@@ -66,7 +66,15 @@ module.exports = {
     const wikiPage = fs.readFileSync(path.join(projectDir, "webui", "pages", "wiki.html"), "utf8");
     ok("Wiki は共通フッターを差し込む", wikiPage.includes("{{footer}}"));
     const wikiCss = fs.readFileSync(path.join(projectDir, "webui", "css", "wiki.css"), "utf8");
-    ok("Wiki 独自の明るいフッター色をやめた", !wikiCss.includes("footer#siteFooter > p") && !/footer#siteFooter \{[^}]*--wk-bg/.test(wikiCss) && wikiCss.includes("rgba(52, 28, 60, 0.92)"));
+    ok("Wiki はフッター色を上書きしない", !wikiCss.includes("footer#siteFooter") && !wikiCss.includes("footer > p"));
+    const styleCss = fs.readFileSync(path.join(projectDir, "webui", "style.css"), "utf8");
+    ok("共通フッターは Wiki の明るい面",
+      /footer \{[^}]*background:\s*#fdf9fb/.test(styleCss) &&
+      /\.footer-site-nav \{[^}]*background:\s*#fff/.test(styleCss) &&
+      /footer \.footer-links \.icon-link img\[src\$="twitter\.svg"\] \{[^}]*invert\(1\)/.test(styleCss) &&
+      !styleCss.includes("rgba(52, 28, 60"));
+    const recapCss = fs.readFileSync(path.join(projectDir, "webui", "css", "recap.css"), "utf8");
+    ok("振り返りページ独自のフッター色をやめた", !recapCss.includes("body.recap-page footer"));
     const footerPhp = fs.readFileSync(path.join(projectDir, "webui", "footer.php"), "utf8");
     ok("共通フッターに mai-room が無い", !footerPhp.includes("mai-room"));
 

@@ -34,15 +34,6 @@ body#app-body::after {
     background-color: rgba(255, 255, 255, 0.96);
 }
 
-/* フッターの中身は他ページと同じ footer.php（style.css の配色・リンク）。
-   Wiki だけ背景画像を消しているので、白地に共通フッターの白文字が溶けないよう
-   帯と同じ色味（style.css の rgba(52, 28, 60, 0.66)）をフッター全体に敷く。
-   見出し色・アイコン枠・リンク色は上書きしない。下余白（スクロールトップ避け）も共通 CSS に任せる。 */
-footer#siteFooter {
-    background: rgba(52, 28, 60, 0.92);
-    color: var(--color-light-text, #f7f7fa);
-}
-
 .wk-main {
     max-width: 1000px;
     margin: 0 auto;
