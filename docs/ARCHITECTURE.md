@@ -200,7 +200,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `hybrid-search.js` | 全文検索（nassy）× ベクトル検索（pi-vector / llama-embed）RRF 統合サービス（LRU・inflight・フォールバック付き） |
 | `archive-snapshot.js` | アーカイブ一覧・統計・流行語・バッジ有無スナップショット（`webui/archive-snapshot.json`）同期・絞込/ソート |
 | `events-snapshot.js` | 週間・月間スケジュールスナップショット（`webui/events-snapshot.json`）生成・キャッシュ・日替わり更新 |
-| `roadmap.js` | 開発予定（`GET /api/roadmap`）。ラベル `roadmap` の issue を取得し、open / close・bug・期間で分類する。ETag の 304 を使い、失敗時は直前キャッシュ |
+| `roadmap.js` | 開発予定（`GET /api/roadmap`）。ラベル `roadmap` の issue と管理メンバーのコメント（サニタイズ・返信関係付き）を取得し、open / close・bug・期間・件数上限で分類する。ETag の 304 を使い、失敗時は直前キャッシュやコメント無しへフォールバック |
 | `scheduler.js` | 定期タスク（`startPeriodicTasks`） |
 | `milestone.js`（`src/core/`・再利用） | 記念日スケジューラ |
 | `minutes-sync.js` | 要約(`video_minutes`)→ベクトルDB 同期 |

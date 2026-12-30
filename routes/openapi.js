@@ -472,7 +472,7 @@ function buildOpenApiSpec() {
           operationId: "getRoadmap",
           summary: "今後の開発予定と完了した項目を取得する",
           description:
-            "ラベル roadmap の GitHub issue を返す。open は予定（bug のみは既知の問題）、close は完了（bug のみは解消済み、直近 180 日・最大 30 件）。定期評価ログは含まない。GitHub に接続できないときは直前の内容を stale: true で返し、内容が一度も無いときは unavailable: true と空配列を返す。",
+            "ラベル roadmap の GitHub issue と、各 issue の管理メンバーによるコメント（サニタイズ済み・返信関係 parentId 付き）を返す。open は予定（bug のみは既知の問題）、close は完了（bug のみは解消済み、直近 180 日・最大 30 件）。定期評価ログは含まない。GitHub に接続できないときは直前の内容を stale: true で返し、内容が一度も無いときは unavailable: true と空配列を返す。コメント取得のみ失敗した場合は前回キャッシュまたは空配列へフォールバックし commentsPartial: true を返す。",
           responses: {
             200: jsonResponse("開発予定", {
               type: "object",
@@ -480,6 +480,7 @@ function buildOpenApiSpec() {
                 updatedAt: { type: ["string", "null"], format: "date-time" },
                 stale: { type: "boolean" },
                 unavailable: { type: "boolean" },
+                commentsPartial: { type: "boolean" },
                 label: { type: "string" },
                 limits: { type: "object", additionalProperties: { type: "integer" } },
                 planned: { type: "array", items: { $ref: "#/components/schemas/RoadmapItem" } },
@@ -513,6 +514,19 @@ function buildOpenApiSpec() {
     },
     components: {
       schemas: {
+        RoadmapComment: {
+          type: "object",
+          properties: {
+            id: { type: "integer" },
+            author: { type: "string" },
+            body: { type: "string" },
+            createdAt: { type: ["string", "null"], format: "date-time" },
+            updatedAt: { type: ["string", "null"], format: "date-time" },
+            url: { type: "string", format: "uri" },
+            parentId: { type: ["integer", "null"] },
+            replyRelation: { type: ["string", "null"], enum: ["link", "quote", "mention", null] },
+          },
+        },
         RoadmapItem: {
           type: "object",
           properties: {
@@ -523,6 +537,9 @@ function buildOpenApiSpec() {
             state: { type: "string", enum: ["open", "closed"] },
             updatedAt: { type: ["string", "null"] },
             closedAt: { type: ["string", "null"] },
+            comments: { type: "array", items: { $ref: "#/components/schemas/RoadmapComment" } },
+            commentsTruncated: { type: "boolean" },
+            hiddenCommentCount: { type: "integer" },
           },
         },
         VideoItem: {
