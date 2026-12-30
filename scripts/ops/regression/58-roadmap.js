@@ -63,6 +63,14 @@ module.exports = {
     ok("概要だけを抜き、リンク先とタグを残さない", excerpt === "詳細 の 説明", excerpt);
     const long = excerptFromBody("あ".repeat(400));
     ok("抜粋は 180 字で打ち切る", long.length === 180 && long.endsWith("…"), String(long.length));
+    const nested = excerptFromBody("### 概要\n\n前<!-<!-- 隠し -->-->後<!-- 注記 -->\n\n### 背景\n\n出さない");
+    ok("入れ子・重なりのコメントで <!-- を残さない", nested === "前- 後" && !nested.includes("<!--") && !nested.includes("-->"), nested);
+    const overlap = excerptFromBody("<!-<!-- -->-->");
+    ok("重なったコメント記号を残さない", overlap === "-" && !overlap.includes("<!--") && !overlap.includes("-->"), overlap);
+    const plain = excerptFromBody("### 概要\n\n見<!-- secret -->える\n\n### 背景\n\n出さない");
+    ok("通常のコメントは中身ごと除く", plain === "見える", plain);
+    const unclosed = excerptFromBody("見える<!--まだ終わらない -->途中には残さない<!--まだ");
+    ok("未終了コメントでも <!-- と --> を残さない", unclosed === "見える途中には残さないまだ" && !unclosed.includes("<!--") && !unclosed.includes("-->"), unclosed);
 
     const open = [
       gh(1),

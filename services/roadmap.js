@@ -61,8 +61,22 @@ function cleanText(value, max) {
     .slice(0, max);
 }
 
+function stripHtmlComments(raw) {
+  // 1 回の replace では <!-<!-- -->--> のように、消した両端がつながって <!-- が残る。
+  // 完全なコメントを変化が無くなるまで外してから、残った <!-- と --> も落とす。
+  let text = String(raw || "");
+  let previous;
+  do {
+    previous = text;
+    text = text.replace(/<!--[\s\S]*?-->/g, "");
+    text = text.replace(/<!--/g, "");
+    text = text.replace(/-->/g, "");
+  } while (text !== previous);
+  return text;
+}
+
 function excerptFromBody(body) {
-  let text = String(body || "").replace(/<!--[\s\S]*?-->/g, "");
+  let text = stripHtmlComments(body);
   const summary = text.match(/(?:^|\n)#{1,6}[ \t]*概要[ \t]*\n+([\s\S]*?)(?=\n#{1,6}[ \t]|\s*$)/);
   let chunk = summary && summary[1] && summary[1].trim() ? summary[1] : text;
   chunk = chunk.replace(/^#{1,6}[ \t].*$/gm, " ");
