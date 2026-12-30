@@ -23,7 +23,7 @@ await esbuild.build({
 // ── 2. スタンドアロンJSを個別にminify（グローバル関数を維持） ────
 const standalone = [
   'weekly-schedule', 'heatmap', 'notification-stats', 'carousel', 'count-days',
-  'panel', 'mai-voice', 'ui-misc', 'subscribers', 'auth-settings-bridge', 'archive',
+  'panel', 'mai-voice', 'stat-copy-gesture', 'ui-misc', 'subscribers', 'auth-settings-bridge', 'archive',
   'stream-alarm'
 ];
 for (const name of standalone) {

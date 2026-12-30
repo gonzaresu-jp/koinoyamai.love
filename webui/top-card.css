@@ -349,6 +349,36 @@
   font-size: 0.85em;
 }
 
+/* stat-copy-mobile-hold: スマホ幅ではボタンを消し、数字の長押しコピーにする */
+@media (max-width: 800px) {
+  .count-page .stat-copy-btn {
+    display: none;
+  }
+
+  .count-page .stat-item {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: pan-y;
+  }
+
+  .count-page .stat-item.is-hold-copied::after {
+    content: "コピーしました";
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: var(--color-primary, #B11E7C);
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.75rem;
+    line-height: 1;
+    padding: 6px 10px;
+    border-radius: 999px;
+    pointer-events: none;
+    z-index: 2;
+  }
+}
+
 .stat-item .value {
   font-size: clamp(1.5rem, 3.2vw, 2rem);
   font-weight: 800;
