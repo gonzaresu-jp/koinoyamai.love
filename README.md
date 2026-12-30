@@ -9,9 +9,11 @@ Web プッシュ通知のほか、過去配信のアーカイブ検索や配信�
 [![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-%E3%81%BE%E3%81%84%E3%81%A1%E3%82%83%E3%82%93%E9%80%9A%E7%9F%A5-0078D6?logo=microsoftstore&logoColor=white)](https://apps.microsoft.com/detail/9NNMRJ7B5W77)
 
 - サイト: https://koinoyamai.love/
-- Windows アプリ: [Microsoft Store「まいちゃん通知」](https://apps.microsoft.com/detail/9NNMRJ7B5W77)
-- Android アプリ: https://koinoyamai.love/mai-notification.apk
+- **Windows アプリ（おすすめ）**: [Microsoft Store「まいちゃん通知」](https://apps.microsoft.com/detail/9NNMRJ7B5W77)
+- **Android アプリ（おすすめ）**: [ダウンロードページ](https://koinoyamai.love/download/#app-android)（APK 直配布。FCM プッシュ通知・配信アラーム付き）
 - 稼働状況: https://status.koinoyamai.love/
+
+Windows と Android では、ブラウザよりも専用アプリの方が通知が確実でおすすめです。
 
 > 本サービスはファンによる非公式のもので、恋乃夜まいさん本人および所属事務所とは関係ありません。
 
@@ -48,11 +50,14 @@ Web プッシュ通知のほか、過去配信のアーカイブ検索や配信�
 
 4. 「テスト通知」で受信を確認する
 
-### PC・Android
+### Windows・Android（専用アプリがおすすめ）
 
-Windows の場合は、専用アプリ [Microsoft Store「まいちゃん通知」](https://apps.microsoft.com/detail/9NNMRJ7B5W77) の利用がおすすめです。ブラウザを開いていなくても通知を受け取れ、自動更新にも対応しています。
+- **Windows**: 専用アプリ [Microsoft Store「まいちゃん通知」](https://apps.microsoft.com/detail/9NNMRJ7B5W77) の利用がおすすめです。ブラウザを開いていなくても通知を受け取れ、自動更新にも対応しています。
+- **Android**: 専用アプリ（[ダウンロードページ](https://koinoyamai.love/download/#app-android)から APK をインストール）の利用がおすすめです。FCM プッシュ通知と配信アラームで、画面を閉じていてもロック中でも配信開始を見逃しません。
 
-ブラウザで受け取る場合は以下の手順です。
+### PC・Android（ブラウザで受け取る場合）
+
+アプリを入れずにブラウザで受け取る場合は以下の手順です。
 
 1. https://koinoyamai.love/ を開く（Chrome 推奨。Brave / Firefox でも可）
 
@@ -64,7 +69,7 @@ Windows の場合は、専用アプリ [Microsoft Store「まいちゃん通知�
 
 3. 「テスト通知を送信」で受信を確認する
 
-Android では Chrome のメニューから「ホーム画面に追加」で Web アプリ化できます。アプリ化した場合は、通知の管理がブラウザではなくアプリ単位の設定になります。
+Android では専用アプリがおすすめですが、Chrome のメニューから「ホーム画面に追加」で Web アプリ化（PWA）もできます。アプリ化した場合は、通知の管理がブラウザではなくアプリ単位の設定になります。
 
 > テスト通知が届かない場合は、ブラウザ側でサイトの通知が許可されているか確認してください。Edge では通知が届かないことがあります。
 
