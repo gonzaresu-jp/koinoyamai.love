@@ -89,7 +89,6 @@ server {
     location = /guide.php { return 301 /guide/$is_args$args; }
     location = /download.php { return 301 /download/$is_args$args; }
     location = /logs.php { return 301 /logs/$is_args$args; }
-    location = /code-signing-policy.php { return 301 /code-signing-policy/$is_args$args; }
     location = /privacy.php { return 301 /privacy/$is_args$args; }
 
 	location ~ \.php$ {
@@ -189,12 +188,6 @@ server {
         try_files $uri $uri/ /guide.html;
     }
 
-    location = /code-signing-policy { return 301 /code-signing-policy/; }
-    location /code-signing-policy/ {
-        # 静的化済み（脱 PHP）: webui/code-signing-policy.html（scripts/build/render-pages.mjs が生成）
-        index code-signing-policy.html;
-        try_files $uri $uri/ /code-signing-policy.html;
-    }
 
     location = /privacy { return 301 /privacy/; }
     location /privacy/ {

@@ -128,7 +128,6 @@ foreach ($updateLogs as $log) {
         <li><a href="/logs/"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>アップデート履歴</a></li>
         <li><a href="/future/"><i class="fa-solid fa-rocket" aria-hidden="true"></i>今後の開発予定</a></li>
         <li><a href="/privacy/"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>プライバシーポリシー</a></li>
-        <li><a href="/code-signing-policy/"><i class="fa-solid fa-file-signature" aria-hidden="true"></i>コード署名ポリシー</a></li>
       </ul>
     </div>
     <div class="footer-nav-group">
