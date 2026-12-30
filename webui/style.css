@@ -1332,6 +1332,10 @@ footer .footer-links {
 }
 
 footer .footer-links .icon-link {
+  /* .footer-links a の display:inline-block（0,1,1）に勝つ指定。画像をチップの縦中央へ戻す */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: calc(var(--size) + 14px);
   height: calc(var(--size) + 14px);
   min-width: calc(var(--size) + 14px);

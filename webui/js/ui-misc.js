@@ -74,8 +74,14 @@
 
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand('copy');
+    let ok = false;
+    try {
+      ok = document.execCommand('copy') === true;
+    } catch {
+      ok = false;
+    }
     document.body.removeChild(ta);
+    return ok;
   }
 
   function copyTextOf(item, btn) {
@@ -90,15 +96,16 @@
   }
 
   async function writeStatText(text) {
+    if (!text) return false;
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
-        return;
+        return true;
       }
     } catch {
       /* execCommand へフォールバック */
     }
-    fallbackCopy(text);
+    return fallbackCopy(text);
   }
 
   function ensureStatus() {
@@ -114,7 +121,18 @@
   }
 
   function announce(message) {
-    ensureStatus().textContent = message;
+    const el = ensureStatus();
+    const schedule = (fn) => {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fn);
+      else setTimeout(fn, 0);
+    };
+    if (gesture && gesture.commitLiveAnnounce) gesture.commitLiveAnnounce(el, message, schedule);
+    else {
+      el.textContent = '';
+      schedule(() => {
+        el.textContent = message;
+      });
+    }
   }
 
   document.addEventListener('click', async e => {
@@ -125,8 +143,12 @@
     const text = copyTextOf(item, btn);
     if (!text) return;
 
-    await writeStatText(text);
-    announce('コピーしました');
+    const ok = await writeStatText(text);
+    const view = gesture && gesture.buttonCopyView
+      ? gesture.buttonCopyView(ok)
+      : { copied: ok === true, announce: ok === true ? 'コピーしました' : null };
+    if (!view.copied) return;
+    announce(view.announce);
 
     // UI状態変更（FontAwesome壊さない）
     btn.classList.add('copied');
@@ -140,20 +162,10 @@
     }, 900);
   });
 
-  // スマホ幅だけ。ボタンは CSS で非表示。移動したらキャンセルし、500ms 留まったらコピーする。
-  let active = null;
-
-  function clearActive() {
-    if (!active) return;
-    clearTimeout(active.timer);
-    active = null;
-  }
-
-  async function copyFromItem(item) {
-    const btn = item.querySelector('.stat-copy-btn');
-    const text = copyTextOf(item, btn);
-    if (!text) return;
-    await writeStatText(text);
+  // スマホ幅だけ長押し。成功したときだけ「コピーしました」を出す。
+  // タッチは押下中（pointerdown 由来の tick）に userActivation が無くコピーが失敗するため、
+  // 成立は記録して pointerup / touchend で実行・再試行する。マウスの長押しも同じ経路。
+  function showHoldCopied(item) {
     item.classList.add('is-hold-copied');
     announce('コピーしました');
     if (item._holdTimer) clearTimeout(item._holdTimer);
@@ -163,66 +175,61 @@
     }, 900);
   }
 
+  const hold = gesture && gesture.createStatHoldSession
+    ? gesture.createStatHoldSession({
+      now: () => Date.now(),
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (id) => clearTimeout(id),
+      readText: (state) => copyTextOf(state.el, state.el.querySelector('.stat-copy-btn')),
+      write: (text) => writeStatText(text),
+      onSuccess: (state) => showHoldCopied(state.el),
+    })
+    : null;
+
   document.addEventListener('pointerdown', e => {
-    if (!gesture || !mobileQuery.matches) return;
+    if (!hold || !mobileQuery.matches) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const item = e.target.closest?.('.count-page .stat-item');
     if (!item || !item.querySelector('.stat-copy-btn')) return;
     if (e.target.closest?.('a, button, input, textarea, select')) return;
 
-    clearActive();
-    const down = gesture.stepLongPress(null, {
-      type: 'down',
+    hold.pointerDown({
       pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      now: Date.now(),
+      item: { el: item, copied: false, inflight: null },
     });
-    const pointerId = e.pointerId;
-    const timer = setTimeout(() => {
-      if (!active || active.pointerId !== pointerId) return;
-      const tick = gesture.stepLongPress(active.pending, {
-        type: 'tick',
-        pointerId,
-        x: active.pending.x,
-        y: active.pending.y,
-        now: Date.now(),
-      });
-      active.pending = tick.pending;
-      if (tick.action === 'copy') void copyFromItem(item);
-    }, gesture.HOLD_MS);
-    active = { pointerId, pending: down.pending, timer, item };
   }, true);
 
   document.addEventListener('pointermove', e => {
-    if (!active || e.pointerId !== active.pointerId || !gesture) return;
-    const stepped = gesture.stepLongPress(active.pending, {
-      type: 'move',
-      pointerId: e.pointerId,
-      x: e.clientX,
-      y: e.clientY,
-      now: Date.now(),
-    });
-    active.pending = stepped.pending;
-    if (stepped.action === 'cancel') clearActive();
+    if (!hold || !mobileQuery.matches) return;
+    hold.pointerMove({ pointerId: e.pointerId, x: e.clientX, y: e.clientY });
   }, true);
 
   function finishPointer(e, type) {
-    if (!active || e.pointerId !== active.pointerId || !gesture) return;
-    const item = active.item;
-    const stepped = gesture.stepLongPress(active.pending, {
+    if (!hold || !mobileQuery.matches) return;
+    void hold.pointerUp({
       type,
       pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      now: Date.now(),
     });
-    clearActive();
-    if (stepped.action === 'copy') void copyFromItem(item);
   }
 
   document.addEventListener('pointerup', e => finishPointer(e, 'up'), true);
   document.addEventListener('pointercancel', e => finishPointer(e, 'cancel'), true);
+  document.addEventListener('touchend', e => {
+    if (!hold || !hold.isActive()) return;
+    const t = e.changedTouches && e.changedTouches[0];
+    const pointerId = hold.activePointerId();
+    if (pointerId == null) return;
+    void hold.pointerUp({
+      type: 'up',
+      pointerId,
+      x: t ? t.clientX : 0,
+      y: t ? t.clientY : 0,
+    });
+  }, true);
 
   document.addEventListener('contextmenu', e => {
     if (!mobileQuery.matches) return;
@@ -230,6 +237,9 @@
   });
 
   mobileQuery.addEventListener?.('change', () => {
-    if (!mobileQuery.matches) clearActive();
+    if (!mobileQuery.matches && hold && hold.isActive()) {
+      const pointerId = hold.activePointerId();
+      void hold.pointerUp({ type: 'cancel', pointerId, x: 0, y: 0 });
+    }
   });
 })();
