@@ -87,7 +87,7 @@ module.exports = {
       const bilibiliPath = require.resolve(path.join(projectDir, "src", "scrapers", "bilibili-live.js"));
       const instances = [];
       class FakeLiveWS extends EventEmitter {
-        constructor(roomId) { super(); this.roomId = roomId; instances.push(this); }
+        constructor(roomId, options) { super(); this.roomId = roomId; this.options = options; instances.push(this); }
         close() { this.emit("close"); }
       }
       const saved = {
@@ -103,7 +103,7 @@ module.exports = {
       let liveStarts = 0;
       const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
       const fireReconnect = () => {
-        const idx = timers.findIndex((t) => t.ms !== 45000);
+        const idx = timers.findIndex((t) => ![45000, 10000, 60000].includes(t.ms));
         if (idx < 0) return null;
         const [t] = timers.splice(idx, 1);
         t.cb();
@@ -112,11 +112,29 @@ module.exports = {
       try {
         console.log = () => {}; console.error = () => {};
         global.setTimeout = (cb, ms) => { timers.push({ cb, ms }); return { unref() {} }; };
-        axios.get = async () => ({ data: { data: { live_status: liveStatus } } });
+        axios.get = async (url) => {
+          if (String(url).includes("/x/web-interface/nav")) {
+            return { data: { code: -101, data: { wbi_img: {
+              img_url: "https://i0.hdslb.com/bfs/wbi/0123456789abcdef0123456789abcdef.png",
+              sub_url: "https://i0.hdslb.com/bfs/wbi/fedcba9876543210fedcba9876543210.png",
+            } } } };
+          }
+          if (String(url).includes("/x/frontend/finger/spi")) {
+            return { data: { code: 0, data: { b_3: "test-buvid3" } } };
+          }
+          if (String(url).includes("getDanmuInfo")) {
+            return { data: { code: 0, data: {
+              host_list: [{ host: "example.chat.bilibili.com", wss_port: 443 }],
+              token: "test-token",
+            } } };
+          }
+          return { data: { code: 0, data: { live_status: liveStatus } } };
+        };
         require.cache[liveWsPath] = { id: liveWsPath, filename: liveWsPath, loaded: true, exports: { LiveWS: FakeLiveWS } };
         delete require.cache[bilibiliPath];
         const fresh = require(bilibiliPath);
         fresh.startBilibiliWatcher({ roomId: 123, onLiveStart: () => { liveStarts++; } });
+        await flush(); // getDanmuInfo 取得後に LiveWS が作られる
 
         // 初回接続: 配信中でも通知しない（再起動時の重複通知防止）
         liveStatus = 1;
@@ -128,6 +146,7 @@ module.exports = {
         instances[0].emit("PREPARING");
         instances[0].emit("close");
         checks.push(["bilibili 初回切断の再接続は 5 秒後", fireReconnect() === 5000]);
+        await flush();
         checks.push(["bilibili 再接続で新しい LiveWS が作られる", instances.length === 2, String(instances.length)]);
 
         // 切断中に配信が始まっていたら、再接続時の同期で通知する
@@ -138,11 +157,13 @@ module.exports = {
         // heartbeat 前に再び切断: failures がリセットされず 15 秒へ伸びる
         instances[1].emit("close");
         checks.push(["bilibili フラッピング時はバックオフが 15 秒へ伸びる", fireReconnect() === 15000]);
+        await flush();
 
         // heartbeat まで維持できたらリセットされ、次回切断は 5 秒に戻る
         instances[2].emit("heartbeat");
         instances[2].emit("close");
         checks.push(["bilibili heartbeat 後はバックオフが 5 秒に戻る", fireReconnect() === 5000]);
+        await flush();
       } finally {
         console.log = saved.log; console.error = saved.error;
         global.setTimeout = saved.setTimeout;
