@@ -164,6 +164,8 @@ Windows/mai-push-desktop/
 Windows/mai-push-winui/bin/
 Windows/mai-push-winui/obj/
 Windows/mai-push-winui/publish/
+Windows/mai-push-winui.tests/bin/
+Windows/mai-push-winui.tests/obj/
 
 # ---------- ローカル残骸の誤コミット防止 (2026-10-20 追加) ----------
 # 背景: 未追跡ファイルが 2 つの自動処理を止めていた
