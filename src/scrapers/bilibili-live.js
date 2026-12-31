@@ -5,12 +5,11 @@ const { httpsAgent } = require('../core/http-agent');
 let started = false;
 let isLive = false;
 
-// 再接続バックオフ（2026-12-31 DS-Lite ポート枯渇対策）
+// 再接続バックオフ（ポート数に上限のある NAT 環境への配慮）
 //
 // 以前は KeepLiveWS を使っていたが、切断のたびに 100ms 間隔で再接続を
-// 繰り返す実装で、IPv4 接続が即座に失敗する状況では毎分約 2,000 回の
-// TCP 試行になり、自宅回線（transix DS-Lite、IPv4 ポート 1024 本を
-// 家全体で共有）のポートを枯渇させた。
+// 繰り返す実装で、接続が即座に失敗する状況では毎分約 2,000 回の
+// TCP 試行になり、NAT のポート割り当てを枯渇させてしまう。
 //
 // LiveWS ＋ 自前ラッパーで、失敗が続くほど再試行間隔を伸ばす。
 // 接続できている間の検知（LIVE イベント）は従来どおり即時で、
@@ -48,11 +47,22 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
 
   let failures = 0;
   let errorNotified = false;
+  // 初回同期が済んだかどうか。初回接続時は既に配信中でも通知しない
+  // （再起動時の重複通知防止）。2 回目以降の再接続で配信中になっていたら、
+  // 切断中に始まった配信として onLiveStart を呼ぶ。
+  let initialized = false;
+  // 接続世代。fetchLiveStatus の await 中に切断・再接続が起きた場合、
+  // 古い世代の非同期結果で新しい状態を上書きしないための印。
+  let generation = 0;
 
   const connect = () => {
+    const gen = ++generation;
     const live = new LiveWS(roomId);
     let reconnectScheduled = false;
     let watchdog = null;
+    // この接続で heartbeat を受け取ったか。接続直後に即切断する
+    // フラッピングでは failures をリセットせず、バックオフを伸ばす。
+    let heartbeatSeen = false;
 
     const armWatchdog = () => {
       clearTimeout(watchdog);
@@ -60,17 +70,24 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
         console.error('[bilibili] heartbeat timeout, closing connection');
         try { live.close(); } catch (_) { /* close イベント側で再接続する */ }
       }, HEARTBEAT_TIMEOUT_MS);
+      if (watchdog && typeof watchdog.unref === 'function') watchdog.unref();
     };
     armWatchdog();
 
     // "live" here means websocket join success, not stream live start.
     live.on('live', async () => {
-      failures = 0;
-      errorNotified = false;
       try {
         const nowLive = await fetchLiveStatus(roomId);
-        isLive = nowLive;
-        console.log(nowLive ? 'livestart (already live)' : 'offline');
+        if (gen !== generation) return; // 古い接続の結果は捨てる
+        if (initialized && !isLive && nowLive) {
+          isLive = true;
+          console.log('livestart (detected on reconnect)');
+          if (onLiveStart) onLiveStart();
+        } else {
+          isLive = nowLive;
+          console.log(nowLive ? 'livestart (already live)' : 'offline');
+        }
+        initialized = true;
         if (typeof onRecovery === 'function') onRecovery();
       } catch (e) {
         console.error('[bilibili] failed to fetch initial live status:', e?.message || e);
@@ -79,6 +96,7 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
 
     // Bilibili room command when stream starts.
     live.on('LIVE', () => {
+      if (gen !== generation) return;
       if (isLive) return;
 
       isLive = true;
@@ -90,12 +108,22 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
 
     // Bilibili room command when stream ends.
     live.on('PREPARING', () => {
+      if (gen !== generation) return;
       if (!isLive) return;
       isLive = false;
       console.log('offline');
     });
 
-    live.on('heartbeat', armWatchdog);
+    live.on('heartbeat', () => {
+      armWatchdog();
+      // 初回 heartbeat まで接続を維持できたら「安定した接続」とみなし、
+      // バックオフとエラー通知の抑制をリセットする。
+      if (!heartbeatSeen) {
+        heartbeatSeen = true;
+        failures = 0;
+        errorNotified = false;
+      }
+    });
 
     live.on('error', (err) => {
       const msg = err?.message || (err ? String(err) : 'websocket error');
@@ -114,7 +142,10 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
       failures += 1;
       const delayMs = reconnectDelayMs(failures);
       console.log(`[bilibili] disconnected, reconnecting in ${Math.round(delayMs / 1000)}s (consecutive failures: ${failures})`);
-      setTimeout(connect, delayMs);
+      const timer = setTimeout(connect, delayMs);
+      // worker 本体では他のハンドルがプロセスを保持する。単体実行時
+      // （require.main）は再接続待ちで終了しないよう unref しない。
+      if (require.main !== module && timer && typeof timer.unref === 'function') timer.unref();
     });
   };
 

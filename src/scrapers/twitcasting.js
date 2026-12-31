@@ -472,9 +472,14 @@ async function checkLiveStatus(screenId){
         const now = Date.now();
         const sinceLast = now - (lastPrivateCheckAt.get(screenId) || 0);
         if (PRIVATE_CHECK_INTERVAL_MS <= 0 || sinceLast >= PRIVATE_CHECK_INTERVAL_MS) {
-            isPrivate = await module.exports.checkPrivateLive(screenId); // テストで差し替えられるよう exports 経由
-            lastPrivateCheckAt.set(screenId, now);
-            lastPrivateResult.set(screenId, isPrivate);
+            try {
+                isPrivate = await module.exports.checkPrivateLive(screenId); // テストで差し替えられるよう exports 経由
+                lastPrivateResult.set(screenId, isPrivate);
+            } finally {
+                // 失敗時も間引きを効かせる。更新しないと障害時に 5 秒ループの
+                // たびにブラウザチェックを再実行し、接続試行が増え続ける。
+                lastPrivateCheckAt.set(screenId, Date.now());
+            }
         } else {
             isPrivate = lastPrivateResult.get(screenId) || false;
         }

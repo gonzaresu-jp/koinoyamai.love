@@ -1,10 +1,10 @@
 "use strict";
 
-// 回帰テスト [59] DS-Lite ポート枯渇対策（2026-12-31）
-// 自宅回線が transix DS-Lite（IPv4 ポート 1024 本を家全体で共有）になり、
-// bilibili-live-ws の KeepLiveWS が切断時に 100ms 間隔で再接続を繰り返して
-// 毎分約 2,000 回の TCP 試行でポートを枯渇させた事故の再発防止。
-// ネットワークへは出さない。バックオフ計算と keep-alive 設定だけを見る。
+// 回帰テスト [59] NAT ポート枯渇対策
+// bilibili-live-ws の KeepLiveWS が切断時に 100ms 間隔で再接続を繰り返し、
+// 毎分約 2,000 回の TCP 試行でポート数に上限のある NAT の割り当てを
+// 枯渇させた事故の再発防止。
+// ネットワークへは出さない。LiveWS / axios を差し替えて状態遷移も検証する。
 
 const fs = require("fs");
 const path = require("path");
@@ -62,6 +62,95 @@ module.exports = {
       const src = fs.readFileSync(path.join(projectDir, file), "utf8");
       ok(`${label} が共有 httpsAgent を使う`,
         /require\(['"]\.\.\/core\/http-agent['"]\)/.test(src) && /httpsAgent/.test(src));
+    }
+
+    // --- twitch: axios timeout 明示（無応答時にバックオフへ遷移できる） ---
+    const twitchSrc = fs.readFileSync(path.join(projectDir, "src", "scrapers", "twitch.js"), "utf8");
+    ok("twitch の axios 3 箇所に timeout: 10000 がある",
+      (twitchSrc.match(/timeout: 10000/g) || []).length >= 3,
+      String((twitchSrc.match(/timeout: 10000/g) || []).length));
+    ok("twitch ポーリングタイマーに unref がある", /timer\.unref/.test(twitchSrc));
+    ok("bilibili のタイマーに unref がある", /watchdog\.unref/.test(bilibiliSrc) && /timer\.unref/.test(bilibiliSrc));
+
+    // --- twitcasting: private チェック失敗時も間引きが効く ---
+    const tcSrc = fs.readFileSync(path.join(projectDir, "src", "scrapers", "twitcasting.js"), "utf8");
+    ok("twitcasting は checkPrivateLive 失敗時も lastPrivateCheckAt を更新する（finally）",
+      /finally \{[\s\S]{0,300}lastPrivateCheckAt\.set/.test(tcSrc));
+
+    // --- bilibili: 状態遷移（モック LiveWS / axios） ---
+    // 初回同期では通知せず、再接続時に配信中になっていたら onLiveStart を呼ぶ。
+    // heartbeat 前に切断するフラッピングではバックオフが伸び、heartbeat 後は戻る。
+    {
+      const { EventEmitter } = require("events");
+      const axios = require("axios");
+      const liveWsPath = require.resolve("bilibili-live-ws", { paths: [projectDir] });
+      const bilibiliPath = require.resolve(path.join(projectDir, "src", "scrapers", "bilibili-live.js"));
+      const instances = [];
+      class FakeLiveWS extends EventEmitter {
+        constructor(roomId) { super(); this.roomId = roomId; instances.push(this); }
+        close() { this.emit("close"); }
+      }
+      const saved = {
+        liveWsCache: require.cache[liveWsPath],
+        bilibiliCache: require.cache[bilibiliPath],
+        axiosGet: axios.get,
+        setTimeout: global.setTimeout,
+        log: console.log, error: console.error,
+      };
+      const timers = []; // {cb, ms}
+      const checks = []; // [名前, 条件, 詳細]
+      let liveStatus = 0;
+      let liveStarts = 0;
+      const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+      const fireReconnect = () => {
+        const idx = timers.findIndex((t) => t.ms !== 45000);
+        if (idx < 0) return null;
+        const [t] = timers.splice(idx, 1);
+        t.cb();
+        return t.ms;
+      };
+      try {
+        console.log = () => {}; console.error = () => {};
+        global.setTimeout = (cb, ms) => { timers.push({ cb, ms }); return { unref() {} }; };
+        axios.get = async () => ({ data: { data: { live_status: liveStatus } } });
+        require.cache[liveWsPath] = { id: liveWsPath, filename: liveWsPath, loaded: true, exports: { LiveWS: FakeLiveWS } };
+        delete require.cache[bilibiliPath];
+        const fresh = require(bilibiliPath);
+        fresh.startBilibiliWatcher({ roomId: 123, onLiveStart: () => { liveStarts++; } });
+
+        // 初回接続: 配信中でも通知しない（再起動時の重複通知防止）
+        liveStatus = 1;
+        instances[0].emit("live");
+        await flush();
+        checks.push(["bilibili 初回同期では配信中でも onLiveStart を呼ばない", liveStarts === 0, String(liveStarts)]);
+
+        // オフラインへ遷移してから切断（heartbeat 前＝フラッピング扱い）
+        instances[0].emit("PREPARING");
+        instances[0].emit("close");
+        checks.push(["bilibili 初回切断の再接続は 5 秒後", fireReconnect() === 5000]);
+        checks.push(["bilibili 再接続で新しい LiveWS が作られる", instances.length === 2, String(instances.length)]);
+
+        // 切断中に配信が始まっていたら、再接続時の同期で通知する
+        instances[1].emit("live");
+        await flush();
+        checks.push(["bilibili 再接続時に配信中なら onLiveStart を呼ぶ", liveStarts === 1, String(liveStarts)]);
+
+        // heartbeat 前に再び切断: failures がリセットされず 15 秒へ伸びる
+        instances[1].emit("close");
+        checks.push(["bilibili フラッピング時はバックオフが 15 秒へ伸びる", fireReconnect() === 15000]);
+
+        // heartbeat まで維持できたらリセットされ、次回切断は 5 秒に戻る
+        instances[2].emit("heartbeat");
+        instances[2].emit("close");
+        checks.push(["bilibili heartbeat 後はバックオフが 5 秒に戻る", fireReconnect() === 5000]);
+      } finally {
+        console.log = saved.log; console.error = saved.error;
+        global.setTimeout = saved.setTimeout;
+        axios.get = saved.axiosGet;
+        if (saved.liveWsCache) require.cache[liveWsPath] = saved.liveWsCache; else delete require.cache[liveWsPath];
+        if (saved.bilibiliCache) require.cache[bilibiliPath] = saved.bilibiliCache; else delete require.cache[bilibiliPath];
+      }
+      for (const [name, cond, detail] of checks) ok(name, cond, detail);
     }
 
     // twitcasting の既存 API バックオフを壊していない
