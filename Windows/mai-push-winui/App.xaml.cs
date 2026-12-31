@@ -143,7 +143,7 @@ public partial class App : Application
         if (win is null) return;
         win.DispatcherQueue.TryEnqueue(() =>
         {
-            try { win.Activate(); }
+            try { win.BringToFront(); }
             catch { }
         });
     }

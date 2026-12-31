@@ -237,6 +237,36 @@ public sealed partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    private const int SW_SHOW = 5;
+    private const int SW_RESTORE = 9;
+    private const uint WM_NULL = 0x0000;
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_TOPMOST = 0x00000008L;
+    private static readonly IntPtr HWND_TOPMOST = (IntPtr)(-1);
+    private static readonly IntPtr HWND_NOTOPMOST = (IntPtr)(-2);
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_SHOWWINDOW = 0x0040;
+    [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
     private const int VK_LBUTTON = 0x01;
     [DllImport("user32.dll")]
@@ -1778,9 +1808,13 @@ public sealed partial class MainWindow : Window
             AppendMenuW(menu, MF_STRING | (IsAutoStartEnabled() ? MF_CHECKED : 0u), (IntPtr)4, "Windows 起動時に自動起動");
             AppendMenuW(menu, MF_SEPARATOR, IntPtr.Zero, null!);
             AppendMenuW(menu, MF_STRING, (IntPtr)5, "終了");
+            // MSDN TrackPopupMenuEx 推奨: トレイメニュー表示前に SetForegroundWindow を呼び、
+            // メニュー外クリックでの終了と、項目選択後の前面化権限を確保する
+            if (_hwnd != IntPtr.Zero) SetForegroundWindow(_hwnd);
             uint cmd = (uint)TrackPopupMenuEx(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
                 cpt.X, cpt.Y, _hwnd, IntPtr.Zero);
             DestroyMenu(menu);
+            if (_hwnd != IntPtr.Zero) PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
             switch (cmd)
             {
                 case 1: BringToFront(); break;
@@ -1801,15 +1835,98 @@ public sealed partial class MainWindow : Window
 
     public void BringToFront()
     {
-        // 最小化状態なら先に復元し、HideToTray で隠したウィンドウも Show して最前面へ
-        if (_appWindow.Presenter is OverlappedPresenter p &&
-            p.State == OverlappedPresenterState.Minimized)
-            p.Restore();
-        _appWindow.Show();
-        _appWindow.MoveInZOrderAtTop();
-        this.Activate();
+        WindowForegroundHelper.BringToFront(new MainWindowForegroundOps(this));
         ResumeHoverPoller();
         ResumeActiveWebView();
+        // 復帰直後にタッチパッドスクロールやキーボード入力が効くようアクティブな WebView2 へフォーカスを渡す
+        if (Tabs.SelectedItem is TabViewItem t &&
+            _tabWebViews.TryGetValue(t, out var wv) &&
+            wv.Visibility == Visibility.Visible)
+        {
+            try { wv.Focus(FocusState.Programmatic); } catch { }
+        }
+    }
+
+    private sealed class MainWindowForegroundOps(MainWindow owner) : IWindowForegroundOps
+    {
+        public bool IsMinimized =>
+            (owner._appWindow.Presenter is OverlappedPresenter p &&
+             p.State == OverlappedPresenterState.Minimized) ||
+            (owner._hwnd != IntPtr.Zero && IsIconic(owner._hwnd));
+
+        public bool IsAlwaysOnTop
+        {
+            get
+            {
+                if (owner._appWindow.Presenter is OverlappedPresenter p)
+                    return p.IsAlwaysOnTop;
+                return owner._hwnd != IntPtr.Zero &&
+                       (GetWindowLongPtr(owner._hwnd, GWL_EXSTYLE).ToInt64() & WS_EX_TOPMOST) != 0;
+            }
+        }
+
+        public bool IsForeground =>
+            owner._hwnd != IntPtr.Zero && GetForegroundWindow() == owner._hwnd;
+
+        public uint ForegroundThreadId
+        {
+            get
+            {
+                var fg = GetForegroundWindow();
+                return fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out _) : 0;
+            }
+        }
+
+        public uint CurrentThreadId => GetCurrentThreadId();
+
+        public void Restore()
+        {
+            if (owner._appWindow.Presenter is OverlappedPresenter p &&
+                p.State == OverlappedPresenterState.Minimized)
+                p.Restore();
+            if (owner._hwnd != IntPtr.Zero && IsIconic(owner._hwnd))
+                ShowWindow(owner._hwnd, SW_RESTORE);
+        }
+
+        public void Show()
+        {
+            owner._appWindow.Show();
+            if (owner._hwnd != IntPtr.Zero && !IsWindowVisible(owner._hwnd))
+                ShowWindow(owner._hwnd, SW_SHOW);
+        }
+
+        public void MoveInZOrderAtTop() => owner._appWindow.MoveInZOrderAtTop();
+
+        public void Activate() => owner.Activate();
+
+        public bool TrySetForeground() =>
+            owner._hwnd != IntPtr.Zero && SetForegroundWindow(owner._hwnd);
+
+        public void BringWindowToTop()
+        {
+            if (owner._hwnd != IntPtr.Zero)
+                MainWindow.BringWindowToTop(owner._hwnd);
+        }
+
+        public bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach) =>
+            MainWindow.AttachThreadInput(idAttach, idAttachTo, attach);
+
+        public void SetAlwaysOnTop(bool value)
+        {
+            if (owner._appWindow.Presenter is OverlappedPresenter p)
+            {
+                p.IsAlwaysOnTop = value;
+                return;
+            }
+            if (owner._hwnd != IntPtr.Zero)
+            {
+                SetWindowPos(
+                    owner._hwnd,
+                    value ? HWND_TOPMOST : HWND_NOTOPMOST,
+                    0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            }
+        }
     }
 
     public void HideToTray()
