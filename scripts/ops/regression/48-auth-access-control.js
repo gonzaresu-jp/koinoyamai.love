@@ -222,6 +222,39 @@ module.exports = {
           ok("SEC-04: 別ユーザーに紐付いた端末の設定を clientId 指定で書き換えられない",
             p1.status === 409 && JSON.parse(s1.settings_json).twitcasting === false, `status=${p1.status} settings=${s1.settings_json}`);
 
+          // #341: 端末ごとに設定が違うとき、その端末に実際に届く設定を返す
+          {
+            const [me, other] = [victim, third];
+            const add = async (cid, settings, uid) => {
+              const json = JSON.stringify(settings);
+              await q("run", "INSERT INTO subscriptions (client_id, endpoint, subscription_json, settings_json) VALUES (?, ?, '{}', ?)", [cid, `https://push.example/${cid}`, json]);
+              if (uid) await q("run", "INSERT INTO user_subscriptions (user_id, client_id, endpoint, subscription_json, settings_json) VALUES (?, ?, ?, '{}', '{}')", [uid, cid, `https://push.example/${cid}`]);
+            };
+            await add("cid-second", { youtube: false, fanbox: true, customLinks: { youtube: "https://example.com/{id}" } }, me);
+            await q("run", "INSERT INTO android_devices (user_id, client_id, fcm_token, settings_json) VALUES (?, 'a-own', ?, ?)", [me, "fcm-own-" + "x".repeat(24), JSON.stringify({ gipt: false })]);
+            const web = await call("GET", "/api/user/notification-settings?clientId=cid-second", me);
+            const app = await call("GET", "/api/user/notification-settings?clientId=a-own", me);
+            const array = await call("GET", "/api/user/notification-settings?clientId=cid-second&clientId=x", me);
+            ok("#341: 配列で渡された clientId は、端末の指定が無いものとして扱う", array.status === 200 && array.json.youtube === true, JSON.stringify(array));
+            const foreign = await call("GET", "/api/user/notification-settings?clientId=a-own", other);
+            ok("#341: GET notification-settings は指定した自分の端末（Web / Android）の設定を返し、他人の端末は返さない",
+              web.json.youtube === false && web.json.twitcasting === true && app.json.gipt === false && foreign.json.gipt === true,
+              JSON.stringify({ web: web.json, app: app.json, foreign: foreign.json }));
+
+            const partial = await call("PUT", "/api/user/notification-settings?clientId=cid-second", me, { fanbox: false });
+            const [first, second] = await Promise.all(["cid-victim", "cid-second"].map((cid) => q("get", "SELECT settings_json FROM subscriptions WHERE client_id = ?", [cid]).then((r) => JSON.parse(r.settings_json))));
+            ok("#341: PUT notification-settings は送られた項目だけを全端末で変える（リンク設定も残す）",
+              partial.status === 200 && partial.json.settings.fanbox === false && partial.json.settings.twitcasting === false && first.fanbox === false && second.fanbox === false && second.youtube === false
+                && second.customLinks?.youtube === "https://example.com/{id}",
+              JSON.stringify({ first, second }));
+
+            await add("cid-unlinked", { youtube: false, twitch: false }, null);
+            await call("PUT", "/api/user/notification-settings?clientId=cid-unlinked", other, { fanbox: false });
+            const unlinked = JSON.parse((await q("get", "SELECT settings_json FROM subscriptions WHERE client_id = 'cid-unlinked'")).settings_json);
+            ok("#341: 紐付け前の端末への PUT でも、送っていない項目を既定値に戻さない",
+              unlinked.fanbox === false && unlinked.youtube === false && unlinked.twitch === false, JSON.stringify(unlinked));
+          }
+
           const tokV = "fcm-victim-" + "x".repeat(24);
           const tokFree = "fcm-free-" + "x".repeat(24);
           await q("run", "INSERT INTO android_devices (user_id, client_id, fcm_token) VALUES (?, 'a-victim', ?)", [victim, tokV]);

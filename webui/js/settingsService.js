@@ -18,6 +18,121 @@ export function hasEnabledPlatformSetting(settings) {
   return PLATFORM_SETTING_KEYS.some((key) => !!settings?.[key]);
 }
 
+// =========================
+// 端末の設定を書き込む処理の排他（#341）
+// =========================
+const SETTINGS_LOCK_NAME = 'mai-platform-settings';
+const LOCK_WAIT_MS = 10000;
+const LOCK_HOLD_MS = 45000;
+const SAVE_TIMEOUT_MS = 15000;
+let settingsLockTail = Promise.resolve();
+
+/**
+ * 通知設定を読み書きする処理を 1 つずつ実行する。
+ * サーバーへは設定一式を送るため、同時に走ると古い内容で上書きし合う。
+ * Web Locks があれば、ほかのタブとも順番を守る（待っても取れないときは、このタブの中だけで順番を守る）。
+ * 応答が返らない処理があっても、LOCK_HOLD_MS で順番を次へ譲る。
+ * 入れ子にすると自分自身を待って止まるので、この中から再度呼ばないこと。
+ */
+export function withSettingsLock(task) {
+  let result = null;
+  const start = () => {
+    result = (async () => task())();
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, LOCK_HOLD_MS);
+      const release = () => { clearTimeout(timer); resolve(); };
+      result.then(release, release);
+    });
+  };
+  const turn = settingsLockTail.then(async () => {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+    if (!locks || typeof locks.request !== 'function') return start();
+    const waiting = new AbortController();
+    const timer = setTimeout(() => waiting.abort(), LOCK_WAIT_MS);
+    try {
+      await locks.request(SETTINGS_LOCK_NAME, { signal: waiting.signal }, () => {
+        clearTimeout(timer);
+        return start();
+      });
+    } catch (e) {
+      if (result) return;
+      console.warn('[settings] タブ間ロックを取得できないため、このタブだけで処理します', e);
+      await start();
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  settingsLockTail = turn;
+  return turn.then(() => result);
+}
+
+const SW_READY_MS = 5000;
+
+/** Service Worker の準備を待つ。登録に失敗した環境では ready が永久に終わらず、排他を持ったまま止まるため上限を置く */
+export function getReadyServiceWorker() {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Service Worker の準備が終わりません')), SW_READY_MS);
+    navigator.serviceWorker.ready.then(
+      (registration) => { clearTimeout(timer); resolve(registration); },
+      (e) => { clearTimeout(timer); reject(e); }
+    );
+  });
+}
+
+const DEVICE_SETTINGS_WAIT_MS = 8000;
+let markLoaded = null;
+const deviceSettingsLoaded = new Promise((resolve) => { markLoaded = resolve; });
+
+/** main.js が端末の設定を画面に反映し終えたら呼ぶ（失敗したときも呼ぶ） */
+export function markDeviceSettingsLoaded() {
+  markLoaded();
+}
+
+/** 端末の設定の反映を待つ。Service Worker が準備できない環境でも、一定時間で先へ進む */
+export function waitForDeviceSettings() {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, DEVICE_SETTINGS_WAIT_MS);
+    deviceSettingsLoaded.then(() => { clearTimeout(timer); resolve(); });
+  });
+}
+
+export function readStoredPlatformSettings() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('platformSettings') || 'null');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** ほかのタブで保存された ON / OFF をボタンへ反映する（入力途中のリンク欄は触らない） */
+export function applyStoredSettingsToUI() {
+  const stored = readStoredPlatformSettings();
+  if (!stored) return;
+  const toggles = {};
+  for (const key of PLATFORM_SETTING_KEYS) {
+    if (key in stored) toggles[key] = stored[key];
+  }
+  applySettingsToUI(toggles);
+}
+
+/** リンク入力欄はトップページにしか無い。無いページでは保存済みの値を使い、空で上書きしない */
+function readCustomLinks() {
+  const stored = readStoredPlatformSettings()?.customLinks || {};
+  const read = (key) => {
+    const input = document.getElementById(`link-${key}`);
+    if (input) return input.value || '';
+    return typeof stored[key] === 'string' ? stored[key] : '';
+  };
+  return {
+    youtube: read('youtube'),
+    twitcasting: read('twitcasting'),
+    twitch: read('twitch'),
+    twitter: read('twitter'),
+    other: read('other'),
+  };
+}
+
 export function getPlatformSettings() {
   return {
     twitcasting: document.getElementById('toggle-twitcasting')?.classList.contains('is-on') || false,
@@ -31,16 +146,11 @@ export function getPlatformSettings() {
     gipt: document.getElementById('toggle-gipt')?.classList.contains('is-on') || false,
     twitch: document.getElementById('toggle-twitch')?.classList.contains('is-on') || false,
     bilibili: document.getElementById('toggle-bilibili')?.classList.contains('is-on') || false,
-    customLinks: {
-      youtube: document.getElementById('link-youtube')?.value || '',
-      twitcasting: document.getElementById('link-twitcasting')?.value || '',
-      twitch: document.getElementById('link-twitch')?.value || '',
-      twitter: document.getElementById('link-twitter')?.value || '',
-      other: document.getElementById('link-other')?.value || ''
-    }
+    customLinks: readCustomLinks(),
   };
 }
 
+/** 端末の設定を保存する。必ず withSettingsLock の中で呼ぶ */
 export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
   if (isAndroidApp()) {
     try {
@@ -51,20 +161,20 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
       if (androidClientId) {
         let serverSaved = false;
         try {
-          await fetch('/api/android/link-user', {
+          await fetchWithTimeout('/api/android/link-user', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
             body: JSON.stringify({ clientId: androidClientId })
-          });
+          }, SAVE_TIMEOUT_MS);
 
           // サーバー側にも設定を反映（通知ON/OFFの実体）
-          const res = await fetch('/api/android/settings', {
+          const res = await fetchWithTimeout('/api/android/settings', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
             body: JSON.stringify({ clientId: androidClientId, settings: platformSettings })
-          });
+          }, SAVE_TIMEOUT_MS);
           serverSaved = res.ok;
         } catch (e) {
           console.warn('[Android] link-user/settings failed', e);
@@ -102,7 +212,7 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
       }
       throw new Error('ServiceWorker 未対応');
     }
-    const sw = await navigator.serviceWorker.ready;
+    const sw = await getReadyServiceWorker();
     const sub = await sw.pushManager.getSubscription();
     if (!sub) {
       if (allowLocalOnly) {
@@ -115,7 +225,7 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
 
     const serializedSub = (typeof sub.toJSON === 'function') ? sub.toJSON() : JSON.parse(JSON.stringify(sub));
 
-    const res = await fetch(API.SAVE_SETTINGS, {
+    const res = await fetchWithTimeout(API.SAVE_SETTINGS, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
@@ -124,7 +234,7 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
         subscription: serializedSub,
         settings: platformSettings
       })
-    });
+    }, SAVE_TIMEOUT_MS);
 
     if (!res.ok) {
       const text = await res.text().catch(()=>'<no-body>');

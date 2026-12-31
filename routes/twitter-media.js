@@ -5,6 +5,25 @@ const path = require("path");
 const MONTH_JST_SQL = "strftime('%Y-%m', COALESCE(NULLIF(tweet_date, ''), created_at), '+9 hours')";
 const MAX_SEARCH_LENGTH = 100;
 
+/** 保存先に実ファイルがあるか */
+async function hasLocalFile(filePath) {
+  if (typeof filePath !== "string" || !filePath) return false;
+  try { return (await fs.promises.stat(filePath)).isFile(); } catch { return false; }
+}
+
+/**
+ * 保存先に無い画像の代わりに見せる X 側の元画像 URL（#344）。
+ * 動画の original_url は投稿ページなので対象外。DB の値をそのまま転送先にしないよう、
+ * 保存時と同じホスト制限（https の twimg.com のみ）を通す。
+ */
+function originalImageUrl(row, isAllowedMediaHost) {
+  if (row.media_type !== "image" || typeof row.original_url !== "string") return null;
+  if (!isAllowedMediaHost(row.original_url)) return null;
+  // 生の値には改行などが混じり得るので、URL として解釈し直した形で返す
+  const parsed = new URL(row.original_url);
+  return parsed.username || parsed.password ? null : parsed.href;
+}
+
 /** 種別・本文・年月の絞り込みを WHERE 句（値は必ずプレースホルダ）にする */
 function buildMediaFilter(username, query) {
   let where = "LOWER(username) = ?";
@@ -31,9 +50,11 @@ function register(app, db) {
     const filter = buildMediaFilter(username, req.query);
     twitterMediaSaver.getMediaStats(username, (statsErr, stats) => {
       const query = `SELECT id, tweet_id, username, media_type, original_url, local_path, file_size, tweet_text, tweet_date, created_at FROM twitter_media WHERE ${filter.where} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
-      db.all(query, [...filter.params, limit, offset], (err, rows) => {
+      db.all(query, [...filter.params, limit, offset], async (err, rows) => {
         if (err) return res.status(500).json({ error: "Internal error" });
-        res.json({ media: (rows || []).map(r => ({ id: r.id, tweet_id: r.tweet_id, media_type: r.media_type, file_size: r.file_size, tweet_text: r.tweet_text, tweet_date: r.tweet_date, created_at: r.created_at, file_url: `/api/twitter-media/file/${r.id}`, tweet_url: `https://x.com/${r.username}/status/${r.tweet_id}` })), stats: stats || { total: 0, images: 0, videos: 0, total_size: 0 }, limit, offset });
+        // available=false は「保存先にも X の元画像にも無い」。画面側で壊れた画像の代わりに案内を出す
+        const media = await Promise.all((rows || []).map(async (r) => ({ id: r.id, tweet_id: r.tweet_id, media_type: r.media_type, file_size: r.file_size, tweet_text: r.tweet_text, tweet_date: r.tweet_date, created_at: r.created_at, file_url: `/api/twitter-media/file/${r.id}`, available: !!originalImageUrl(r, twitterMediaSaver.isAllowedMediaHost) || await hasLocalFile(r.local_path), tweet_url: `https://x.com/${r.username}/status/${r.tweet_id}` })));
+        res.json({ media, stats: stats || { total: 0, images: 0, videos: 0, total_size: 0 }, limit, offset });
       });
     });
   });
@@ -53,17 +74,20 @@ function register(app, db) {
   app.get("/api/twitter-media/file/:id", (req, res) => {
     const mediaId = parseInt(req.params.id, 10);
     if (!mediaId || isNaN(mediaId)) return res.status(400).send("Invalid ID");
-    db.get("SELECT local_path, media_type FROM twitter_media WHERE id = ? AND LOWER(username) = 'koinoya_mai'", [mediaId], (err, row) => {
+    db.get("SELECT local_path, media_type, original_url FROM twitter_media WHERE id = ? AND LOWER(username) = 'koinoya_mai'", [mediaId], (err, row) => {
       if (err || !row) return res.status(404).send("Not found");
       const filePath = row.local_path;
-      if (typeof filePath !== "string" || !filePath) return res.status(404).send("Not found");
-      let stat;
+      let stat = null;
       try {
-        stat = fs.statSync(filePath);
-      } catch {
+        if (typeof filePath === "string" && filePath) stat = fs.statSync(filePath);
+      } catch { /* 保存先に無い（ディスク未接続を含む） */ }
+      if (!stat || !stat.isFile()) {
+        // 保存先が復旧したらすぐ戻るよう、代替の応答はキャッシュさせない
+        res.set("Cache-Control", "no-store");
+        const original = originalImageUrl(row, twitterMediaSaver.isAllowedMediaHost);
+        if (original) return res.redirect(302, original);
         return res.status(404).send("File not found on disk");
       }
-      if (!stat.isFile()) return res.status(404).send("File not found on disk");
       try {
         const ext = path.extname(filePath).toLowerCase();
         const mimeMap = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime" };

@@ -499,6 +499,21 @@ async function saveMediaForTweet(tweet, username) {
 }
 
 /**
+ * 保存先が /mnt・/media 配下なのに、専用ディスクではなくルートと同じディスクを指しているか。
+ * 未マウントのまま書くとルート側に保存され、後でマウントしたときに隠れて 404 になる（#344）。
+ */
+function isMediaDirUnmounted(baseDir = MEDIA_BASE_DIR, statSync = fs.statSync) {
+  if (!/^\/(?:mnt|media)\//.test(path.resolve(baseDir))) return false;
+  let dir = path.resolve(baseDir);
+  for (;;) {
+    try { return statSync(dir).dev === statSync('/').dev; } catch { /* まだ無いので親を見る */ }
+    const parent = path.dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
+}
+
+/**
  * 複数ツイートのメディアを一括保存（リポスト除外）
  */
 async function saveAllMedia(tweets, username) {
@@ -514,6 +529,10 @@ async function saveAllMedia(tweets, username) {
   } catch (err) {
     console.error(`[TwitterMedia] ベースディレクトリ作成エラー (${MEDIA_BASE_DIR}):`, err.message);
     return;
+  }
+  // 保存は続ける（止めると新着の画像を取り逃がす）が、気づけるように記録する
+  if (isMediaDirUnmounted()) {
+    console.error(`[TwitterMedia] ⚠️ 保存先のディスクがマウントされていません (${MEDIA_BASE_DIR})。マウント後に見えなくなるため、保存済みファイルの移動が必要です`);
   }
 
   for (const tweet of tweets) {
@@ -596,5 +615,6 @@ module.exports = {
   isAllowedMediaHost,
   mediaLimitBytesFromMb,
   getMediaDir,
+  isMediaDirUnmounted,
   MEDIA_BASE_DIR
 };

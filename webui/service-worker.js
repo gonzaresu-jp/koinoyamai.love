@@ -1,9 +1,10 @@
 // service-worker.js (iOS対応版 v3.60 - 履歴Invalidate/互換メッセージ付き)
 
-const VERSION = 'v3.75'; // キャッシュ管理用バージョン
+const VERSION = 'v3.76'; // キャッシュ管理用バージョン
 const CACHE_NAME = `mai-notification-${VERSION}`;
 const ALWAYS_OPEN_NEW_TAB = false;
 const OFFLINE_URL = '/offline.html';
+const NAVIGATE_REPLY_TIMEOUT_MS = 500; // 長く待つと、新しいタブを開く許可（通知タップの直後だけ有効）が切れる
 
 // iOS対応: キャッシュ設定
 const urlsToCache = [
@@ -56,28 +57,66 @@ async function focusOrOpen(url) {
   const safeUrl = toSafeHttpUrl(url);
   if (!safeUrl) return;
 
+  // 外部サイトは既存タブでは開けない（main.js の NAVIGATE は同一オリジンだけを受け付ける）
+  if (new URL(safeUrl).origin !== self.location.origin && self.clients.openWindow) {
+    await self.clients.openWindow(safeUrl);
+    return;
+  }
+
   const windowClients = await self.clients.matchAll({
     type: 'window',
     includeUncontrolled: true
   });
 
-  // 既存タブがあればフォーカスし、必要ならナビゲート指示
+  // すでに開いているページなら、そのタブを前に出すだけでよい
   for (const client of windowClients) {
-    try {
-      if ('focus' in client) {
-        await client.focus();
-        client.postMessage({ type: 'NAVIGATE', url: safeUrl });
-        return;
-      }
-    } catch (e) {
-      // 失敗しても次へ
-    }
+    if (client.url === safeUrl && await tryFocus(client)) return;
   }
 
-  // タブが無ければ新規オープン
+  // 遷移の指示を受け取れる（main.js が動いている）タブだけを使う。
+  // Wiki や入力中のフォームなど、応えないタブを前に出すだけで終わらせない
+  const answers = windowClients.map((client) => ({ client, ready: canNavigate(client) }));
+  for (const { client, ready } of answers) {
+    if (!(await ready) || !(await tryFocus(client))) continue;
+    try {
+      client.postMessage({ type: 'NAVIGATE', url: safeUrl });
+      return;
+    } catch { /* 直前に閉じられた。次のタブか新しいタブで開く */ }
+  }
+
+  // 使えるタブが無ければ新規オープン
   if (self.clients.openWindow) {
     await self.clients.openWindow(safeUrl);
   }
+}
+
+async function tryFocus(client) {
+  try {
+    if (!('focus' in client)) return false;
+    await client.focus();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** タブが NAVIGATE を受け取れるかを尋ねる。古い版や main.js の無いページは応えない */
+function canNavigate(client) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const finish = (ok) => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), NAVIGATE_REPLY_TIMEOUT_MS);
+    channel.port1.onmessage = () => finish(true);
+    try {
+      client.postMessage({ type: 'NAVIGATE_PING' }, [channel.port2]);
+    } catch {
+      finish(false);
+    }
+  });
 }
 
 function safeMakeAbsoluteUrl(targetUrl) {

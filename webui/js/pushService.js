@@ -1,5 +1,6 @@
 // pushService.js - プッシュ通知関連の機能
-import { API, urlBase64ToUint8Array, getClientId } from './config.js';
+import { API, urlBase64ToUint8Array, getClientId, fetchWithTimeout } from './config.js';
+import { getPlatformSettings, withSettingsLock, applyStoredSettingsToUI } from './settingsService.js?v=20261231a';
 
 export async function initPush() {
   console.log('--- Push Initialization START ---');
@@ -42,15 +43,23 @@ export async function initPush() {
   return sub;
 }
 
-export async function sendSubscriptionToServer(sub) {
+/** 購読情報を登録する。設定一式も一緒に書き込むため、設定の保存と順番を守る */
+export function sendSubscriptionToServer(sub) {
+  return withSettingsLock(() => {
+    applyStoredSettingsToUI();
+    return postSubscription(sub);
+  });
+}
+
+async function postSubscription(sub) {
   const clientId = getClientId();
   if (!clientId) throw new Error('Client ID missing');
 
   const subscriptionPayload = sub?.toJSON ? sub.toJSON() : sub;
 
-  const platformSettings = (typeof window.getPlatformSettings === 'function') ? window.getPlatformSettings() : null;
+  const platformSettings = getPlatformSettings();
 
-  const response = await fetch(API.SUBSCRIBE, {
+  const response = await fetchWithTimeout(API.SUBSCRIBE, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -59,7 +68,7 @@ export async function sendSubscriptionToServer(sub) {
       settings: platformSettings
     }),
     credentials: 'same-origin'
-  });
+  }, 15000);
 
   if (!response.ok) {
     const text = await response.text().catch(()=>'<no-body>');

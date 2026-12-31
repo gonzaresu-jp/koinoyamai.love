@@ -16,7 +16,10 @@ import {
   loadPlatformSettingsUI,
   fetchPlatformSettingsFromServer,
   hasEnabledPlatformSetting,
-} from "./settingsService.js?v=20261228a";
+  withSettingsLock,
+  applyStoredSettingsToUI,
+  getReadyServiceWorker,
+} from "./settingsService.js?v=20261231a";
 
 // =========================
 // 共通ユーティリティ
@@ -421,6 +424,13 @@ export function initPlatformSettingsUI($toggleNotify) {
   if (document.body.dataset.platformDelegationBound === "1") return;
   document.body.dataset.platformDelegationBound = "1";
 
+  // ほかのタブで変えた設定を取り込む。古い表示のまま別の項目を変えると、その変更を戻してしまうため
+  window.addEventListener("storage", (e) => {
+    if (e.key !== "platformSettings" || !e.newValue || platformSettingsSaving) return;
+    applyStoredSettingsToUI();
+    syncFilterAfterPlatformChange();
+  });
+
   document.addEventListener("click", async (e) => {
     const btn = e.target?.closest?.("#platform-settings > .platform-settings-list > li > button.platform-setting-button");
     if (!btn || platformSettingsSaving || btn.dataset.saving === "1") return;
@@ -465,8 +475,8 @@ export function initPlatformSettingsUI($toggleNotify) {
       btn.classList.toggle("is-on", isOn);
       btn.textContent = `${safeTextPrefix(btn.textContent)}: ${isOn ? "ON" : "OFF"}`;
     };
-    const wasOn = btn.classList.contains("is-on");
-    const nextOn = !wasOn;
+    const nextOn = !btn.classList.contains("is-on");
+    let wasOn = !nextOn;
     const $saveStatus = document.getElementById("platform-settings-status");
     if ($saveStatus) {
       $saveStatus.textContent = "";
@@ -496,7 +506,14 @@ export function initPlatformSettingsUI($toggleNotify) {
     };
 
     // 保存（通知ON時は端末保存の成功後にアカウント同期PUT完了までロックを維持、通知OFF時はアカウント同期のみを排他で実行）
-    try {
+    const saveChange = async () => {
+      // 順番待ちの間にほかのタブや初回同期が保存した内容を土台にし、押したボタンだけを変える
+      // 保存済みの値が無い項目は反映されないので、先に押す前の表示へ戻しておく（失敗時の戻し先になる）
+      setButton(wasOn);
+      applyStoredSettingsToUI();
+      wasOn = btn.classList.contains("is-on");
+      setButton(nextOn);
+
       const nt = notifyToggle || document.getElementById("toggle-notify");
       if (nt?.checked) {
         let saved = false;
@@ -526,7 +543,13 @@ export function initPlatformSettingsUI($toggleNotify) {
         // フェード中などのクリックでも端末保存と競合させずアカウント同期のみ排他実行する
         syncFilterAfterPlatformChange();
         await dispatchSavedAndWait(false);
+        // 端末保存を通らないので、次の操作の土台になる値をここで残す（同期に失敗したときは戻した後の値）
+        try { localStorage.setItem("platformSettings", JSON.stringify(getPlatformSettings())); } catch {}
       }
+    };
+
+    try {
+      await withSettingsLock(saveChange);
     } finally {
       unlockList();
     }
@@ -557,7 +580,7 @@ export async function loadPlatformSettingsUIFromServer() {
     let hasSubscription = false;
     try {
       if ("serviceWorker" in navigator && "PushManager" in window) {
-        const sw = await navigator.serviceWorker.ready;
+        const sw = await getReadyServiceWorker();
         const sub = await sw.pushManager.getSubscription();
         hasSubscription = !!sub;
       }

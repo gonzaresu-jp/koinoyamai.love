@@ -1,18 +1,19 @@
 // main.js - メイン初期化処理（header.html fetch 挿入対応版）
 
 import { PAGING, getClientId } from './config.js?v=20260403';
-import { initPush, unsubscribePush, sendTestToMe, sendSubscriptionToServer } from './pushService.js?v=20261228a';
-import { savePlatformSettings, getPlatformSettings, hasEnabledPlatformSetting } from './settingsService.js?v=20261228a';
-import { saveNameToServer, initSubscriberNameUI } from './subscriberService.js?v=20261228a';
-import { fetchHistory, fetchHistoryMore, clearJsonCache } from './historyService.js?v=20261228a';
-import { initLogFilterSettings } from './filterService.js?v=20261228a';
+import { initPush, unsubscribePush, sendTestToMe, sendSubscriptionToServer } from './pushService.js?v=20261231a';
+import { savePlatformSettings, getPlatformSettings, hasEnabledPlatformSetting, withSettingsLock, applyStoredSettingsToUI, markDeviceSettingsLoaded, getReadyServiceWorker } from './settingsService.js?v=20261231a';
+import { saveNameToServer, initSubscriberNameUI } from './subscriberService.js?v=20261231a';
+import { fetchHistory, fetchHistoryMore, clearJsonCache } from './historyService.js?v=20261231a';
+import { initLogFilterSettings } from './filterService.js?v=20261231a';
 import {
   updateToggleImage,
   updatePlatformSettingsVisibility,
   initPlatformSettingsUI,
   initHeaderDependentUI,
   loadPlatformSettingsUIFromServer
-} from './uiController.js?v=20261228a';
+} from './uiController.js?v=20261231a';
+import './auth-settings-bridge.js';
 import './palette.js';
 import './mai-motion.js';
 
@@ -97,6 +98,14 @@ function areAllPlatformsDisabledSafe() {
   }
 }
 
+/** 押したボタン以外から設定一式を保存するときの共通処理（ほかのタブの変更を取り込んでから保存する） */
+function saveCurrentSettings(options) {
+  return withSettingsLock(() => {
+    applyStoredSettingsToUI();
+    return savePlatformSettings(options);
+  });
+}
+
 /* =========================
  * 履歴更新（全体共有）
  * ========================= */
@@ -123,6 +132,12 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', event => {
     const data = event.data;
     if (!data) return;
+
+    // 通知タップの遷移をこのタブで受け取れることを Service Worker に知らせる
+    if (data.type === 'NAVIGATE_PING') {
+      event.ports?.[0]?.postMessage({ type: 'NAVIGATE_READY' });
+      return;
+    }
 
     if (data.type === 'NAVIGATE' && data.url) {
       // SW からの URL は同一オリジンの http(s) のみ許可（外部サイトへの上書き遷移や javascript:/data: を防ぐ）
@@ -196,7 +211,8 @@ document.addEventListener('DOMContentLoaded', async () => {
    * ========================= */
   initPlatformSettingsUI($toggleNotify);
 
-  const serverResult = await loadPlatformSettingsUIFromServer($toggleNotify);
+  const serverResult = await withSettingsLock(() => loadPlatformSettingsUIFromServer($toggleNotify))
+    .finally(markDeviceSettingsLoaded);
   if (serverResult?.applied && serverResult.settings && $toggleNotify) {
     const anyOn = hasEnabledPlatformSetting(serverResult.settings);
     $toggleNotify.checked = anyOn;
@@ -233,7 +249,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       showLinked(false);
     } else {
       try {
-        const sw = await navigator.serviceWorker.ready;
+        const sw = await getReadyServiceWorker();
         let sub = await sw.pushManager.getSubscription();
 
         if (!sub) {
@@ -272,7 +288,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             window.MaiApp.setNotificationsEnabled($toggleNotify.checked);
           }
           if ($toggleNotify.checked) {
-            await savePlatformSettings();
+            await saveCurrentSettings();
           }
           showLinked(false);
         } else {
@@ -293,7 +309,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             await initPush();
             // message を空にすると alert が「理由が不明です」になる（サーバ保存失敗は最有力の失敗経路）
-            if (!(await savePlatformSettings())) throw new Error("通知設定の保存に失敗しました");
+            if (!(await saveCurrentSettings())) throw new Error("通知設定の保存に失敗しました");
 
             const input = document.getElementById('subscriber-name-input');
             const name = input?.value?.trim();
@@ -384,7 +400,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       $btnSaveLinks.textContent = '保存中...';
 
       try {
-        const success = await savePlatformSettings({ allowLocalOnly: true });
+        const success = await saveCurrentSettings({ allowLocalOnly: true });
         if (success) {
           $btnSaveLinks.textContent = '保存完了！';
           setTimeout(() => {
