@@ -17,6 +17,11 @@ async function getOwnDeviceSettings(db, clientId, userId) {
   return dbGet(db, 'SELECT settings_json FROM android_devices WHERE client_id = ? AND user_id = ?', [clientId, userId]).catch(() => null);
 }
 
+/** クエリの clientId（配列などの想定外の形は無いものとして扱う） */
+function toClientId(value) {
+  return typeof value === 'string' ? value : '';
+}
+
 function register(app, db) {
   app.get('/api/user/me', auth.requireAuth, async (req, res) => {
     try {
@@ -48,7 +53,7 @@ function register(app, db) {
 
   app.get('/api/user/notification-settings', auth.requireAuth, async (req, res) => {
     try {
-      const clientId = req.query.clientId;
+      const clientId = toClientId(req.query.clientId);
       // この端末の行があれば、それを返す。別の端末の行を返すと「画面は OFF なのに通知が届く」表示になる（#341）
       const own = await getOwnDeviceSettings(db, clientId, req.userId);
       if (own) return res.json(mergeSettings(own.settings_json));
@@ -72,18 +77,20 @@ function register(app, db) {
     try {
       const rows = await dbAll(db, 'SELECT id, client_id, settings_json FROM user_subscriptions WHERE user_id = ?', [req.userId]);
       if (rows.length > 0) {
+        let firstMerged = null;
         for (const row of rows) {
           // 土台は送信に使われる端末行。user_subscriptions 側は端末での保存に追従しておらず、古いことがある
           const device = await dbGet(db, 'SELECT settings_json FROM subscriptions WHERE client_id = ?', [row.client_id]);
           const current = mergeSettings(device?.settings_json || row.settings_json);
-          const merged = JSON.stringify({ ...current, ...filtered });
+          const settings = { ...current, ...filtered };
+          firstMerged = firstMerged || settings;
+          const merged = JSON.stringify(settings);
           await dbRun(db, 'UPDATE user_subscriptions SET settings_json = ? WHERE id = ?', [merged, row.id]);
           await dbRun(db, 'UPDATE subscriptions SET settings_json = ? WHERE client_id = ?', [merged, row.client_id]).catch(() => {});
         }
-        const finalSettings = mergeSettings(rows[0].settings_json);
-        return res.json({ success: true, settings: { ...finalSettings, ...filtered }, updated_devices: rows.length });
+        return res.json({ success: true, settings: firstMerged, updated_devices: rows.length });
       } else {
-        const clientId = req.query.clientId || req.body.clientId;
+        const clientId = toClientId(req.query.clientId) || toClientId(req.body.clientId);
         if (clientId && await isClientOwnedByOtherUser(db, clientId, req.userId)) {
           return res.status(409).json({ error: 'This device is linked to another account' });
         }

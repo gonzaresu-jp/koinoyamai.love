@@ -199,6 +199,7 @@ function createPlatformSettingsEnv(projectDir, {
   loadAuthBridge = false,
   sharedStorage = null, // 別タブ・再読み込みを再現するとき、前の env の storage を渡す
   locks = null,
+  timeouts = {}, // 待ち時間の短縮（元の ms → 実際の ms）。8000 は main.js の読み込み待ち
 } = {}) {
   const storage = sharedStorage || new Map(Object.entries(initialLocalStorage));
   const localStorage = {
@@ -337,7 +338,7 @@ function createPlatformSettingsEnv(projectDir, {
     localStorage,
     document,
     fetch: fetchHandler,
-    setTimeout: (fn, ms, ...args) => setTimeout(fn, ms === 400 ? 0 : ms, ...args),
+    setTimeout: (fn, ms, ...args) => setTimeout(fn, ms === 8000 ? 0 : (timeouts[ms] ?? ms), ...args),
     clearTimeout,
     setInterval,
     clearInterval,
@@ -377,7 +378,7 @@ function createPlatformSettingsEnv(projectDir, {
     `(function(){ const { API, getClientId, fetchWithTimeout, mergeSettings } = globalThis.__config;\n${stripEsmSyntax(settingsCode, [
       "PLATFORM_SETTING_KEYS", "hasEnabledPlatformSetting", "getPlatformSettings",
       "savePlatformSettings", "applySettingsToUI", "loadPlatformSettingsUI", "fetchPlatformSettingsFromServer",
-      "withSettingsLock", "applyStoredSettingsToUI",
+      "withSettingsLock", "applyStoredSettingsToUI", "waitForDeviceSettings", "markDeviceSettingsLoaded",
     ])}\n})()`,
     sandbox
   );
@@ -393,7 +394,7 @@ function createPlatformSettingsEnv(projectDir, {
   if (loadAuthBridge) {
     const bridgeCode = fs.readFileSync(path.join(projectDir, "webui", "js", "auth-settings-bridge.js"), "utf8");
     vm.runInContext(
-      `(function(){ const { withSettingsLock } = globalThis.__settings;\n${stripEsmSyntax(bridgeCode, [])}\n})()`,
+      `(function(){ const { withSettingsLock, waitForDeviceSettings } = globalThis.__settings;\n${stripEsmSyntax(bridgeCode, [])}\n})()`,
       sandbox
     );
   }

@@ -15,10 +15,11 @@
  *    変えた項目だけを PUT /api/user/notification-settings に送る。
  *    設定一式を送ると、古い表示のままのタブや端末がほかの項目まで戻してしまうため。
  *    届かなかった変更は pending に残し、次の変更時か次のページ読み込み時に送り直す。
+ *    pending はログインを確認できたアカウントに結び付け、ログアウトやアカウント切り替えで捨てる。
  *
  * 設定の読み書きはすべて withSettingsLock の中で行う（②は uiController.js 側が取得済み）。
  */
-import { withSettingsLock } from './settingsService.js?v=20261231a';
+import { withSettingsLock, waitForDeviceSettings } from './settingsService.js?v=20261231a';
 
 (function () {
   'use strict';
@@ -70,25 +71,66 @@ import { withSettingsLock } from './settingsService.js?v=20261231a';
     return id === undefined || id === null ? '' : String(id);
   }
 
-  /** 送り直す変更を返す。owner が空のものは、ログイン確認前に変えた分 */
-  function readPending() {
+  // ログインを確認する前にこのページで変えた分。誰の変更か決まるまでは、ここで預かる
+  let earlyChanges = {};
+
+  /** { owner, changes: { 項目: { on, at } } }。ログイン中は変更が無くても owner を残す */
+  function readRecord() {
     try {
       const saved = JSON.parse(localStorage.getItem(PENDING_KEY) || 'null');
-      if (!saved || typeof saved.changes !== 'object' || !saved.changes) return {};
-      const age = Date.now() - Number(saved.at);
-      if (!(age >= 0 && age < PENDING_TTL_MS)) return {};
-      if (saved.owner && saved.owner !== currentUserId()) return {};
-      return pickKnownKeys(saved.changes);
+      if (!saved || typeof saved.owner !== 'string' || !saved.changes || typeof saved.changes !== 'object') return null;
+      const changes = {};
+      for (const key of Object.keys(KEY_MAP)) {
+        const entry = saved.changes[key];
+        const age = entry ? Date.now() - Number(entry.at) : NaN;
+        if (age >= 0 && age < PENDING_TTL_MS) changes[key] = { on: !!entry.on, at: Number(entry.at) };
+      }
+      return { owner: saved.owner, changes };
     } catch {
-      return {};
+      return null;
     }
   }
 
-  function writePending(changes) {
-    try {
-      if (Object.keys(changes).length === 0) localStorage.removeItem(PENDING_KEY);
-      else localStorage.setItem(PENDING_KEY, JSON.stringify({ owner: currentUserId(), at: Date.now(), changes }));
-    } catch {}
+  function writeRecord(record) {
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify(record)); } catch {}
+  }
+
+  function stamp(changes) {
+    const at = Date.now();
+    return Object.fromEntries(Object.entries(changes).map(([key, on]) => [key, { on, at }]));
+  }
+
+  function valuesOf(entries) {
+    return Object.fromEntries(Object.entries(entries).map(([key, entry]) => [key, entry.on]));
+  }
+
+  /** ログイン確認前の変更を預かる。前回のアカウントが分かっていれば、ページを移っても残るようにする */
+  function rememberEarly(changes) {
+    const entries = stamp(changes);
+    earlyChanges = { ...earlyChanges, ...entries };
+    const record = readRecord();
+    if (record) writeRecord({ owner: record.owner, changes: { ...record.changes, ...entries } });
+  }
+
+  /** ログイン中のアカウントの未送信の変更を返す。別のアカウントの分はここで捨てる */
+  function claimPending() {
+    const owner = currentUserId();
+    const record = readRecord();
+    const changes = { ...(record && record.owner === owner ? record.changes : {}), ...earlyChanges };
+    earlyChanges = {};
+    writeRecord({ owner, changes });
+    return changes;
+  }
+
+  /** 指定した変更だけを消す（その間にほかのタブが残した変更は消さない） */
+  function forgetPending(entries) {
+    const record = readRecord();
+    if (!record || record.owner !== currentUserId()) return;
+    for (const [key, entry] of Object.entries(entries)) {
+      const now = record.changes[key];
+      if (now && now.on === entry.on && now.at === entry.at) delete record.changes[key];
+    }
+    writeRecord(record);
   }
 
   /** 未ログインと確定しているか（null は未ログイン。undefined は確認中、__authCheckFailed は通信エラーなど） */
@@ -96,11 +138,9 @@ import { withSettingsLock } from './settingsService.js?v=20261231a';
     return window.__authUser === null && !window.__authCheckFailed;
   }
 
-  function discardUnownedPending() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(PENDING_KEY) || 'null');
-      if (saved && !saved.owner) localStorage.removeItem(PENDING_KEY);
-    } catch {}
+  function discardPending() {
+    earlyChanges = {};
+    try { localStorage.removeItem(PENDING_KEY); } catch {}
   }
 
   function pickKnownKeys(raw) {
@@ -210,7 +250,7 @@ import { withSettingsLock } from './settingsService.js?v=20261231a';
       if (!res.ok) return;
 
       // まだ届いていない変更は、サーバーの値より新しい
-      const settings = { ...pickKnownKeys(await res.json()), ...readPending() };
+      const settings = { ...pickKnownKeys(await res.json()), ...valuesOf(claimPending()) };
 
       isApplyingRemoteState = true;
       try {
@@ -290,7 +330,7 @@ import { withSettingsLock } from './settingsService.js?v=20261231a';
     const detail = (event && event.detail && typeof event.detail === 'object') ? event.detail : {};
     const changes = changesFromDetail(detail);
     if (!window.__authUser || !initialSettingsSyncComplete) {
-      writePending({ ...readPending(), ...changes });
+      rememberEarly(changes);
       return;
     }
     const seq = ++latestSyncSeq;
@@ -319,11 +359,13 @@ import { withSettingsLock } from './settingsService.js?v=20261231a';
   async function syncSettingsToServer({ changes, detail, seq }) {
     if (!window.__authUser || isApplyingRemoteState) return false;
 
-    const before = readPending();
-    const body = { ...before, ...changes };
+    const before = claimPending();
+    const added = stamp(changes);
+    const sending = { ...before, ...added };
+    const body = valuesOf(sending);
     if (Object.keys(body).length === 0) return true;
     // 応答を待たずにページを移っても送り直せるよう、先に残しておく
-    writePending(body);
+    writeRecord({ owner: currentUserId(), changes: sending });
 
     let ok = false;
     try {
@@ -344,7 +386,7 @@ import { withSettingsLock } from './settingsService.js?v=20261231a';
     }
 
     if (ok) {
-      writePending({});
+      forgetPending(sending);
       window.__userNotificationSettings = { ...window.__userNotificationSettings, ...body };
       if (seq === latestSyncSeq) clearSyncError();
       console.log('[auth-bridge] 設定をサーバーに同期しました:', body);
@@ -352,7 +394,7 @@ import { withSettingsLock } from './settingsService.js?v=20261231a';
     }
 
     // 画面を元に戻す操作は、あとから送り直さない
-    if (detail.deviceSaved === false) writePending(before);
+    if (detail.deviceSaved === false) writeRecord({ owner: currentUserId(), changes: before });
 
     // 失敗を握りつぶさず、最新操作が失敗したときのみ画面へ通知（通知OFFの単独経路では巻き戻しも行う）
     if (seq === latestSyncSeq) {
@@ -472,9 +514,8 @@ import { withSettingsLock } from './settingsService.js?v=20261231a';
     installSettingsSyncHook();
     installOshiDateSyncHook();
 
-    // main.js の DOMContentLoaded 処理（特に loadPlatformSettingsUIFromServer）が
-    // 完了した後に実行するため少し待つ
-    await new Promise(r => setTimeout(r, 400));
+    // main.js が端末の設定を画面に出し終えてから重ねる（先に走ると、後から古い端末の値で上書きされる）
+    await waitForDeviceSettings();
 
     const user = await waitForAuthUser();
 
@@ -483,7 +524,7 @@ import { withSettingsLock } from './settingsService.js?v=20261231a';
       initialSettingsSyncComplete = true;
       window.__authSettingsSyncComplete = true;
       // 未ログインと確定したら、確認中に残した変更は送り先が無いので捨てる（確認が遅れているだけなら残す）
-      if (isLoggedOut()) discardUnownedPending();
+      if (isLoggedOut()) discardPending();
       console.log('[auth-bridge] 未ログイン - 既存フローを使用');
       return;
     }

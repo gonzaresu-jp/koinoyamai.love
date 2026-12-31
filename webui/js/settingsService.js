@@ -66,6 +66,23 @@ export function withSettingsLock(task) {
   return turn.then(() => result);
 }
 
+const DEVICE_SETTINGS_WAIT_MS = 8000;
+let markLoaded = null;
+const deviceSettingsLoaded = new Promise((resolve) => { markLoaded = resolve; });
+
+/** main.js が端末の設定を画面に反映し終えたら呼ぶ（失敗したときも呼ぶ） */
+export function markDeviceSettingsLoaded() {
+  markLoaded();
+}
+
+/** 端末の設定の反映を待つ。Service Worker が準備できない環境でも、一定時間で先へ進む */
+export function waitForDeviceSettings() {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, DEVICE_SETTINGS_WAIT_MS);
+    deviceSettingsLoaded.then(() => { clearTimeout(timer); resolve(); });
+  });
+}
+
 export function readStoredPlatformSettings() {
   try {
     const parsed = JSON.parse(localStorage.getItem('platformSettings') || 'null');

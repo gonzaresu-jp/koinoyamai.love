@@ -242,7 +242,7 @@ module.exports = {
             const partial = await call("PUT", "/api/user/notification-settings?clientId=cid-second", me, { fanbox: false });
             const [first, second] = await Promise.all(["cid-victim", "cid-second"].map((cid) => q("get", "SELECT settings_json FROM subscriptions WHERE client_id = ?", [cid]).then((r) => JSON.parse(r.settings_json))));
             ok("#341: PUT notification-settings は送られた項目だけを全端末で変える（リンク設定も残す）",
-              partial.status === 200 && first.fanbox === false && second.fanbox === false && second.youtube === false
+              partial.status === 200 && partial.json.settings.fanbox === false && partial.json.settings.twitcasting === false && first.fanbox === false && second.fanbox === false && second.youtube === false
                 && second.customLinks?.youtube === "https://example.com/{id}",
               JSON.stringify({ first, second }));
 

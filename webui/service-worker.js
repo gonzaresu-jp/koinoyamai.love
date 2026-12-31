@@ -57,6 +57,12 @@ async function focusOrOpen(url) {
   const safeUrl = toSafeHttpUrl(url);
   if (!safeUrl) return;
 
+  // 外部サイトは既存タブでは開けない（main.js の NAVIGATE は同一オリジンだけを受け付ける）
+  if (new URL(safeUrl).origin !== self.location.origin && self.clients.openWindow) {
+    await self.clients.openWindow(safeUrl);
+    return;
+  }
+
   const windowClients = await self.clients.matchAll({
     type: 'window',
     includeUncontrolled: true
@@ -72,8 +78,10 @@ async function focusOrOpen(url) {
   const answers = windowClients.map((client) => ({ client, ready: canNavigate(client) }));
   for (const { client, ready } of answers) {
     if (!(await ready) || !(await tryFocus(client))) continue;
-    client.postMessage({ type: 'NAVIGATE', url: safeUrl });
-    return;
+    try {
+      client.postMessage({ type: 'NAVIGATE', url: safeUrl });
+      return;
+    } catch { /* 直前に閉じられた。次のタブか新しいタブで開く */ }
   }
 
   // 使えるタブが無ければ新規オープン

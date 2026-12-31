@@ -1,6 +1,6 @@
 // subscriberService.js - 購読者名管理（統合API版）
 import { API, getClientId, fetchWithTimeout } from './config.js';
-import { getPlatformSettings, withSettingsLock } from './settingsService.js?v=20261231a';
+import { getPlatformSettings, withSettingsLock, applyStoredSettingsToUI } from './settingsService.js?v=20261231a';
 
 export async function saveNameToServer(clientId, name) {
   if (!clientId) {
@@ -53,6 +53,7 @@ export async function saveNameToServer(clientId, name) {
 
   try {
     const res2 = await withSettingsLock(() => {
+      applyStoredSettingsToUI();
       const body = {
         clientId: clientId,
         name: name,

@@ -214,6 +214,8 @@
             }
         } catch { }
 
+        // アカウントへ送り直すために残した設定変更は、ログアウトしたら使わない（auth-settings-bridge.js）
+        try { localStorage.removeItem('accountSettingsPending'); } catch { }
         await fetch('/auth/logout', {
             method: 'POST',
             credentials: 'include',

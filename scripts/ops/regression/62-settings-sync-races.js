@@ -83,6 +83,7 @@ module.exports = {
     const read = (...p) => fs.readFileSync(path.join(projectDir, ...p), "utf8");
     const isOn = (env, id) => env.el(id).classList.contains("is-on");
     const pendingOf = (env) => JSON.parse(env.storage.get("accountSettingsPending") || "null");
+    const noPending = (env) => Object.keys(pendingOf(env)?.changes || {}).length === 0;
     const open = (server, opts = {}) => createPlatformSettingsEnv(projectDir, {
       initialLocalStorage: { clientId: "cid", platformSettings: JSON.stringify(OFF) },
       initialOn: OFF,
@@ -97,14 +98,15 @@ module.exports = {
     {
       const jsDir = path.join(projectDir, "webui", "js");
       const versions = new Set();
+      const importers = new Set();
       for (const f of fs.readdirSync(jsDir).filter((n) => n.endsWith(".js"))) {
-        for (const m of read("webui", "js", f).matchAll(/from '\.\/settingsService\.js([^']*)'/g)) versions.add(m[1]);
+        for (const m of read("webui", "js", f).matchAll(/from ['\"]\.\/settingsService\.js([^'\"]*)['\"]/g)) { versions.add(m[1]); importers.add(f); }
       }
       ok("auth-settings-bridge はすべてのページで読む main バンドルに入っており、トップだけの読み込みに戻っていない",
         /^import '\.\/auth-settings-bridge\.js';/m.test(read("webui", "js", "main.js"))
           && read("webui", "dist", "main.bundle.min.js").includes("accountSettingsPending")
           && !read("webui", "pages", "index.html").includes("auth-settings-bridge"));
-      ok("settingsService.js の import は ?v= が揃っている（別モジュールになると排他が効かない）", versions.size === 1, [...versions].join(", "));
+      ok("settingsService.js の import は ?v= が揃っている（別モジュールになると排他が効かない）", versions.size === 1 && importers.has("uiController.js"), [...versions].join(", "));
     }
 
     // ---- 初回同期が終わる前の操作 ----
@@ -122,16 +124,22 @@ module.exports = {
       await ready(env);
       ok("初回同期が終わる前に変えた設定を、古いアカウント設定で戻さず、アカウントにも送る",
         isOn(env, "toggle-youtube") && server.account.youtube === true && server.device.youtube === true
-          && JSON.stringify(server.puts) === JSON.stringify([{ youtube: true }]) && pendingOf(env) === null,
+          && JSON.stringify(server.puts) === JSON.stringify([{ youtube: true }]) && noPending(env),
         JSON.stringify({ on: isOn(env, "toggle-youtube"), account: server.account, puts: server.puts, pending: pendingOf(env) }));
     }
     {
       const server = createServer();
-      const env = open(server, { authUser: null });
+      const env = open(server, {
+        authUser: null,
+        initialLocalStorage: {
+          clientId: "cid", platformSettings: JSON.stringify(OFF),
+          accountSettingsPending: JSON.stringify({ owner: "7", changes: {} }),
+        },
+      });
       env.clickButton("toggle-youtube");
       await until(() => server.posts.length === 1);
       await settle();
-      const kept = pendingOf(env)?.changes?.youtube === true;
+      const kept = pendingOf(env)?.changes?.youtube?.on === true;
       env.sandbox.__authUser = null;
       await ready(env);
       env.clickButton("toggle-fanbox");
@@ -154,16 +162,82 @@ module.exports = {
       const reloaded = open(server, { sharedStorage: env.storage });
       await ready(reloaded);
       ok("アカウント同期に失敗した変更は、再読み込みで画面を戻さずに送り直す",
-        isOn(reloaded, "toggle-youtube") && server.account.youtube === true && server.puts.length === 2 && pendingOf(reloaded) === null,
+        isOn(reloaded, "toggle-youtube") && server.account.youtube === true && server.puts.length === 2 && noPending(reloaded),
         JSON.stringify({ on: isOn(reloaded, "toggle-youtube"), account: server.account, puts: server.puts }));
 
       const other = createServer();
       const stale = (saved) => new Map([["clientId", "cid"], ["platformSettings", JSON.stringify(OFF)], ["accountSettingsPending", JSON.stringify(saved)]]);
-      const envOther = open(other, { sharedStorage: stale({ owner: "8", at: Date.now(), changes: { youtube: true } }) });
-      const envOld = open(other, { sharedStorage: stale({ owner: "7", at: Date.now() - 25 * 3600 * 1000, changes: { youtube: true } }) });
+      const envOther = open(other, { sharedStorage: stale({ owner: "8", changes: { youtube: { on: true, at: Date.now() } } }) });
+      const envOld = open(other, { sharedStorage: stale({ owner: "7", changes: { youtube: { on: true, at: Date.now() - 25 * 3600 * 1000 } } }) });
       await Promise.all([ready(envOther), ready(envOld)]);
       ok("別のアカウントの変更と、1 日より前の変更は送り直さない",
         other.puts.length === 0 && !isOn(envOther, "toggle-youtube") && !isOn(envOld, "toggle-youtube"), JSON.stringify(other.puts));
+    }
+
+    // ---- ログイン確認の失敗・アカウントの切り替え ----
+    {
+      const server = createServer();
+      const first = open(server);
+      await ready(first);
+      server.failPut = true;
+      first.clickButton("toggle-youtube");
+      await until(() => first.el("platform-settings-status").textContent.length > 0);
+      server.failPut = false;
+      // 次のページでは /api/user/me が 5xx。別の項目を変えても、前の未送信分は消えない
+      const failed = open(server, { sharedStorage: first.storage, authUser: null });
+      failed.sandbox.__authCheckFailed = true;
+      failed.sandbox.__authUser = null;
+      await ready(failed);
+      const putsBefore = server.puts.length;
+      failed.clickButton("toggle-fanbox");
+      await until(() => pendingOf(failed)?.changes?.fanbox);
+      await settle();
+      const silent = server.puts.length === putsBefore;
+      const saved = failed.storage.get("accountSettingsPending");
+      const back = open(server, { sharedStorage: failed.storage });
+      await ready(back);
+      ok("ログインを確認できない間に変えても、前の未送信分を消さず、確認できた時にまとめて送る",
+        silent && server.account.youtube === true && server.account.fanbox === true && noPending(back),
+        JSON.stringify({ silent, saved, account: server.account }));
+
+      // 同じ記録が残ったまま別のアカウントでログインしたら、送らずに捨てる
+      const otherServer = createServer();
+      const switched = open(otherServer, {
+        authUser: { id: 8 },
+        sharedStorage: new Map([["clientId", "cid"], ["platformSettings", JSON.stringify(OFF)], ["accountSettingsPending", saved]]),
+      });
+      await ready(switched);
+      ok("別のアカウントでログインしたら、前のアカウントの未送信分は送らずに捨てる",
+        otherServer.puts.length === 0 && pendingOf(switched).owner === "8" && noPending(switched), JSON.stringify(otherServer.puts));
+
+      // 前回のアカウントが分からないときは、次のページへ持ち越さない
+      const unknown = open(createServer(), { authUser: null });
+      unknown.sandbox.__authCheckFailed = true;
+      unknown.sandbox.__authUser = null;
+      await ready(unknown);
+      unknown.clickButton("toggle-youtube");
+      await settle();
+      ok("誰の変更か分からない未送信分は保存せず、ログアウトでも消す",
+        pendingOf(unknown) === null && /removeItem\('accountSettingsPending'\)[\s\S]*\/auth\/logout/.test(read("webui", "js", "header-auth.js")));
+    }
+
+    // ---- 排他の回復 ----
+    {
+      const env = createPlatformSettingsEnv(projectDir, { fetchHandler: createServer().fetch, timeouts: { 45000: 30 } });
+      const lock = env.settings.withSettingsLock;
+      const order = [];
+      const thrown = lock(() => { throw new Error("x"); }).catch((e) => { order.push(e.message); });
+      const stuck = lock(() => new Promise(() => {})); // 応答が返らない処理
+      void stuck;
+      const value = await Promise.race([lock(() => { order.push("next"); return 5; }), new Promise((r) => setTimeout(() => r("timeout"), 1500))]);
+      await thrown;
+      const blocked = createPlatformSettingsEnv(projectDir, {
+        fetchHandler: createServer().fetch, timeouts: { 10000: 30 },
+        locks: { request: (_n, { signal }) => new Promise((_r, reject) => { signal.addEventListener("abort", () => reject(new Error("AbortError"))); }) },
+      });
+      const alone = await Promise.race([blocked.settings.withSettingsLock(() => "ran"), new Promise((r) => setTimeout(() => r("timeout"), 1500))]);
+      ok("withSettingsLock: 失敗した処理・返らない処理・取れないタブ間ロックがあっても、次の処理が動く",
+        value === 5 && order.join() === "x,next" && alone === "ran", JSON.stringify({ value, order, alone }));
     }
 
     // ---- 複数タブ ----
@@ -256,6 +330,20 @@ module.exports = {
           && viaNew.length === 1 && viaNew[0] === `${site}/archive/` && onlyWiki.focused === 0
           && viaSame.length === 0 && same.focused === 1,
         JSON.stringify({ viaTop, viaNew, viaSame, wiki: wiki.messages, top: top.messages }));
+      // iOS は X・YouTube 以外の外部 URL もここを通る
+      const openTab = tab(`${site}/`, true);
+      const ios = createSwSandbox(projectDir);
+      ios.sandbox.self.navigator.userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)";
+      ios.sandbox.self.clients.matchAll = async () => [openTab];
+      const external = await clickNotification(ios, "https://twitcasting.tv/example");
+      ok("通知タップ: 外部サイトの URL は、応えるタブがあっても新しく開く（iOS）",
+        external.length === 1 && external[0] === "https://twitcasting.tv/example" && !openTab.messages.includes("NAVIGATE"),
+        JSON.stringify({ external, messages: openTab.messages }));
+      const closing = tab(`${site}/`, true);
+      const reply = closing.postMessage;
+      closing.postMessage = (m, ports) => { if (m.type === "NAVIGATE") throw new Error("closed"); reply(m, ports); };
+      const afterClose = await tap([closing]);
+      ok("通知タップ: 指示の直前にタブが閉じられたら、新しいタブで開く", afterClose.length === 1, JSON.stringify(afterClose));
       ok("main.js は Service Worker の問い合わせに応える", /NAVIGATE_PING'\) \{\s*event\.ports\?\.\[0\]\?\.postMessage/.test(read("webui", "js", "main.js")));
     }
   },
