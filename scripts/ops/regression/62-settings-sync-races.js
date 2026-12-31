@@ -246,19 +246,24 @@ module.exports = {
       const server = createServer();
       const env = open(server);
       await ready(env);
-      const later = Date.now() + 1;
+      let sentAt = 0;
+      let later = 0;
       env.sandbox.fetch = async (url, opts) => {
         const res = await server.fetch(url, opts);
         if (opts?.method === "PUT") {
-          // 応答を待つ間に、別のタブが同じ項目と別の項目の変更を残した
-          env.storage.set("accountSettingsPending", JSON.stringify({ owner: "7", changes: { youtube: { on: false, at: later }, fanbox: { on: true, at: later } } }));
+          // 応答を待つ間に、別のタブが同じ項目（値も同じ）と別の項目の変更を残した。
+          // 未来の時刻は無効として捨てられるので、時計が進むのを待ってから書く
+          sentAt = pendingOf(env).changes.youtube.at;
+          await until(() => Date.now() > sentAt);
+          later = Date.now();
+          env.storage.set("accountSettingsPending", JSON.stringify({ owner: "7", changes: { youtube: { on: true, at: later }, fanbox: { on: true, at: later } } }));
         }
         return res;
       };
       env.clickButton("toggle-youtube");
       await until(() => server.puts.length === 1 && !env.el("toggle-youtube").disabled);
       const left = pendingOf(env).changes;
-      ok("送信に成功しても、その間に残された新しい変更は消さない", left.youtube?.on === false && left.fanbox?.on === true, JSON.stringify(left));
+      ok("送信に成功しても、その間に残された新しい変更は消さない", later > sentAt && left.youtube?.at === later && left.fanbox?.on === true, JSON.stringify({ sentAt, later, left }));
     }
 
     // ---- 排他の回復 ----

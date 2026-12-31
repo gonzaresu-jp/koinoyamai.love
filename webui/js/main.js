@@ -2,7 +2,7 @@
 
 import { PAGING, getClientId } from './config.js?v=20260403';
 import { initPush, unsubscribePush, sendTestToMe, sendSubscriptionToServer } from './pushService.js?v=20261231a';
-import { savePlatformSettings, getPlatformSettings, hasEnabledPlatformSetting, withSettingsLock, applyStoredSettingsToUI, markDeviceSettingsLoaded } from './settingsService.js?v=20261231a';
+import { savePlatformSettings, getPlatformSettings, hasEnabledPlatformSetting, withSettingsLock, applyStoredSettingsToUI, markDeviceSettingsLoaded, getReadyServiceWorker } from './settingsService.js?v=20261231a';
 import { saveNameToServer, initSubscriberNameUI } from './subscriberService.js?v=20261231a';
 import { fetchHistory, fetchHistoryMore, clearJsonCache } from './historyService.js?v=20261231a';
 import { initLogFilterSettings } from './filterService.js?v=20261231a';
@@ -249,7 +249,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       showLinked(false);
     } else {
       try {
-        const sw = await navigator.serviceWorker.ready;
+        const sw = await getReadyServiceWorker();
         let sub = await sw.pushManager.getSubscription();
 
         if (!sub) {
