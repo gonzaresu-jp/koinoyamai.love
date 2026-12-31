@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { signNotifyPayload } = require('../core/notify-sign');
 const { readJson, writeJsonAtomic } = require('../../services/atomic-json');
+const { httpsAgent } = require('../core/http-agent');
 
 const TWITCH_API = 'https://api.twitch.tv/helix';
 const TWITCH_AUTH = 'https://id.twitch.tv/oauth2/token';
@@ -34,6 +35,8 @@ function extractLoginFromUrl(url) {
 
 async function fetchAppAccessToken(clientId, clientSecret) {
   const res = await axios.post(TWITCH_AUTH, null, {
+    httpsAgent,
+    timeout: 10000,
     params: {
       client_id: clientId,
       client_secret: clientSecret,
@@ -45,6 +48,8 @@ async function fetchAppAccessToken(clientId, clientSecret) {
 
 async function checkStream(broadcasterId, token, clientId) {
   const res = await axios.get(`${TWITCH_API}/streams`, {
+    httpsAgent,
+    timeout: 10000,
     params: { user_id: broadcasterId },
     headers: {
       'Client-Id': clientId,
@@ -56,6 +61,8 @@ async function checkStream(broadcasterId, token, clientId) {
 
 async function getBroadcasterId(login, token, clientId) {
   const res = await axios.get(`${TWITCH_API}/users`, {
+    httpsAgent,
+    timeout: 10000,
     params: { login },
     headers: {
       'Client-Id': clientId,
@@ -67,6 +74,18 @@ async function getBroadcasterId(login, token, clientId) {
   return res.data.data[0].id;
 }
 
+
+// エラー時バックオフ（ポート数に上限のある NAT 環境への配慮）
+// 正常時は interval（2 秒）のまま。連続失敗の間だけ間隔を倍々に伸ばし、
+// 上限 60 秒。成功したら即座に通常間隔へ戻る。障害中に 2 秒間隔で
+// 新規接続を作り続けると、NAT のポート割り当ての回復を妨げるため。
+const POLL_BACKOFF_MAX_MS = 60 * 1000;
+
+function pollDelayMs(interval, consecutiveFailures) {
+  const failures = Math.max(0, consecutiveFailures | 0);
+  if (failures === 0) return interval;
+  return Math.min(POLL_BACKOFF_MAX_MS, interval * Math.pow(2, failures));
+}
 
 /* ===============================
    Main
@@ -82,6 +101,8 @@ async function startTwitchPolling(config) {
 
   const state = loadState();
   let lastStreamId = state.lastStreamId || null;
+
+  let consecutiveFailures = 0;
 
   const poll = async () => {
     try {
@@ -165,9 +186,11 @@ async function startTwitchPolling(config) {
         }
       }
 
+      consecutiveFailures = 0;
       if (typeof onRecovery === 'function') onRecovery();
 
     } catch (e) {
+      consecutiveFailures += 1;
       if (e.response?.status === 401) {
         try {
           currentToken = await fetchAppAccessToken(clientId, clientSecret);
@@ -183,10 +206,11 @@ async function startTwitchPolling(config) {
       }
     }
 
-    setTimeout(poll, interval);
+    const timer = setTimeout(poll, pollDelayMs(interval, consecutiveFailures));
+    if (timer && typeof timer.unref === 'function') timer.unref();
   };
 
   poll();
 }
 
-module.exports = { startTwitchPolling };
+module.exports = { startTwitchPolling, _test: { pollDelayMs, POLL_BACKOFF_MAX_MS } };

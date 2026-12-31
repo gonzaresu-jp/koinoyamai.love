@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
 const { signNotifyPayload } = require('../core/notify-sign');
+const { httpsAgent } = require('../core/http-agent');
 const PUPPETEER_EXECUTABLE_PATH = process.env.PUPPETEER_EXECUTABLE_PATH || null;
 
 const SEEN_PATH = path.join(__dirname, '..', '..', 'twicas_seen.json');
@@ -386,6 +387,7 @@ async function checkLiveStatus(screenId){
 
                 const basicAuth = Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64');
                 const res = await axios.get(`${API_BASE_URL}/users/${screenId}/movies?limit=1&status=live`, {
+                    httpsAgent,
                     headers: { 'Authorization': `Basic ${basicAuth}`, 'X-Api-Version':'2.0' },
                     validateStatus:()=>true,
                     timeout: 15000
@@ -470,9 +472,14 @@ async function checkLiveStatus(screenId){
         const now = Date.now();
         const sinceLast = now - (lastPrivateCheckAt.get(screenId) || 0);
         if (PRIVATE_CHECK_INTERVAL_MS <= 0 || sinceLast >= PRIVATE_CHECK_INTERVAL_MS) {
-            isPrivate = await module.exports.checkPrivateLive(screenId); // テストで差し替えられるよう exports 経由
-            lastPrivateCheckAt.set(screenId, now);
-            lastPrivateResult.set(screenId, isPrivate);
+            try {
+                isPrivate = await module.exports.checkPrivateLive(screenId); // テストで差し替えられるよう exports 経由
+                lastPrivateResult.set(screenId, isPrivate);
+            } finally {
+                // 失敗時も間引きを効かせる。更新しないと障害時に 5 秒ループの
+                // たびにブラウザチェックを再実行し、接続試行が増え続ける。
+                lastPrivateCheckAt.set(screenId, Date.now());
+            }
         } else {
             isPrivate = lastPrivateResult.get(screenId) || false;
         }
