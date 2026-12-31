@@ -193,6 +193,11 @@ module.exports = {
         const videoId = idOf("1600000000000000002", "video", "https://x.com/koinoya_mai/status/1600000000000000002#a.mp4", gone);
         const evilId = idOf("1600000000000000003", "image", "https://evil-twimg.com/a.jpg", gone);
         const get = (id) => fetch(`http://127.0.0.1:${port}/api/twitter-media/file/${id}`, { redirect: "manual" });
+        const brokenId = idOf("1600000000000000004", "image", "https://pbs.twimg.com/media/A\r\nX: 1?format=jpg", gone);
+        const broken = await get(brokenId);
+        ok("GET /api/twitter-media/file/:id は元画像 URL に改行が混じっていても、正規化した URL へ転送する",
+          broken.status === 302 && new URL(broken.headers.get("location")).hostname === "pbs.twimg.com" && !broken.headers.get("x"),
+          `${broken.status} ${broken.headers.get("location")}`);
         const [image, video, evil] = await Promise.all([get(imageId), get(videoId), get(evilId)]);
         ok(
           "GET /api/twitter-media/file/:id は保存先に無い画像を X の元画像へ転送し、動画と許可外ホストは 404 にする",

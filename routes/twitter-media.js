@@ -18,7 +18,10 @@ async function hasLocalFile(filePath) {
  */
 function originalImageUrl(row, isAllowedMediaHost) {
   if (row.media_type !== "image" || typeof row.original_url !== "string") return null;
-  return isAllowedMediaHost(row.original_url) ? row.original_url : null;
+  if (!isAllowedMediaHost(row.original_url)) return null;
+  // 生の値には改行などが混じり得るので、URL として解釈し直した形で返す
+  const parsed = new URL(row.original_url);
+  return parsed.username || parsed.password ? null : parsed.href;
 }
 
 /** 種別・本文・年月の絞り込みを WHERE 句（値は必ずプレースホルダ）にする */
