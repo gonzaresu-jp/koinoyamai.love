@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
 const { signNotifyPayload } = require('../core/notify-sign');
+const { httpsAgent } = require('../core/http-agent');
 const PUPPETEER_EXECUTABLE_PATH = process.env.PUPPETEER_EXECUTABLE_PATH || null;
 
 const SEEN_PATH = path.join(__dirname, '..', '..', 'twicas_seen.json');
@@ -386,6 +387,7 @@ async function checkLiveStatus(screenId){
 
                 const basicAuth = Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64');
                 const res = await axios.get(`${API_BASE_URL}/users/${screenId}/movies?limit=1&status=live`, {
+                    httpsAgent,
                     headers: { 'Authorization': `Basic ${basicAuth}`, 'X-Api-Version':'2.0' },
                     validateStatus:()=>true,
                     timeout: 15000
