@@ -27,12 +27,13 @@ const NOTIFY_TOKEN = process.env.NOTIFY_API_TOKEN || null;
 const CHECK_INTERVAL_MS = 5000;
 const MAX_AGE_HOURS = 24;
 
-// プライベートライブの Puppeteer チェックは重い（フルChromeページ読込）。
-// API 監視は CHECK_INTERVAL_MS のまま、ブラウザを使う private チェックだけ間引く。
-// 既定60秒に1回。環境変数 TC_PRIVATE_CHECK_MS で調整可（0でAPI同期＝従来動作）。
-const PRIVATE_CHECK_INTERVAL_MS = parseInt(process.env.TC_PRIVATE_CHECK_MS || '60000', 10);
+// プライベートライブおよび API 障害時の公開ライブつなぎ検知を行うブラウザチェックは
+// 重い（フルChromeページ読込）うえ DS-Lite ポート消費を抑える必要があるため間引く。
+// 既定60秒に1回。環境変数 TC_PRIVATE_CHECK_MS で調整可（0でAPI同期＝従来動作。失敗時バックオフは常に60秒以上）。
+const parsedPrivateCheckMs = parseInt(process.env.TC_PRIVATE_CHECK_MS ?? '60000', 10);
+const PRIVATE_CHECK_INTERVAL_MS = Number.isFinite(parsedPrivateCheckMs) && parsedPrivateCheckMs >= 0 ? parsedPrivateCheckMs : 60000;
 const lastPrivateCheckAt = new Map();   // screenId -> timestamp(ms)
-const lastPrivateResult  = new Map();   // screenId -> boolean
+const lastPrivateResult  = new Map();   // screenId -> normalized browser check result
 
 const lastLiveStatus = new Map();
 
@@ -42,6 +43,16 @@ const lastLiveStatus = new Map();
 const API_BACKOFF_MAX_MS = 10 * 60 * 1000;
 const API_ERROR_LOG_INTERVAL_MS = 60 * 60 * 1000;
 const apiErrorState = new Map(); // screenId -> noteApiResult が返すエラー状態
+
+// ブラウザチェック失敗時の間引き（2026-12-31）:
+// 失敗時は最低60秒以上（通常60秒→120→240→300秒上限）へ伸ばし、成功でリセットする。
+// ログ・状態通知も API 側と同じく初回・原因変化時・1時間ごとのみ出す。
+const BROWSER_CHECK_MIN_BACKOFF_MS = 60 * 1000;
+const BROWSER_CHECK_BACKOFF_MAX_MS = 5 * 60 * 1000;
+const BROWSER_ERROR_LOG_INTERVAL_MS = API_ERROR_LOG_INTERVAL_MS;
+const BROWSER_TITLE_MAX_LEN = 120;
+const browserErrorState = new Map(); // screenId -> noteBrowserCheckResult が返すエラー状態
+const browserUnknownLogState = new Map(); // screenId -> unknown 判定警告の抑制状態
 
 // apiErrorState の値:
 //   failures         連続失敗回数
@@ -98,6 +109,336 @@ function getApiErrorState(screenId) {
     return apiErrorState.get(screenId) || null;
 }
 
+function browserCheckBackoffDelayMs(consecutiveFailures, baseIntervalMs = PRIVATE_CHECK_INTERVAL_MS) {
+    const failures = Math.max(1, consecutiveFailures | 0);
+    const base = Math.max(
+        BROWSER_CHECK_MIN_BACKOFF_MS,
+        Number.isFinite(baseIntervalMs) && baseIntervalMs > 0 ? baseIntervalMs : BROWSER_CHECK_MIN_BACKOFF_MS
+    );
+    const maxMs = Math.max(base, BROWSER_CHECK_BACKOFF_MAX_MS);
+    return Math.min(maxMs, base * Math.pow(2, failures));
+}
+
+// ブラウザチェックの結果を記録し、次回までの待機とログ要否を返す（API 側と同じ抑制方式）。
+function noteBrowserCheckResult(screenId, ok, now = Date.now(), stateMap = browserErrorState, reason = null, baseIntervalMs = PRIVATE_CHECK_INTERVAL_MS) {
+    const prev = stateMap.get(screenId);
+    if (ok) {
+        const recovered = !!(prev && prev.failures > 0);
+        const suppressedForLog = prev ? prev.suppressed : 0;
+        stateMap.delete(screenId);
+        const normalDelay = Number.isFinite(baseIntervalMs) && baseIntervalMs > 0 ? baseIntervalMs : 0;
+        return { failures: 0, delayMs: normalDelay, shouldLog: recovered, recovered, suppressedForLog };
+    }
+    const failures = (prev ? prev.failures : 0) + 1;
+    const normalizedReason = reason || 'unknown error';
+    const reasonChanged = !prev || prev.reason !== normalizedReason;
+    const logDue = !prev || reasonChanged || (now - prev.lastLogAt >= BROWSER_ERROR_LOG_INTERVAL_MS);
+    const delayMs = browserCheckBackoffDelayMs(failures, baseIntervalMs);
+    const state = {
+        failures,
+        reason: normalizedReason,
+        lastLogAt: logDue ? now : prev.lastLogAt,
+        suppressed: logDue ? 0 : (prev.suppressed + 1),
+        suppressedForLog: logDue && prev ? prev.suppressed : 0,
+        delayMs,
+        nextCheckAt: now + delayMs,
+        shouldLog: logDue,
+        recovered: false,
+    };
+    stateMap.set(screenId, state);
+    return state;
+}
+
+function getBrowserErrorState(screenId) {
+    return browserErrorState.get(screenId) || null;
+}
+
+// unknown 判定（ページ構造変化・限定配信の未確定・ID欠落等）の警告も 1 時間間隔で抑制する（NB4）
+function noteBrowserUnknownLog(screenId, reason, now = Date.now(), stateMap = browserUnknownLogState) {
+    if (!reason) {
+        stateMap.delete(screenId);
+        return { shouldLog: false, suppressedForLog: 0 };
+    }
+    const prev = stateMap.get(screenId);
+    const reasonChanged = !prev || prev.reason !== reason;
+    const logDue = !prev || reasonChanged || (now - prev.lastLogAt >= BROWSER_ERROR_LOG_INTERVAL_MS);
+    const suppressedForLog = logDue && prev ? prev.suppressed : 0;
+    stateMap.set(screenId, {
+        reason,
+        lastLogAt: logDue ? now : prev.lastLogAt,
+        suppressed: logDue ? 0 : (prev.suppressed + 1),
+    });
+    return { shouldLog: logDue, suppressedForLog };
+}
+
+function isTwitcastingHost(hostname) {
+    const h = String(hostname || '').toLowerCase();
+    return h === 'twitcasting.tv' || h.endsWith('.twitcasting.tv');
+}
+
+function normalizeMovieId(id) {
+    if (id === null || id === undefined) return null;
+    const s = String(id).trim();
+    return s || null;
+}
+
+function extractPositiveMovieId(raw) {
+    const s = normalizeMovieId(raw);
+    return s && /^[1-9]\d*$/.test(s) ? s : null;
+}
+
+function normalizeScreenId(id) {
+    if (typeof id !== 'string') return null;
+    const s = id.trim().replace(/^@/, '');
+    return s ? s.toLowerCase() : null;
+}
+
+function screenIdMatches(actual, expected) {
+    const a = normalizeScreenId(actual);
+    const e = normalizeScreenId(expected);
+    return Boolean(a && e && a === e);
+}
+
+function parseTwitcastingUrl(rawUrl) {
+    if (typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.length > 2048) return null;
+    try {
+        if (trimmed.startsWith('/')) {
+            if (trimmed.startsWith('//')) return null;
+            return new URL(trimmed, 'https://twitcasting.tv');
+        }
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+        if (!isTwitcastingHost(parsed.hostname)) return null;
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function extractScreenIdFromUrl(rawUrl) {
+    const parsed = parseTwitcastingUrl(rawUrl);
+    if (!parsed) return null;
+    const m = /^\/([^/]+)(?:\/|$)/.exec(parsed.pathname);
+    if (!m) return null;
+    try {
+        return decodeURIComponent(m[1]);
+    } catch {
+        return null;
+    }
+}
+
+function extractMovieIdFromUrl(rawUrl, expectedScreenId = null) {
+    const parsed = parseTwitcastingUrl(rawUrl);
+    if (!parsed) return null;
+    const m = /^\/([^/]+)\/movie\/([1-9]\d*)(?:\/|$)/.exec(parsed.pathname);
+    if (!m) return null;
+    let urlUser;
+    try {
+        urlUser = decodeURIComponent(m[1]);
+    } catch {
+        return null;
+    }
+    if (expectedScreenId && !screenIdMatches(urlUser, expectedScreenId)) {
+        return null;
+    }
+    return m[2];
+}
+
+function verifyTargetUser(snapshot = {}) {
+    const expected = normalizeScreenId(snapshot.screenId);
+    const pageUrl = typeof snapshot.pageUrl === 'string' ? snapshot.pageUrl.trim() : '';
+    const canonicalUrl = typeof snapshot.canonicalUrl === 'string' ? snapshot.canonicalUrl.trim() : '';
+    const broadcasterId = typeof snapshot.broadcasterId === 'string' ? snapshot.broadcasterId.trim() : '';
+
+    if (pageUrl && !parseTwitcastingUrl(pageUrl)) {
+        return false;
+    }
+    if (!expected) {
+        return true;
+    }
+    const pageUser = pageUrl ? extractScreenIdFromUrl(pageUrl) : null;
+    const canonicalUser = canonicalUrl ? extractScreenIdFromUrl(canonicalUrl) : null;
+
+    // 取得できた識別子が対象ユーザーと矛盾する場合は拒否（別ユーザー・ログイン・メンテ画面の除外）
+    if (broadcasterId && !screenIdMatches(broadcasterId, expected)) return false;
+    if (pageUrl && !screenIdMatches(pageUser, expected)) return false;
+    if (canonicalUrl && canonicalUser && !screenIdMatches(canonicalUser, expected)) return false;
+
+    return (
+        screenIdMatches(broadcasterId, expected) ||
+        screenIdMatches(pageUser, expected) ||
+        screenIdMatches(canonicalUser, expected)
+    );
+}
+
+function sanitizeTitle(raw, maxLen = BROWSER_TITLE_MAX_LEN) {
+    if (typeof raw !== 'string') return null;
+    const cleaned = raw
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/[\u0000-\u001F\u007F-\u009F]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!cleaned) return null;
+    const chars = Array.from(cleaned);
+    return chars.length > maxLen ? chars.slice(0, maxLen).join('') : cleaned;
+}
+
+function stripTwitcastingTitleSuffix(raw) {
+    if (typeof raw !== 'string') return null;
+    const stripped = raw
+        .replace(/\s*[-–|]\s*(?:ツイキャス|Twitcast(?:ing)?)\s*$/i, '')
+        .trim();
+    if (!stripped || /^(?:ツイキャス|Twitcast(?:ing)?)$/i.test(stripped)) return null;
+    return stripped;
+}
+
+function extractBrowserTitle({ ogTitle, headingTitle, twitterTitle, docTitle } = {}) {
+    const candidates = [
+        ogTitle,
+        headingTitle,
+        twitterTitle,
+        stripTwitcastingTitleSuffix(docTitle),
+    ];
+    for (const c of candidates) {
+        const cleaned = sanitizeTitle(c);
+        if (cleaned) return cleaned;
+    }
+    return 'タイトル不明';
+}
+
+function sanitizeThumbnailUrl(raw) {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 2048) return null;
+    try {
+        const u = new URL(trimmed);
+        if (u.protocol !== 'https:') return null;
+        if (u.username || u.password) return null;
+        if (!isTwitcastingHost(u.hostname)) return null;
+        return u.toString();
+    } catch {
+        return null;
+    }
+}
+
+// ブラウザから取得した DOM 情報・URL を private / public / offline / unknown に分類する。
+// - 合言葉判定（isPrivate && (isLiveBadge || isOnLive === true)）は公開判定に優先し、タイトル・ID・サムネイルを一切返さない。
+// - offline は対象ユーザーのページで body[data-is-onlive="false"] かつ !isLiveBadge を積極的に確認できた場合のみ返す（B2）。
+// - public は対象ユーザー確認 + body[data-is-onlive="true"] + 公開プレイヤー存在 + 非限定/非合言葉ゲート + 正の数字 movie ID の全てを満たす場合のみ返す（B1/NB1/NB5）。
+// - 上記いずれにも確証が持てないページは fail-closed で unknown を返し、lastLiveStatus を消さず通知もしない。
+function parseBrowserSnapshot(snapshot = {}) {
+    const pageUrl = typeof snapshot.pageUrl === 'string' ? snapshot.pageUrl : null;
+    if (!verifyTargetUser(snapshot)) {
+        return {
+            status: 'unknown',
+            reason: 'unexpected_page_or_user',
+            pageUrl,
+        };
+    }
+
+    const isPrivate = Boolean(snapshot.isPrivate);
+    const isLiveBadge = Boolean(snapshot.isLiveBadge);
+    const isOnLive = snapshot.isOnLive === true ? true : (snapshot.isOnLive === false ? false : null);
+
+    if (isPrivate && (isLiveBadge || isOnLive === true)) {
+        return { status: 'private' };
+    }
+
+    if (isOnLive === false && !isLiveBadge) {
+        return { status: 'offline' };
+    }
+
+    if (isOnLive === true || isLiveBadge) {
+        const hasEmptyState = Boolean(snapshot.hasEmptyState);
+        const hasPasswordGate = Boolean(snapshot.hasPasswordGate);
+        const hasScopeRestriction = Boolean(typeof snapshot.scopeText === 'string' && snapshot.scopeText.trim());
+        if (hasEmptyState || hasPasswordGate || hasScopeRestriction) {
+            return {
+                status: 'unknown',
+                reason: 'restricted_or_private_live',
+                pageUrl,
+            };
+        }
+
+        const hasPublicPlayer = Boolean(snapshot.hasPublicPlayer);
+        if (isOnLive !== true || !hasPublicPlayer) {
+            return {
+                status: 'unknown',
+                reason: 'unconfirmed_public_player',
+                pageUrl,
+            };
+        }
+
+        const domMovieOwnerOk =
+            !snapshot.domMovieOwnerId ||
+            !snapshot.screenId ||
+            screenIdMatches(snapshot.domMovieOwnerId, snapshot.screenId);
+        const domMovieId = domMovieOwnerOk ? extractPositiveMovieId(snapshot.domMovieId) : null;
+        const movieId =
+            domMovieId ||
+            extractMovieIdFromUrl(snapshot.pageUrl, snapshot.screenId) ||
+            extractMovieIdFromUrl(snapshot.canonicalUrl, snapshot.screenId) ||
+            extractMovieIdFromUrl(snapshot.ogUrl, snapshot.screenId);
+        if (!movieId) {
+            return {
+                status: 'unknown',
+                reason: 'missing_or_invalid_movie_id',
+                pageUrl,
+            };
+        }
+        return {
+            status: 'public',
+            movieId,
+            title: extractBrowserTitle(snapshot),
+            thumbnailUrl: sanitizeThumbnailUrl(snapshot.ogImage),
+        };
+    }
+
+    return {
+        status: 'unknown',
+        reason: 'missing_onlive_state',
+        pageUrl,
+    };
+}
+
+// checkPrivateLive の返り値（構造化オブジェクト／後方互換の boolean）を正規化する。
+// 旧 boolean false は「合言葉ライブではない」のみを示すため not_private とし、
+// 配信終了を積極確認した offline とは区別する。
+function normalizeBrowserCheckResult(raw) {
+    if (raw === true) return { status: 'private' };
+    if (raw === false) return { status: 'not_private' };
+    if (!raw || typeof raw !== 'object' || typeof raw.status !== 'string') return null;
+    if (raw.status === 'private') return { status: 'private' };
+    if (raw.status === 'offline') return { status: 'offline' };
+    if (raw.status === 'not_private') return { status: 'not_private' };
+    if (raw.status === 'public') {
+        const movieId = extractPositiveMovieId(raw.movieId);
+        if (!movieId) {
+            return {
+                status: 'unknown',
+                reason: 'missing_or_invalid_movie_id',
+                pageUrl: typeof raw.pageUrl === 'string' ? raw.pageUrl : null,
+            };
+        }
+        return {
+            status: 'public',
+            movieId,
+            title: sanitizeTitle(raw.title) || 'タイトル不明',
+            thumbnailUrl: sanitizeThumbnailUrl(raw.thumbnailUrl),
+        };
+    }
+    if (raw.status === 'unknown') {
+        return {
+            status: 'unknown',
+            reason: raw.reason || 'unknown',
+            pageUrl: typeof raw.pageUrl === 'string' ? raw.pageUrl : null,
+        };
+    }
+    return null;
+}
+
 // 接続エラー等（HTTP 応答なし）の短い原因。エラーコードがあればそれだけを使う。
 function shortErrorReason(e) {
     const raw = (e && (e.code || e.message)) || String(e);
@@ -108,6 +449,12 @@ function describeApiError(state) {
     const reason = state.reason ? `: ${state.reason}` : '';
     const suppressed = state.suppressedForLog ? `, suppressed ${state.suppressedForLog} logs` : '';
     return `TwitCasting API returned status ${state.lastStatus}${reason} (consecutive ${state.failures}, next retry in ${Math.round(state.delayMs / 1000)}s${suppressed})`;
+}
+
+function describeBrowserError(state) {
+    const reason = state.reason ? `: ${state.reason}` : '';
+    const suppressed = state.suppressedForLog ? `, suppressed ${state.suppressedForLog} logs` : '';
+    return `TwitCasting browser check failed${reason} (consecutive ${state.failures}, next retry in ${Math.round(state.delayMs / 1000)}s${suppressed})`;
 }
 
 function loadSeen() {
@@ -249,6 +596,8 @@ async function syncEventToSchedule(screenId, movieId, title, thumbnailUrl, attem
 }
 
 // 🔧 修正: ブラウザを再利用し、新しいページを開いて使い回す
+// 合言葉ライブ判定に加え、API 障害時の公開ライブつなぎ検知用に
+// liveバッジ・movie ID・タイトル・サムネイルを1回のページ取得でまとめて取得する。
 async function checkPrivateLive(screenId){
     const url = `https://twitcasting.tv/${screenId}/movie/latest`;
     let page;
@@ -278,18 +627,102 @@ const browser = await getSharedBrowser({
         };
         page.on('request', requestHandler);
         
-        await retryAsync(async()=>{ 
-            await page.goto(url, {waitUntil:'domcontentloaded', timeout:60000}); 
-            await new Promise(r=>setTimeout(r,2000)); 
-        }, 3, 500);
-        
-        const isPrivate = await page.$eval('.tw-empty-state-text', el=>el.textContent.includes('合言葉')).catch(()=>false);
-        const isLiveBadge = await page.$eval('.tw-movie-thumbnail2-badge[data-status="live"]', ()=>true).catch(()=>false);
-        
-        return isPrivate && isLiveBadge;
-    } catch(e) { 
-        console.error(`[${screenId}] checkPrivateLive error:`, e.stack || e); 
-        throw e; 
+        // 高速リトライは DS-Lite ポート消費・接続試行増加の原因になるため行わない。
+        // 失敗時の再試行間隔は checkLiveStatus 側のバックオフ（60秒以上〜300秒上限）で制御する。
+        const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        if (!response) {
+            throw new Error('TwitCasting browser check received no HTTP response');
+        }
+        const httpStatus = typeof response.status === 'function' ? response.status() : null;
+        if (httpStatus !== null && (httpStatus < 200 || httpStatus >= 300)) {
+            const err = new Error(`TwitCasting browser check HTTP ${httpStatus}`);
+            err.status = httpStatus;
+            throw err;
+        }
+        await new Promise(r => setTimeout(r, 2000));
+
+        const dom = await page.evaluate(() => {
+            const emptyTexts = Array.from(document.querySelectorAll('.tw-empty-state-text'))
+                .map(el => (el.textContent || '').trim())
+                .filter(Boolean);
+            const isPrivate = emptyTexts.some(t => t.includes('合言葉'));
+            const hasEmptyState = emptyTexts.length > 0;
+            // .tw-movie-thumbnail-badge は配信中でないページにも他配信の live バッジが出るため広げない
+            const isLiveBadge = Boolean(document.querySelector('.tw-movie-thumbnail2-badge[data-status="live"]'));
+            const rawOnLive = document.body ? document.body.getAttribute('data-is-onlive') : null;
+            const isOnLive = rawOnLive === 'true' ? true : (rawOnLive === 'false' ? false : null);
+
+            const readAttr = (selector, attr) => {
+                const el = document.querySelector(selector);
+                return el ? el.getAttribute(attr) : null;
+            };
+
+            const movieCandidates = Array.from(document.querySelectorAll(
+                '#player [data-movie-id], .tw-player-wrapper [data-movie-id], .tw-player [data-movie-id], #comment-list-app[data-movie-id]'
+            ));
+            const playerMovieEl =
+                movieCandidates.find(el => /^[1-9]\d*$/.test((el.getAttribute('data-movie-id') || '').trim())) ||
+                movieCandidates[0] ||
+                null;
+            const commentApp = document.querySelector('#comment-list-app');
+            const domMovieId = playerMovieEl ? playerMovieEl.getAttribute('data-movie-id') : null;
+            const domMovieOwnerId = playerMovieEl
+                ? (playerMovieEl.getAttribute('data-broadcaster-id') || playerMovieEl.getAttribute('data-user-id') || null)
+                : null;
+            const broadcasterId =
+                (commentApp && (commentApp.getAttribute('data-broadcaster-id') || commentApp.getAttribute('data-broadcaster-screen-name'))) ||
+                domMovieOwnerId ||
+                readAttr('meta[name="twitter:creator"]', 'content') ||
+                null;
+
+            const hasPublicPlayer = Boolean(
+                document.querySelector('.tw-player-wrapper #player, .tw-player__body #player, .tw-player video, #player video')
+            );
+            const hasPasswordGate = Boolean(
+                document.querySelector('input[type="password"], input[name="password"], input[name="passcode"]')
+            ) || Boolean(commentApp && (commentApp.getAttribute('data-passcode') || '').trim());
+            const scopeEl = document.querySelector('#tw-player-page-title-scope');
+            const scopeText = scopeEl && scopeEl.textContent ? scopeEl.textContent.trim() : '';
+
+            const headingSelectors = [
+                '#player-title',
+                '.tw-player-page-title-title h2',
+                'h2[data-is-userpage="true"][data-is-bordered="true"]',
+                '.tw-movie-view-title',
+            ];
+            let headingTitle = null;
+            for (const sel of headingSelectors) {
+                const el = document.querySelector(sel);
+                const txt = el && el.textContent ? el.textContent.trim() : '';
+                if (txt) {
+                    headingTitle = txt;
+                    break;
+                }
+            }
+            return {
+                isPrivate,
+                hasEmptyState,
+                isLiveBadge,
+                isOnLive,
+                domMovieId,
+                domMovieOwnerId,
+                broadcasterId,
+                hasPublicPlayer,
+                hasPasswordGate,
+                scopeText,
+                canonicalUrl: readAttr('link[rel="canonical"]', 'href'),
+                ogUrl: readAttr('meta[property="og:url"]', 'content'),
+                ogTitle: readAttr('meta[property="og:title"]', 'content'),
+                twitterTitle: readAttr('meta[name="twitter:title"]', 'content'),
+                headingTitle,
+                docTitle: document.title || null,
+                ogImage:
+                    readAttr('meta[property="og:image"]', 'content') ||
+                    readAttr('meta[name="twitter:image"]', 'content'),
+            };
+        });
+
+        return parseBrowserSnapshot({ ...dom, pageUrl: page.url(), screenId });
     } finally { 
         // ブラウザは閉じず、ページだけ閉じる
         if (page) {
@@ -329,6 +762,10 @@ function startWatcher(screenId, intervalMs=CHECK_INTERVAL_MS, onError = null, on
         const apiState = getApiErrorState(screenId);
         return apiState && apiState.shouldLog ? describeApiError(apiState) : null;
     };
+    const dueBrowserErrorMessage = () => {
+        const browserState = getBrowserErrorState(screenId);
+        return browserState && browserState.shouldLog ? describeBrowserError(browserState) : null;
+    };
 
     let running = false;
 
@@ -336,22 +773,25 @@ function startWatcher(screenId, intervalMs=CHECK_INTERVAL_MS, onError = null, on
         if (running) return;
         running = true;
         try {
-            await checkLiveStatus(screenId);
-            if (getApiErrorState(screenId)) {
-                const apiMsg = dueApiErrorMessage();
-                if (apiMsg) safeCall('onError', onError, apiMsg);
-            } else {
+            const liveId = await checkLiveStatus(screenId);
+            const errMsgs = [dueApiErrorMessage(), dueBrowserErrorMessage()].filter(Boolean);
+            if (errMsgs.length > 0) {
+                safeCall('onError', onError, errMsgs.join('\n'));
+            } else if (!getApiErrorState(screenId) && (!getBrowserErrorState(screenId) || liveId !== null)) {
+                // NB2: API 正常で公開ライブを追跡中はブラウザチェックを走らせないため、
+                // 古いブラウザエラー状態だけで監視表示が error 固定にならないよう復旧扱いにする
+                // （browserErrorState のバックオフ時刻自体は消さずに維持する）。
                 safeCall('onRecovery', onRecovery);
             }
         } catch (e) {
             const msg = e && (e.stack || e.message) ? (e.stack || e.message) : String(e);
             console.error(`[${screenId}] watcher error:`, msg);
-            // 同じ回に API エラーの通知も予定されていれば、取りこぼさないよう1件にまとめる
-            const apiMsg = dueApiErrorMessage();
-            safeCall('onError', onError, apiMsg ? `${apiMsg}\n${msg}` : msg);
+            // 同じ回に API / ブラウザエラーの通知も予定されていれば、取りこぼさないよう1件にまとめる
+            const errMsgs = [dueApiErrorMessage(), dueBrowserErrorMessage(), msg].filter(Boolean);
+            safeCall('onError', onError, errMsgs.join('\n'));
         } finally {
             running = false;
-            // ループ自体は常に通常間隔（private チェックの60秒間引きを維持し、
+            // ループ自体は常に通常間隔（ブラウザチェックの60秒間引き・失敗時バックオフを維持し、
             // API 呼び出しだけ checkLiveStatus が nextApiAt までスキップする）。
             const t = setTimeout(loop, intervalMs);
             if (t && typeof t.unref === 'function') t.unref();
@@ -367,15 +807,19 @@ async function checkLiveStatus(screenId){
         return null;
     }
 
-    let currentLiveId = lastLiveStatus.get(screenId) || null;
+    let currentLiveId = normalizeMovieId(lastLiveStatus.get(screenId));
     const prevLiveId = currentLiveId;
-    let apiFailed = false; // API エラー中・バックオフ中（公開ライブの有無が不明）
+    let apiFailed = false; // API エラー中・バックオフ中（ブラウザの公開ライブつなぎ判定を有効化）
+
+    // 前回のログ発火フラグが早期 return 経路（API ライブ中）で残らないよう毎回リセットする
+    const initialBrowserState = getBrowserErrorState(screenId);
+    if (initialBrowserState) initialBrowserState.shouldLog = false;
 
     try{
         let movie = null;
         const existingApiState = getApiErrorState(screenId);
         if (existingApiState && Date.now() < existingApiState.nextApiAt) {
-            // バックオフ中: API は呼ばず、private チェック（60秒間引き）だけ続ける
+            // バックオフ中: API は呼ばず、ブラウザチェック（60秒間引き）だけ続ける
             apiFailed = true;
             existingApiState.shouldLog = false;
         } else {
@@ -395,7 +839,7 @@ async function checkLiveStatus(screenId){
                 status = res.status;
                 data = res.data;
             } catch (e) {
-                // 接続エラー・認証情報未設定など。HTTP エラーと同じく間引き、private チェックは続ける。
+                // 接続エラー・認証情報未設定など。HTTP エラーと同じく間引き、ブラウザチェックは続ける。
                 reason = shortErrorReason(e);
             }
 
@@ -413,6 +857,7 @@ async function checkLiveStatus(screenId){
 
         if (movie) {
             const isLiveFlag = movie.status === 'live' || movie.is_live === true;
+            const movieId = normalizeMovieId(movie.id);
             let startedOk = true;
             if (movie.started_at) {
                 const started = new Date(movie.started_at).getTime();
@@ -425,14 +870,16 @@ async function checkLiveStatus(screenId){
                 }
             }
 
-            if (isLiveFlag && startedOk) {
+            if (isLiveFlag && startedOk && movieId) {
+                // API 経路が公開ライブを確定した時点で、古いブラウザキャッシュ（例: 以前の private）を破棄する
+                lastPrivateResult.delete(screenId);
                 const observedTitle = movie.title || 'タイトル不明';
                 console.log(
-                  `[${screenId}] Polling Result: 🟢 Live (ID: ${movie.id}, Title: "${observedTitle}", status=${movie.status}, is_live=${movie.is_live})`
+                  `[${screenId}] Polling Result: 🟢 Live (ID: ${movieId}, Title: "${observedTitle}", status=${movie.status}, is_live=${movie.is_live})`
                 );
 
-                if (movie.id !== prevLiveId) {
-                    currentLiveId = movie.id;
+                if (movieId !== prevLiveId) {
+                    currentLiveId = movieId;
                     lastLiveStatus.set(screenId, currentLiveId);
                     console.log(`🔴 Live started! movie_id: ${currentLiveId}`);
 
@@ -450,16 +897,16 @@ async function checkLiveStatus(screenId){
                     try {
                         // API v2 の movie.created は配信開始の UNIX 秒
                         const liveStartedAt = movie.created ? Number(movie.created) * 1000 : (movie.started_at || null);
-                        await sendNotify(screenId, currentLiveId, notifyTitle, notifyBody, thumbUrl, liveStartedAt);
+                        await module.exports.sendNotify(screenId, currentLiveId, notifyTitle, notifyBody, thumbUrl, liveStartedAt);
                     } catch (e) {
                         console.error(`[${screenId}] sendNotify error:`, e && (e.stack || e.message) ? (e.stack || e.message) : e);
                     }
-                    syncEventToSchedule(screenId, currentLiveId, observedTitle, thumbUrl)
+                    module.exports.syncEventToSchedule(screenId, currentLiveId, observedTitle, thumbUrl)
                         .catch(e => console.error(`[${screenId}] syncEventToSchedule error:`, e.message));
                 } else {
-                    lastLiveStatus.set(screenId, movie.id);
+                    lastLiveStatus.set(screenId, movieId);
                 }
-                return movie.id;
+                return movieId;
             } else {
                 console.log(`[${screenId}] API returned movie but not confirmed live (status=${movie.status}, is_live=${movie.is_live}, started_ok=${startedOk})`);
             }
@@ -467,23 +914,44 @@ async function checkLiveStatus(screenId){
             console.log(`[${screenId}] API returned no movies`);
         }
 
-        // ブラウザを使う private チェックは間引く（直近の結果を再利用）。
-        let isPrivate;
+        // ブラウザチェック（private 判定＋API 失敗中の公開ライブつなぎ判定）は 60 秒間引き。
+        // 失敗時は最低60秒〜300秒上限のバックオフに入り、失敗・バックオフ中はキャッシュを流用しない。
+        let browserResult = null;
+        let browserRan = false;
+        let browserFailed = false;
         const now = Date.now();
-        const sinceLast = now - (lastPrivateCheckAt.get(screenId) || 0);
-        if (PRIVATE_CHECK_INTERVAL_MS <= 0 || sinceLast >= PRIVATE_CHECK_INTERVAL_MS) {
+        const existingBrowserState = getBrowserErrorState(screenId);
+        const lastCheckAt = lastPrivateCheckAt.get(screenId);
+        const checkDue = PRIVATE_CHECK_INTERVAL_MS <= 0 || lastCheckAt === undefined || (now - lastCheckAt) >= PRIVATE_CHECK_INTERVAL_MS;
+        if (existingBrowserState && now < existingBrowserState.nextCheckAt) {
+            browserFailed = true;
+            existingBrowserState.shouldLog = false;
+        } else if (checkDue) {
             try {
-                isPrivate = await module.exports.checkPrivateLive(screenId); // テストで差し替えられるよう exports 経由
-                lastPrivateResult.set(screenId, isPrivate);
+                const rawResult = await module.exports.checkPrivateLive(screenId); // テストで差し替えられるよう exports 経由
+                browserResult = normalizeBrowserCheckResult(rawResult);
+                browserRan = true;
+                lastPrivateResult.set(screenId, browserResult);
+                const bState = noteBrowserCheckResult(screenId, true, Date.now(), browserErrorState);
+                if (bState.recovered) {
+                    console.log(`[${screenId}] TwitCasting browser check recovered${bState.suppressedForLog ? ` (suppressed ${bState.suppressedForLog} logs)` : ''}`);
+                }
+            } catch (e) {
+                browserFailed = true;
+                const bState = noteBrowserCheckResult(screenId, false, Date.now(), browserErrorState, shortErrorReason(e));
+                if (bState.shouldLog) {
+                    console.warn(`[${screenId}] ${describeBrowserError(bState)}`);
+                }
             } finally {
                 // 失敗時も間引きを効かせる。更新しないと障害時に 5 秒ループの
                 // たびにブラウザチェックを再実行し、接続試行が増え続ける。
                 lastPrivateCheckAt.set(screenId, Date.now());
             }
         } else {
-            isPrivate = lastPrivateResult.get(screenId) || false;
+            browserResult = normalizeBrowserCheckResult(lastPrivateResult.get(screenId));
         }
-        if (isPrivate) {
+
+        if (browserResult && browserResult.status === 'private') {
             console.log(`[${screenId}] Polling Result: 🔒 Private Live detected (via Puppeteer)`);
             if (prevLiveId !== 'private') {
                 currentLiveId = 'private';
@@ -496,19 +964,74 @@ async function checkLiveStatus(screenId){
                 console.log(`[Notify Preview] screenId=${screenId}, movieId=private, title="${notifyTitle}", body="${notifyBody}"`);
 
                 try {
-                    await sendNotify(screenId, 'private', notifyTitle, notifyBody);
+                    await module.exports.sendNotify(screenId, 'private', notifyTitle, notifyBody);
                 } catch (e) {
                     console.error(`[${screenId}] sendNotify error:`, e && (e.stack || e.message) ? (e.stack || e.message) : e);
                 }
-                syncEventToSchedule(screenId, 'private', '(プライベートライブ)', null)
+                module.exports.syncEventToSchedule(screenId, 'private', '(プライベートライブ)', null)
                     .catch(e => console.error(`[${screenId}] syncEventToSchedule error:`, e.message));
             }
             return 'private';
         }
 
-        // API エラー中は公開ライブが終わったか分からないため ID を保持する
-        // （消すと復旧後に同じ movie.id で重複通知する）。private の終了は上のチェックで確定できる。
-        if (!apiFailed || prevLiveId === 'private') {
+        // 公開ライブのブラウザ検知は API 失敗中（当該サイクル失敗・バックオフ中）のみ使う。
+        // API 正常時は API 経路が正のためブラウザ側で通知しない（競合回避）。
+        if (apiFailed && browserResult && browserResult.status === 'public') {
+            const movieId = browserResult.movieId;
+            const observedTitle = browserResult.title || 'タイトル不明';
+            const thumbUrl = browserResult.thumbnailUrl || null;
+            if (movieId === prevLiveId) {
+                lastLiveStatus.set(screenId, movieId);
+                return movieId;
+            }
+            if (browserRan) {
+                console.log(`[${screenId}] Polling Result: 🟢 Live (ID: ${movieId}, Title: "${observedTitle}", via Puppeteer fallback)`);
+                currentLiveId = movieId;
+                lastLiveStatus.set(screenId, currentLiveId);
+                console.log(`🔴 Live started (fallback)! movie_id: ${currentLiveId}`);
+
+                const notifyTitle = '【ツイキャス】ライブ開始';
+                const notifyBody  = observedTitle;
+
+                console.log(`[Notify Preview] screenId=${screenId}, movieId=${currentLiveId}, title="${notifyTitle}", body="${notifyBody}"`);
+
+                try {
+                    await module.exports.sendNotify(screenId, currentLiveId, notifyTitle, notifyBody, thumbUrl, null);
+                } catch (e) {
+                    console.error(`[${screenId}] sendNotify error:`, e && (e.stack || e.message) ? (e.stack || e.message) : e);
+                }
+                module.exports.syncEventToSchedule(screenId, currentLiveId, observedTitle, thumbUrl)
+                    .catch(e => console.error(`[${screenId}] syncEventToSchedule error:`, e.message));
+                return currentLiveId;
+            }
+            return prevLiveId;
+        }
+
+        if (browserRan) {
+            if (browserResult && browserResult.status === 'unknown') {
+                const reason = browserResult.reason || 'unknown';
+                const uLog = noteBrowserUnknownLog(screenId, reason, Date.now());
+                if (uLog.shouldLog) {
+                    const suppressed = uLog.suppressedForLog ? `, suppressed ${uLog.suppressedForLog} logs` : '';
+                    console.warn(`[${screenId}] TwitCasting browser check returned unknown (${reason}, url=${browserResult.pageUrl || 'unknown'}${suppressed}) — skipping public fallback notification and preserving state`);
+                }
+            } else {
+                noteBrowserUnknownLog(screenId, null);
+            }
+        }
+
+        // 終了判定:
+        // - API 正常時は API が公開ライブなしを確定済み（private 終了はブラウザ失敗時を除き確定）。
+        // - API 失敗中は、新規ブラウザ実行で live バッジなし（offline）を確定した場合のみ状態をクリアする。
+        //   間引きキャッシュ再利用・チェック失敗・ID 不明（live バッジあり）ではクリアしない（復旧後二重通知防止）。
+        const canClearOffline =
+            (!apiFailed && (prevLiveId !== 'private' || !browserFailed)) ||
+            (apiFailed && browserRan && (
+                (browserResult && browserResult.status === 'offline') ||
+                (browserResult && browserResult.status === 'not_private' && prevLiveId === 'private')
+            ));
+
+        if (canClearOffline) {
             if (prevLiveId !== null) {
                 console.log(`[${screenId}] Polling Result: ⚪ Offline (No public or private live detected). previous=${prevLiveId}`);
             } else {
@@ -526,6 +1049,37 @@ async function checkLiveStatus(screenId){
     }
 }
 
-module.exports = { checkLiveStatus, startWatcher, sendNotify, checkPrivateLive, syncEventToSchedule, _test: { noteApiResult, apiBackoffDelayMs, getApiErrorState, API_BACKOFF_MAX_MS, API_ERROR_LOG_INTERVAL_MS } };
+module.exports = {
+    checkLiveStatus,
+    startWatcher,
+    sendNotify,
+    checkPrivateLive,
+    syncEventToSchedule,
+    _test: {
+        noteApiResult,
+        apiBackoffDelayMs,
+        getApiErrorState,
+        API_BACKOFF_MAX_MS,
+        API_ERROR_LOG_INTERVAL_MS,
+        noteBrowserCheckResult,
+        noteBrowserUnknownLog,
+        browserCheckBackoffDelayMs,
+        getBrowserErrorState,
+        BROWSER_CHECK_MIN_BACKOFF_MS,
+        BROWSER_CHECK_BACKOFF_MAX_MS,
+        BROWSER_ERROR_LOG_INTERVAL_MS,
+        BROWSER_TITLE_MAX_LEN,
+        parseBrowserSnapshot,
+        normalizeBrowserCheckResult,
+        normalizeMovieId,
+        extractPositiveMovieId,
+        extractScreenIdFromUrl,
+        extractMovieIdFromUrl,
+        verifyTargetUser,
+        sanitizeTitle,
+        sanitizeThumbnailUrl,
+        getLastLiveStatus: (screenId) => lastLiveStatus.get(screenId) ?? null,
+    },
+};
 
 
