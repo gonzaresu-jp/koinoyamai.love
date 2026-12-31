@@ -66,6 +66,19 @@ export function withSettingsLock(task) {
   return turn.then(() => result);
 }
 
+const SW_READY_MS = 5000;
+
+/** Service Worker の準備を待つ。登録に失敗した環境では ready が永久に終わらず、排他を持ったまま止まるため上限を置く */
+export function getReadyServiceWorker() {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Service Worker の準備が終わりません')), SW_READY_MS);
+    navigator.serviceWorker.ready.then(
+      (registration) => { clearTimeout(timer); resolve(registration); },
+      (e) => { clearTimeout(timer); reject(e); }
+    );
+  });
+}
+
 const DEVICE_SETTINGS_WAIT_MS = 8000;
 let markLoaded = null;
 const deviceSettingsLoaded = new Promise((resolve) => { markLoaded = resolve; });
@@ -199,7 +212,7 @@ export async function savePlatformSettings({ allowLocalOnly = false } = {}) {
       }
       throw new Error('ServiceWorker 未対応');
     }
-    const sw = await navigator.serviceWorker.ready;
+    const sw = await getReadyServiceWorker();
     const sub = await sw.pushManager.getSubscription();
     if (!sub) {
       if (allowLocalOnly) {

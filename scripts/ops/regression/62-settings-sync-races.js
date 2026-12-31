@@ -221,7 +221,56 @@ module.exports = {
         pendingOf(unknown) === null && /removeItem\('accountSettingsPending'\)[\s\S]*\/auth\/logout/.test(read("webui", "js", "header-auth.js")));
     }
 
+    // ---- 保存済みの設定が無いときの失敗 ----
+    {
+      const reverted = [];
+      for (const notifyChecked of [true, false]) {
+        const server = createServer();
+        const env = open(server, { initialLocalStorage: { clientId: "cid" }, notifyChecked, loadAuthBridge: !notifyChecked });
+        if (!notifyChecked) await ready(env);
+        env.storage.delete("platformSettings");
+        server.failPut = true;
+        env.sandbox.fetch = async (url, opts) => (String(url).includes("/api/save-platform-settings")
+          ? { ok: false, status: 500, text: async () => "" } : server.fetch(url, opts));
+        env.clickButton("toggle-youtube");
+        await until(() => env.el("platform-settings-status").textContent.length > 0 && !env.el("toggle-youtube").disabled);
+        const stored = JSON.parse(env.storage.get("platformSettings") || "{}");
+        reverted.push(!isOn(env, "toggle-youtube") && !stored.youtube);
+      }
+      ok("保存済みの設定が無い状態で失敗しても、ボタンが押す前に戻り、失敗した値を保存しない（通知 ON / OFF）",
+        reverted.every(Boolean), JSON.stringify(reverted));
+    }
+
+    // ---- 送信中に別の変更が残されたとき ----
+    {
+      const server = createServer();
+      const env = open(server);
+      await ready(env);
+      const later = Date.now() + 1;
+      env.sandbox.fetch = async (url, opts) => {
+        const res = await server.fetch(url, opts);
+        if (opts?.method === "PUT") {
+          // 応答を待つ間に、別のタブが同じ項目と別の項目の変更を残した
+          env.storage.set("accountSettingsPending", JSON.stringify({ owner: "7", changes: { youtube: { on: false, at: later }, fanbox: { on: true, at: later } } }));
+        }
+        return res;
+      };
+      env.clickButton("toggle-youtube");
+      await until(() => server.puts.length === 1 && !env.el("toggle-youtube").disabled);
+      const left = pendingOf(env).changes;
+      ok("送信に成功しても、その間に残された新しい変更は消さない", left.youtube?.on === false && left.fanbox?.on === true, JSON.stringify(left));
+    }
+
     // ---- 排他の回復 ----
+    {
+      const env = createPlatformSettingsEnv(projectDir, { fetchHandler: createServer().fetch, timeouts: { 5000: 30 } });
+      env.sandbox.navigator.serviceWorker.ready = new Promise(() => {});
+      env.sandbox.PushManager = class {}; // 購読の確認（ready を待つ処理）まで進ませる
+      const { withSettingsLock } = env.settings;
+      const loaded = withSettingsLock(() => env.sandbox.__ui.loadPlatformSettingsUIFromServer());
+      const next = await Promise.race([withSettingsLock(() => "ran"), new Promise((r) => setTimeout(() => r("timeout"), 1500))]);
+      ok("Service Worker の準備が終わらない環境でも、設定の操作が止まらない", next === "ran" && (await loaded).applied === false, next);
+    }
     {
       const env = createPlatformSettingsEnv(projectDir, { fetchHandler: createServer().fetch, timeouts: { 45000: 30 } });
       const lock = env.settings.withSettingsLock;

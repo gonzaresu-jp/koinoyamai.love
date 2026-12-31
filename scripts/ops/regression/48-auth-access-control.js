@@ -234,6 +234,8 @@ module.exports = {
             await q("run", "INSERT INTO android_devices (user_id, client_id, fcm_token, settings_json) VALUES (?, 'a-own', ?, ?)", [me, "fcm-own-" + "x".repeat(24), JSON.stringify({ gipt: false })]);
             const web = await call("GET", "/api/user/notification-settings?clientId=cid-second", me);
             const app = await call("GET", "/api/user/notification-settings?clientId=a-own", me);
+            const array = await call("GET", "/api/user/notification-settings?clientId=cid-second&clientId=x", me);
+            ok("#341: 配列で渡された clientId は、端末の指定が無いものとして扱う", array.status === 200 && array.json.youtube === true, JSON.stringify(array));
             const foreign = await call("GET", "/api/user/notification-settings?clientId=a-own", other);
             ok("#341: GET notification-settings は指定した自分の端末（Web / Android）の設定を返し、他人の端末は返さない",
               web.json.youtube === false && web.json.twitcasting === true && app.json.gipt === false && foreign.json.gipt === true,

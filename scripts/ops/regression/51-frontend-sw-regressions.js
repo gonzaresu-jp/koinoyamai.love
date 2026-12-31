@@ -378,13 +378,13 @@ function createPlatformSettingsEnv(projectDir, {
     `(function(){ const { API, getClientId, fetchWithTimeout, mergeSettings } = globalThis.__config;\n${stripEsmSyntax(settingsCode, [
       "PLATFORM_SETTING_KEYS", "hasEnabledPlatformSetting", "getPlatformSettings",
       "savePlatformSettings", "applySettingsToUI", "loadPlatformSettingsUI", "fetchPlatformSettingsFromServer",
-      "withSettingsLock", "applyStoredSettingsToUI", "waitForDeviceSettings", "markDeviceSettingsLoaded",
+      "withSettingsLock", "applyStoredSettingsToUI", "waitForDeviceSettings", "markDeviceSettingsLoaded", "getReadyServiceWorker",
     ])}\n})()`,
     sandbox
   );
   sandbox.__ui = vm.runInContext(
-    `(function(){ const { getPlatformSettings, savePlatformSettings, applySettingsToUI, loadPlatformSettingsUI, fetchPlatformSettingsFromServer, hasEnabledPlatformSetting, withSettingsLock, applyStoredSettingsToUI } = globalThis.__settings;\n${stripEsmSyntax(uiCode, [
-      "initPlatformSettingsUI", "updateToggleImage", "updatePlatformSettingsVisibility",
+    `(function(){ const { getPlatformSettings, savePlatformSettings, applySettingsToUI, loadPlatformSettingsUI, fetchPlatformSettingsFromServer, hasEnabledPlatformSetting, withSettingsLock, applyStoredSettingsToUI, getReadyServiceWorker } = globalThis.__settings;\n${stripEsmSyntax(uiCode, [
+      "initPlatformSettingsUI", "updateToggleImage", "updatePlatformSettingsVisibility", "loadPlatformSettingsUIFromServer",
     ])}\n})()`,
     sandbox
   );

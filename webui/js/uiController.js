@@ -18,6 +18,7 @@ import {
   hasEnabledPlatformSetting,
   withSettingsLock,
   applyStoredSettingsToUI,
+  getReadyServiceWorker,
 } from "./settingsService.js?v=20261231a";
 
 // =========================
@@ -507,6 +508,8 @@ export function initPlatformSettingsUI($toggleNotify) {
     // 保存（通知ON時は端末保存の成功後にアカウント同期PUT完了までロックを維持、通知OFF時はアカウント同期のみを排他で実行）
     const saveChange = async () => {
       // 順番待ちの間にほかのタブや初回同期が保存した内容を土台にし、押したボタンだけを変える
+      // 保存済みの値が無い項目は反映されないので、先に押す前の表示へ戻しておく（失敗時の戻し先になる）
+      setButton(wasOn);
       applyStoredSettingsToUI();
       wasOn = btn.classList.contains("is-on");
       setButton(nextOn);
@@ -577,7 +580,7 @@ export async function loadPlatformSettingsUIFromServer() {
     let hasSubscription = false;
     try {
       if ("serviceWorker" in navigator && "PushManager" in window) {
-        const sw = await navigator.serviceWorker.ready;
+        const sw = await getReadyServiceWorker();
         const sub = await sw.pushManager.getSubscription();
         hasSubscription = !!sub;
       }
