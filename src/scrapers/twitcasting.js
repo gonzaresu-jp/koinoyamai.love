@@ -52,6 +52,7 @@ const BROWSER_CHECK_BACKOFF_MAX_MS = 5 * 60 * 1000;
 const BROWSER_ERROR_LOG_INTERVAL_MS = API_ERROR_LOG_INTERVAL_MS;
 const BROWSER_TITLE_MAX_LEN = 120;
 const browserErrorState = new Map(); // screenId -> noteBrowserCheckResult が返すエラー状態
+const browserUnknownLogState = new Map(); // screenId -> unknown 判定警告の抑制状態
 
 // apiErrorState の値:
 //   failures         連続失敗回数
@@ -152,6 +153,24 @@ function getBrowserErrorState(screenId) {
     return browserErrorState.get(screenId) || null;
 }
 
+// unknown 判定（ページ構造変化・限定配信の未確定・ID欠落等）の警告も 1 時間間隔で抑制する（NB4）
+function noteBrowserUnknownLog(screenId, reason, now = Date.now(), stateMap = browserUnknownLogState) {
+    if (!reason) {
+        stateMap.delete(screenId);
+        return { shouldLog: false, suppressedForLog: 0 };
+    }
+    const prev = stateMap.get(screenId);
+    const reasonChanged = !prev || prev.reason !== reason;
+    const logDue = !prev || reasonChanged || (now - prev.lastLogAt >= BROWSER_ERROR_LOG_INTERVAL_MS);
+    const suppressedForLog = logDue && prev ? prev.suppressed : 0;
+    stateMap.set(screenId, {
+        reason,
+        lastLogAt: logDue ? now : prev.lastLogAt,
+        suppressed: logDue ? 0 : (prev.suppressed + 1),
+    });
+    return { shouldLog: logDue, suppressedForLog };
+}
+
 function isTwitcastingHost(hostname) {
     const h = String(hostname || '').toLowerCase();
     return h === 'twitcasting.tv' || h.endsWith('.twitcasting.tv');
@@ -163,25 +182,95 @@ function normalizeMovieId(id) {
     return s || null;
 }
 
-function extractMovieIdFromUrl(rawUrl) {
+function extractPositiveMovieId(raw) {
+    const s = normalizeMovieId(raw);
+    return s && /^[1-9]\d*$/.test(s) ? s : null;
+}
+
+function normalizeScreenId(id) {
+    if (typeof id !== 'string') return null;
+    const s = id.trim().replace(/^@/, '');
+    return s ? s.toLowerCase() : null;
+}
+
+function screenIdMatches(actual, expected) {
+    const a = normalizeScreenId(actual);
+    const e = normalizeScreenId(expected);
+    return Boolean(a && e && a === e);
+}
+
+function parseTwitcastingUrl(rawUrl) {
     if (typeof rawUrl !== 'string') return null;
     const trimmed = rawUrl.trim();
     if (!trimmed || trimmed.length > 2048) return null;
-    let parsed;
     try {
         if (trimmed.startsWith('/')) {
             if (trimmed.startsWith('//')) return null;
-            parsed = new URL(trimmed, 'https://twitcasting.tv');
-        } else {
-            parsed = new URL(trimmed);
-            if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
-            if (!isTwitcastingHost(parsed.hostname)) return null;
+            return new URL(trimmed, 'https://twitcasting.tv');
         }
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+        if (!isTwitcastingHost(parsed.hostname)) return null;
+        return parsed;
     } catch {
         return null;
     }
-    const m = /^\/[^/]+\/movie\/(\d+)(?:\/|$)/.exec(parsed.pathname);
-    return m ? m[1] : null;
+}
+
+function extractScreenIdFromUrl(rawUrl) {
+    const parsed = parseTwitcastingUrl(rawUrl);
+    if (!parsed) return null;
+    const m = /^\/([^/]+)(?:\/|$)/.exec(parsed.pathname);
+    if (!m) return null;
+    try {
+        return decodeURIComponent(m[1]);
+    } catch {
+        return null;
+    }
+}
+
+function extractMovieIdFromUrl(rawUrl, expectedScreenId = null) {
+    const parsed = parseTwitcastingUrl(rawUrl);
+    if (!parsed) return null;
+    const m = /^\/([^/]+)\/movie\/([1-9]\d*)(?:\/|$)/.exec(parsed.pathname);
+    if (!m) return null;
+    let urlUser;
+    try {
+        urlUser = decodeURIComponent(m[1]);
+    } catch {
+        return null;
+    }
+    if (expectedScreenId && !screenIdMatches(urlUser, expectedScreenId)) {
+        return null;
+    }
+    return m[2];
+}
+
+function verifyTargetUser(snapshot = {}) {
+    const expected = normalizeScreenId(snapshot.screenId);
+    const pageUrl = typeof snapshot.pageUrl === 'string' ? snapshot.pageUrl.trim() : '';
+    const canonicalUrl = typeof snapshot.canonicalUrl === 'string' ? snapshot.canonicalUrl.trim() : '';
+    const broadcasterId = typeof snapshot.broadcasterId === 'string' ? snapshot.broadcasterId.trim() : '';
+
+    if (pageUrl && !parseTwitcastingUrl(pageUrl)) {
+        return false;
+    }
+    if (!expected) {
+        return true;
+    }
+    const pageUser = pageUrl ? extractScreenIdFromUrl(pageUrl) : null;
+    const canonicalUser = canonicalUrl ? extractScreenIdFromUrl(canonicalUrl) : null;
+
+    // 取得できた識別子が対象ユーザーと矛盾する場合は拒否（別ユーザー・ログイン・メンテ画面の除外）
+    if (broadcasterId && !screenIdMatches(broadcasterId, expected)) return false;
+    if (pageUrl && !screenIdMatches(pageUser, expected)) return false;
+    if (canonicalUrl && canonicalUser && !screenIdMatches(canonicalUser, expected)) return false;
+
+    return (
+        screenIdMatches(broadcasterId, expected) ||
+        screenIdMatches(pageUser, expected) ||
+        screenIdMatches(canonicalUser, expected)
+    );
 }
 
 function sanitizeTitle(raw, maxLen = BROWSER_TITLE_MAX_LEN) {
@@ -235,38 +324,88 @@ function sanitizeThumbnailUrl(raw) {
 }
 
 // ブラウザから取得した DOM 情報・URL を private / public / offline / unknown に分類する。
-// 合言葉判定（isPrivate && isLiveBadge）は公開判定に優先し、タイトル・ID は一切返さない。
+// - 合言葉判定（isPrivate && (isLiveBadge || isOnLive === true)）は公開判定に優先し、タイトル・ID・サムネイルを一切返さない。
+// - offline は対象ユーザーのページで body[data-is-onlive="false"] かつ !isLiveBadge を積極的に確認できた場合のみ返す（B2）。
+// - public は対象ユーザー確認 + body[data-is-onlive="true"] + 公開プレイヤー存在 + 非限定/非合言葉ゲート + 正の数字 movie ID の全てを満たす場合のみ返す（B1/NB1/NB5）。
+// - 上記いずれにも確証が持てないページは fail-closed で unknown を返し、lastLiveStatus を消さず通知もしない。
 function parseBrowserSnapshot(snapshot = {}) {
-    const isPrivate = Boolean(snapshot.isPrivate);
-    const isLiveBadge = Boolean(snapshot.isLiveBadge);
-    if (isPrivate && isLiveBadge) {
-        return { status: 'private' };
-    }
-    if (!isLiveBadge) {
-        return { status: 'offline' };
-    }
-    const movieId =
-        extractMovieIdFromUrl(snapshot.pageUrl) ||
-        extractMovieIdFromUrl(snapshot.canonicalUrl) ||
-        extractMovieIdFromUrl(snapshot.ogUrl);
-    if (!movieId) {
+    const pageUrl = typeof snapshot.pageUrl === 'string' ? snapshot.pageUrl : null;
+    if (!verifyTargetUser(snapshot)) {
         return {
             status: 'unknown',
-            reason: 'missing_or_invalid_movie_id',
-            pageUrl: typeof snapshot.pageUrl === 'string' ? snapshot.pageUrl : null,
+            reason: 'unexpected_page_or_user',
+            pageUrl,
         };
     }
+
+    const isPrivate = Boolean(snapshot.isPrivate);
+    const isLiveBadge = Boolean(snapshot.isLiveBadge);
+    const isOnLive = snapshot.isOnLive === true ? true : (snapshot.isOnLive === false ? false : null);
+
+    if (isPrivate && (isLiveBadge || isOnLive === true)) {
+        return { status: 'private' };
+    }
+
+    if (isOnLive === false && !isLiveBadge) {
+        return { status: 'offline' };
+    }
+
+    if (isOnLive === true || isLiveBadge) {
+        const hasEmptyState = Boolean(snapshot.hasEmptyState);
+        const hasPasswordGate = Boolean(snapshot.hasPasswordGate);
+        const hasScopeRestriction = Boolean(typeof snapshot.scopeText === 'string' && snapshot.scopeText.trim());
+        if (hasEmptyState || hasPasswordGate || hasScopeRestriction) {
+            return {
+                status: 'unknown',
+                reason: 'restricted_or_private_live',
+                pageUrl,
+            };
+        }
+
+        const hasPublicPlayer = Boolean(snapshot.hasPublicPlayer);
+        if (isOnLive !== true || !hasPublicPlayer) {
+            return {
+                status: 'unknown',
+                reason: 'unconfirmed_public_player',
+                pageUrl,
+            };
+        }
+
+        const domMovieOwnerOk =
+            !snapshot.domMovieOwnerId ||
+            !snapshot.screenId ||
+            screenIdMatches(snapshot.domMovieOwnerId, snapshot.screenId);
+        const domMovieId = domMovieOwnerOk ? extractPositiveMovieId(snapshot.domMovieId) : null;
+        const movieId =
+            domMovieId ||
+            extractMovieIdFromUrl(snapshot.pageUrl, snapshot.screenId) ||
+            extractMovieIdFromUrl(snapshot.canonicalUrl, snapshot.screenId) ||
+            extractMovieIdFromUrl(snapshot.ogUrl, snapshot.screenId);
+        if (!movieId) {
+            return {
+                status: 'unknown',
+                reason: 'missing_or_invalid_movie_id',
+                pageUrl,
+            };
+        }
+        return {
+            status: 'public',
+            movieId,
+            title: extractBrowserTitle(snapshot),
+            thumbnailUrl: sanitizeThumbnailUrl(snapshot.ogImage),
+        };
+    }
+
     return {
-        status: 'public',
-        movieId,
-        title: extractBrowserTitle(snapshot),
-        thumbnailUrl: sanitizeThumbnailUrl(snapshot.ogImage),
+        status: 'unknown',
+        reason: 'missing_onlive_state',
+        pageUrl,
     };
 }
 
 // checkPrivateLive の返り値（構造化オブジェクト／後方互換の boolean）を正規化する。
 // 旧 boolean false は「合言葉ライブではない」のみを示すため not_private とし、
-// live バッジなし確定の offline とは区別する。
+// 配信終了を積極確認した offline とは区別する。
 function normalizeBrowserCheckResult(raw) {
     if (raw === true) return { status: 'private' };
     if (raw === false) return { status: 'not_private' };
@@ -275,8 +414,8 @@ function normalizeBrowserCheckResult(raw) {
     if (raw.status === 'offline') return { status: 'offline' };
     if (raw.status === 'not_private') return { status: 'not_private' };
     if (raw.status === 'public') {
-        const movieId = normalizeMovieId(raw.movieId);
-        if (!movieId || !/^\d+$/.test(movieId)) {
+        const movieId = extractPositiveMovieId(raw.movieId);
+        if (!movieId) {
             return {
                 status: 'unknown',
                 reason: 'missing_or_invalid_movie_id',
@@ -490,17 +629,61 @@ const browser = await getSharedBrowser({
         
         // 高速リトライは DS-Lite ポート消費・接続試行増加の原因になるため行わない。
         // 失敗時の再試行間隔は checkLiveStatus 側のバックオフ（60秒以上〜300秒上限）で制御する。
-        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        if (!response) {
+            throw new Error('TwitCasting browser check received no HTTP response');
+        }
+        const httpStatus = typeof response.status === 'function' ? response.status() : null;
+        if (httpStatus !== null && (httpStatus < 200 || httpStatus >= 300)) {
+            const err = new Error(`TwitCasting browser check HTTP ${httpStatus}`);
+            err.status = httpStatus;
+            throw err;
+        }
         await new Promise(r => setTimeout(r, 2000));
 
         const dom = await page.evaluate(() => {
-            const emptyTexts = Array.from(document.querySelectorAll('.tw-empty-state-text'));
-            const isPrivate = emptyTexts.some(el => (el.textContent || '').includes('合言葉'));
+            const emptyTexts = Array.from(document.querySelectorAll('.tw-empty-state-text'))
+                .map(el => (el.textContent || '').trim())
+                .filter(Boolean);
+            const isPrivate = emptyTexts.some(t => t.includes('合言葉'));
+            const hasEmptyState = emptyTexts.length > 0;
+            // .tw-movie-thumbnail-badge は配信中でないページにも他配信の live バッジが出るため広げない
             const isLiveBadge = Boolean(document.querySelector('.tw-movie-thumbnail2-badge[data-status="live"]'));
+            const rawOnLive = document.body ? document.body.getAttribute('data-is-onlive') : null;
+            const isOnLive = rawOnLive === 'true' ? true : (rawOnLive === 'false' ? false : null);
+
             const readAttr = (selector, attr) => {
                 const el = document.querySelector(selector);
                 return el ? el.getAttribute(attr) : null;
             };
+
+            const movieCandidates = Array.from(document.querySelectorAll(
+                '#player [data-movie-id], .tw-player-wrapper [data-movie-id], .tw-player [data-movie-id], #comment-list-app[data-movie-id]'
+            ));
+            const playerMovieEl =
+                movieCandidates.find(el => /^[1-9]\d*$/.test((el.getAttribute('data-movie-id') || '').trim())) ||
+                movieCandidates[0] ||
+                null;
+            const commentApp = document.querySelector('#comment-list-app');
+            const domMovieId = playerMovieEl ? playerMovieEl.getAttribute('data-movie-id') : null;
+            const domMovieOwnerId = playerMovieEl
+                ? (playerMovieEl.getAttribute('data-broadcaster-id') || playerMovieEl.getAttribute('data-user-id') || null)
+                : null;
+            const broadcasterId =
+                (commentApp && (commentApp.getAttribute('data-broadcaster-id') || commentApp.getAttribute('data-broadcaster-screen-name'))) ||
+                domMovieOwnerId ||
+                readAttr('meta[name="twitter:creator"]', 'content') ||
+                null;
+
+            const hasPublicPlayer = Boolean(
+                document.querySelector('.tw-player-wrapper #player, .tw-player__body #player, .tw-player video, #player video')
+            );
+            const hasPasswordGate = Boolean(
+                document.querySelector('input[type="password"], input[name="password"], input[name="passcode"]')
+            ) || Boolean(commentApp && (commentApp.getAttribute('data-passcode') || '').trim());
+            const scopeEl = document.querySelector('#tw-player-page-title-scope');
+            const scopeText = scopeEl && scopeEl.textContent ? scopeEl.textContent.trim() : '';
+
             const headingSelectors = [
                 '#player-title',
                 '.tw-player-page-title-title h2',
@@ -518,7 +701,15 @@ const browser = await getSharedBrowser({
             }
             return {
                 isPrivate,
+                hasEmptyState,
                 isLiveBadge,
+                isOnLive,
+                domMovieId,
+                domMovieOwnerId,
+                broadcasterId,
+                hasPublicPlayer,
+                hasPasswordGate,
+                scopeText,
                 canonicalUrl: readAttr('link[rel="canonical"]', 'href'),
                 ogUrl: readAttr('meta[property="og:url"]', 'content'),
                 ogTitle: readAttr('meta[property="og:title"]', 'content'),
@@ -531,7 +722,7 @@ const browser = await getSharedBrowser({
             };
         });
 
-        return parseBrowserSnapshot({ ...dom, pageUrl: page.url() });
+        return parseBrowserSnapshot({ ...dom, pageUrl: page.url(), screenId });
     } finally { 
         // ブラウザは閉じず、ページだけ閉じる
         if (page) {
@@ -582,11 +773,14 @@ function startWatcher(screenId, intervalMs=CHECK_INTERVAL_MS, onError = null, on
         if (running) return;
         running = true;
         try {
-            await checkLiveStatus(screenId);
+            const liveId = await checkLiveStatus(screenId);
             const errMsgs = [dueApiErrorMessage(), dueBrowserErrorMessage()].filter(Boolean);
             if (errMsgs.length > 0) {
                 safeCall('onError', onError, errMsgs.join('\n'));
-            } else if (!getApiErrorState(screenId) && !getBrowserErrorState(screenId)) {
+            } else if (!getApiErrorState(screenId) && (!getBrowserErrorState(screenId) || liveId !== null)) {
+                // NB2: API 正常で公開ライブを追跡中はブラウザチェックを走らせないため、
+                // 古いブラウザエラー状態だけで監視表示が error 固定にならないよう復旧扱いにする
+                // （browserErrorState のバックオフ時刻自体は消さずに維持する）。
                 safeCall('onRecovery', onRecovery);
             }
         } catch (e) {
@@ -813,8 +1007,17 @@ async function checkLiveStatus(screenId){
             return prevLiveId;
         }
 
-        if (browserResult && browserResult.status === 'unknown' && browserRan) {
-            console.warn(`[${screenId}] TwitCasting browser check saw live badge without valid numeric movie ID (url=${browserResult.pageUrl || 'unknown'}) — skipping public fallback notification`);
+        if (browserRan) {
+            if (browserResult && browserResult.status === 'unknown') {
+                const reason = browserResult.reason || 'unknown';
+                const uLog = noteBrowserUnknownLog(screenId, reason, Date.now());
+                if (uLog.shouldLog) {
+                    const suppressed = uLog.suppressedForLog ? `, suppressed ${uLog.suppressedForLog} logs` : '';
+                    console.warn(`[${screenId}] TwitCasting browser check returned unknown (${reason}, url=${browserResult.pageUrl || 'unknown'}${suppressed}) — skipping public fallback notification and preserving state`);
+                }
+            } else {
+                noteBrowserUnknownLog(screenId, null);
+            }
         }
 
         // 終了判定:
@@ -859,6 +1062,7 @@ module.exports = {
         API_BACKOFF_MAX_MS,
         API_ERROR_LOG_INTERVAL_MS,
         noteBrowserCheckResult,
+        noteBrowserUnknownLog,
         browserCheckBackoffDelayMs,
         getBrowserErrorState,
         BROWSER_CHECK_MIN_BACKOFF_MS,
@@ -868,7 +1072,10 @@ module.exports = {
         parseBrowserSnapshot,
         normalizeBrowserCheckResult,
         normalizeMovieId,
+        extractPositiveMovieId,
+        extractScreenIdFromUrl,
         extractMovieIdFromUrl,
+        verifyTargetUser,
         sanitizeTitle,
         sanitizeThumbnailUrl,
         getLastLiveStatus: (screenId) => lastLiveStatus.get(screenId) ?? null,
