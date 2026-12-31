@@ -203,6 +203,22 @@
   transform: scale(1.05);
 }
 
+/* 保存先のファイルを出せないとき */
+.media-unavailable {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #ddd;
+  font-size: 0.75rem;
+}
+
+.media-unavailable i {
+  font-size: 1.4rem;
+}
+
 /* 動画バッジ */
 .media-card-thumb .video-badge {
   position: absolute;

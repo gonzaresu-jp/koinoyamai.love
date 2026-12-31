@@ -132,7 +132,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `bilibili-wbi.js` | bilibili WBI 署名（nav から img/sub_key → mixin_key・`w_rid` 付与。-352 時 1 回リトライ。dynamic 専用、live は未使用） |
 | `ytcommunity.js` | YouTube コミュニティ投稿監視 |
 | `gipt.js` | gipt（チケット等）監視 |
-| `twitter-media-saver.js` | Twitter メディア保存 |
+| `twitter-media-saver.js` | Twitter メディア保存（既定の保存先は専用ディスク `/mnt/hs-ssd/twitter-mai`。未マウントのまま保存するとエラーログを出す） |
 | `tweet-analyzer.js` | Gemini でツイート解析（予定抽出）。`services/ai-client` 使用。AI 全体像は `docs/AI-PIPELINE.md` |
 
 **`src/core/`**（ルート／他層から共有されるコア）
@@ -173,7 +173,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `subscriptions.js` | プラットフォーム購読設定、VAPID 公開鍵、テスト送信 |
 | `system.js` | `/api/system-info`（公開・リソースのみ） |
 | `roadmap.js` | `GET /api/roadmap`（公開・認証不要）。GitHub issue のラベル `roadmap` を 1 時間キャッシュで返す。失敗時は直前の `data/roadmap-cache.json`（Git 管理外）。トークンは `ROADMAP_GITHUB_TOKEN` または `GITHUB_TOKEN`（ブラウザへ出さない）。本体は `services/roadmap.js` |
-| `twitter-media.js` | `/api/twitter-media*`（一覧〔`type`・本文 `q`・年月 `month=YYYY-MM`（日本時間）で絞り込み〕・`/months`・`/file/:id` ともにメイン `@koinoya_mai` に厳格限定） |
+| `twitter-media.js` | `/api/twitter-media*`（一覧〔`type`・本文 `q`・年月 `month=YYYY-MM`（日本時間）で絞り込み〕・`/months`・`/file/:id` ともにメイン `@koinoya_mai` に厳格限定。保存先に無い画像は X の元画像（twimg.com のみ）へ 302 で転送し、一覧の `available` で表示できるかを返す） |
 | `user-auth.js` | `/auth/google|discord`(OAuth), `/auth/token-exchange`, `/auth/logout` |
 | `user-profile.js` | `/api/user/me|oshi|notification-settings|devices|link-subscription` |
 | `user-schedules.js` | `/api/user/schedules*` |

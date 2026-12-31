@@ -180,6 +180,47 @@ module.exports = {
         `main=${mainRes.status}, sub=${subRes.status}`
       );
 
+      // 1b. 保存先に無い画像は X の元画像へ転送し、動画・許可外ホストは 404（#344）
+      {
+        const insert = rawDb.prepare(`
+          INSERT INTO twitter_media (tweet_id, username, media_type, original_url, local_path, file_size, tweet_text)
+          VALUES (?, 'koinoya_mai', ?, ?, ?, 4, '欠損')
+        `);
+        const gone = "/nonexistent-media-dir/x.jpg";
+        const original = "https://pbs.twimg.com/media/AbC?format=jpg&name=orig";
+        const idOf = (...args) => Number(insert.run(...args).lastInsertRowid);
+        const imageId = idOf("1600000000000000001", "image", original, gone);
+        const videoId = idOf("1600000000000000002", "video", "https://x.com/koinoya_mai/status/1600000000000000002#a.mp4", gone);
+        const evilId = idOf("1600000000000000003", "image", "https://evil-twimg.com/a.jpg", gone);
+        const get = (id) => fetch(`http://127.0.0.1:${port}/api/twitter-media/file/${id}`, { redirect: "manual" });
+        const [image, video, evil] = await Promise.all([get(imageId), get(videoId), get(evilId)]);
+        ok(
+          "GET /api/twitter-media/file/:id は保存先に無い画像を X の元画像へ転送し、動画と許可外ホストは 404 にする",
+          image.status === 302 && image.headers.get("location") === original && image.headers.get("cache-control") === "no-store"
+            && video.status === 404 && evil.status === 404 && !evil.headers.get("location"),
+          JSON.stringify({ image: image.status, location: image.headers.get("location"), video: video.status, evil: evil.status })
+        );
+        const { media } = await (await fetch(`http://127.0.0.1:${port}/api/twitter-media?q=${encodeURIComponent("欠損")}`)).json();
+        const availableOf = (id) => media.find((m) => m.id === id)?.available;
+        const { media: all } = await (await fetch(`http://127.0.0.1:${port}/api/twitter-media`)).json();
+        ok(
+          "GET /api/twitter-media は表示できるメディアかどうかを available で返し、保存先のパスは返さない",
+          availableOf(imageId) === true && availableOf(videoId) === false && availableOf(evilId) === false
+            && all.find((m) => m.id === 1)?.available === true && !JSON.stringify(all).includes("nonexistent-media-dir"),
+          JSON.stringify(media)
+        );
+        rawDb.prepare("DELETE FROM twitter_media WHERE tweet_id LIKE '16%'").run();
+
+        const { isMediaDirUnmounted } = require(path.join(projectDir, "src", "scrapers", "twitter-media-saver.js"));
+        const statOf = (devs) => (p) => { if (!(p in devs)) throw new Error("ENOENT"); return { dev: devs[p] }; };
+        ok(
+          "twitter-media-saver: 保存先の専用ディスクが未マウントなら検出する",
+          isMediaDirUnmounted("/mnt/ssd/media", statOf({ "/": 1, "/mnt": 1, "/mnt/ssd": 1 })) === true
+            && isMediaDirUnmounted("/mnt/ssd/media", statOf({ "/": 1, "/mnt": 1, "/mnt/ssd": 2 })) === false
+            && isMediaDirUnmounted("/srv/media", statOf({ "/": 1, "/srv": 1 })) === false
+        );
+      }
+
       // 2. tools/list に get_tweets が含まれ outputSchema と _meta.ui を持つこと
       const listJson = await callMcp("tools/list", {});
       const getTweetsTool = (listJson?.result?.tools || []).find((t) => t.name === "get_tweets");

@@ -81,6 +81,11 @@
         document.getElementById('stat-size').textContent = formatSize(stats.total_size || 0);
       }
 
+      /** 保存先のファイルを今は出せないときの案内（壊れた画像アイコンの代わり） */
+      function unavailableHtml(isVideo) {
+        return `<div class="media-unavailable"><i class="fa-regular ${isVideo ? 'fa-file-video' : 'fa-image'}" aria-hidden="true"></i><span>${isVideo ? '動画' : '画像'}を表示できません</span></div>`;
+      }
+
       function renderCard(item, index) {
         const isVideo = item.media_type === 'video';
         const safeFileUrl = toSafeHttpUrl(item.file_url);
@@ -93,7 +98,9 @@
         card.dataset.fileUrl = safeFileUrl;
         card.dataset.tweetUrl = safeTweetUrl;
 
-        const thumbHtml = safeFileUrl
+        const thumbHtml = item.available === false
+          ? unavailableHtml(isVideo)
+          : safeFileUrl
           ? (isVideo
               ? `<video src="${escapeHtml(safeFileUrl)}" preload="metadata" muted></video>
              <div class="video-badge"><i class="fa-solid fa-play"></i> 動画</div>`
@@ -112,7 +119,11 @@
         `;
 
         const thumbEl = card.querySelector('.media-card-thumb');
-        if (thumbEl && safeFileUrl) thumbEl.style.setProperty('--bg-url', toSafeCssUrl(safeFileUrl));
+        thumbEl?.querySelector('img, video')?.addEventListener('error', () => {
+          thumbEl.style.removeProperty('--bg-url');
+          thumbEl.innerHTML = unavailableHtml(isVideo);
+        }, { once: true });
+        if (thumbEl && safeFileUrl && item.available !== false) thumbEl.style.setProperty('--bg-url', toSafeCssUrl(safeFileUrl));
         card.setAttribute('role', 'button');
         card.tabIndex = 0;
         card.setAttribute('aria-label', `${isVideo ? '動画' : '画像'}を拡大表示: ${(item.tweet_text || '恋乃夜まい メディア').slice(0, 80)}`);
@@ -480,20 +491,21 @@
         lightboxContent.style.maxWidth = maxW + 'px';
         lightboxContent.style.maxHeight = maxH + 'px';
         let html = '';
-        if (safeFileUrl) {
+        const available = item.available !== false;
+        if (safeFileUrl && available) {
           if (isVideo) {
             html = `<video src="${escapeHtml(safeFileUrl)}" controls autoplay></video>`;
           } else {
             html = `<img src="${escapeHtml(safeFileUrl)}" alt="${altText}">`;
           }
         } else {
-          html = '<div class="lightbox-error">メディアを読み込めませんでした</div>';
+          html = '<div class="lightbox-error">保存したファイルを今は表示できません。下のリンクから元のツイートで見られることがあります。</div>';
         }
         html += `
           <div class="media-lightbox-actions">
             <span class="media-lightbox-count">${index + 1}${hasMore ? '' : ` / ${items.length}`}</span>
             ${safeTweetUrl ? `<a href="${escapeHtml(safeTweetUrl)}" target="_blank" rel="noopener"><i class="fa-brands fa-x-twitter"></i> ツイートを見る</a>` : ''}
-            ${safeFileUrl ? `<a href="${escapeHtml(safeFileUrl)}" download><i class="fa-solid fa-download"></i> ダウンロード</a>` : ''}
+            ${safeFileUrl && available ? `<a href="${escapeHtml(safeFileUrl)}" download><i class="fa-solid fa-download"></i> ダウンロード</a>` : ''}
           </div>
         `;
         lightboxContent.innerHTML = html;
