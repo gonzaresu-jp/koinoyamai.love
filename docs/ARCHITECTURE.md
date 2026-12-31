@@ -175,7 +175,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `roadmap.js` | `GET /api/roadmap`（公開・認証不要）。GitHub issue のラベル `roadmap` を 1 時間キャッシュで返す。失敗時は直前の `data/roadmap-cache.json`（Git 管理外）。トークンは `ROADMAP_GITHUB_TOKEN` または `GITHUB_TOKEN`（ブラウザへ出さない）。本体は `services/roadmap.js` |
 | `twitter-media.js` | `/api/twitter-media*`（一覧〔`type`・本文 `q`・年月 `month=YYYY-MM`（日本時間）で絞り込み〕・`/months`・`/file/:id` ともにメイン `@koinoya_mai` に厳格限定。保存先に無い画像は X の元画像（twimg.com のみ）へ 302 で転送し、一覧の `available` で表示できるかを返す） |
 | `user-auth.js` | `/auth/google|discord`(OAuth), `/auth/token-exchange`, `/auth/logout` |
-| `user-profile.js` | `/api/user/me|oshi|notification-settings|devices|link-subscription` |
+| `user-profile.js` | `/api/user/me|oshi|notification-settings|devices|link-subscription`。`notification-settings` は GET が `clientId` の端末（自分に紐付くもの）の送信用設定を優先して返し、PUT は送られた項目だけを自分の全 Web 端末に反映する |
 | `user-schedules.js` | `/api/user/schedules*` |
 | `user-internal.js` | `/api/internal/events/{create,find-duplicate,update}` |
 | `user-helpers.js` | 共有ヘルパー（登録なし） |
@@ -237,12 +237,13 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `pages/*.html` → `*.html` | **静的ページの元ファイルと生成物（脱 PHP 移行中）**。下の「静的ページ生成」を参照。**静的化済み（.php は削除済み）**: info（案内）/ future（将来。本文は `GET /api/roadmap`。GitHub の `roadmap` ラベル）/ status（稼働状況。`/api/system-info` 利用）/ test（通知テスト）/ twitter-media（Twitter メディア）/ wave（「揺れるまいちゃん」PixiJS）/ guide（使い方・FAQ）/ wiki / logs（更新履歴。データは `updatelogs.json`）/ download（アプリ配布。Android の版・更新内容・サイズは `dl/android.json`、Windows は Microsoft Store 配布で版表示のみ csproj 由来。リリース時に `sizeBytes` も更新して `npm run build`。`docs/agents/10-apps.md`）/ privacy（プライバシーポリシー。取得情報・利用目的・外部送信先・Cookie・削除方法）。**実行時ページ**（下記）: index（トップ）/ archive（配信アーカイブ）。**PHP のまま残っているもの**: 共通部品（`header.php` / `footer.php` は render-pages が部品として読む）。**編集は `pages/` 側**（生成物は直接編集しない） |
 | `pages/recap.html` → `recap.html` | **1 年のまとめ**（`/recap/` と `/recap/<年>/`。nginx は同じ `recap.html` を返し、年は `js/recap.js` が URL から読む）。データは `GET /api/recap/<年>`（`services/year-recap.js`。アーカイブのスナップショット＋通知の記録＋流行語＋通知を受け取っている端末数）。その年の間は 10 分キャッシュで毎回最新、年が明けたら `final: true` で確定。年ごとの作業は不要。「画像で保存」は Canvas で 1080×1350 の PNG を描く（外部ライブラリなし） |
 | `_domain.php` | ドメインの単一ソース（`Host` / `X-Forwarded-Proto` から導出する `$domain`） |
+| `js/auth-settings-bridge.js` | ログイン中の通知設定をアカウントと同期（`js/main.js` から import し全ページで動く）。変えた項目だけを送り、届かなかった分は localStorage `accountSettingsPending` に最長 1 日残して送り直す。設定の読み書きは `settingsService.js` の `withSettingsLock`（Web Locks でタブ間も排他）の中で行う |
 | `ios-helper.js` | iOS の PWA 判定と「ホーム画面に追加」案内。**`window.iosHelper` として公開**し、`js/main.js` が通知トグル時に参照（未参照だと iPhone で登録が無言失敗する） |
 | `admin.html` / `chat.html` / `compare.html` | 管理/チャット/比較の各画面 |
 | `js/` | 画面別 JS。`index-*`, `admin-*`, `wave-*`, `header-auth.js`, `header-jst.js`, `header-app-info.js`, `pushService.js`, `palette.js` 等 |
 | `css/`, `style.css`, `sp.css` | スタイル。`css/header.css` は非 minify で `?v=filemtime` 読込 |
 | `data/` / `dl/` / `dist/` / `fontawesome-free-*` | データ・配布物・生成物 |
-| `service-worker.js` | 実SW（PWA・push 受信。v3.72） |
+| `service-worker.js` | 実SW（PWA・push 受信。v3.76）。通知タップでは、`NAVIGATE_PING` に応えたタブ（`main.js` が動いているページ）だけを遷移させ、無ければ新しいタブで開く |
 | `firebase-messaging-sw.js` | FCM バックグラウンド通知用SW（サイトルート `/firebase-messaging-sw.js` に置く）。**現在 apps 側は `/service-worker.js` を登録しており、この SW は未登録・未使用**（2026-10-20 追跡漏れの発見時に git 追跡対象へ） |
 | `manifest.json` | PWA manifest |
 | `mai-room/` | **まいちゃんのお部屋**（`/mai-room/`。ブラウザで歩ける 3D の部屋。three.js）。別リポジトリ `koinoyamai-web`（非公開）で組み立てた**生成物**なので直接編集しない（写し方と権利は `webui/mai-room/README.md`）。3Dデータの鍵だけ `/api/mai-room/*` から受け取る（まいちゃんのデータは `private/mai-room/`、Git 管理外）。nginx の専用 location も無い（`location` 共通の `index index.html` で配信）。本番 CSP のまま動く。3Dデータ（`models/`）は Git に入れず（`.gitignore`）、サーバーへ直接置く。無いとお部屋は開けない。モデル等のデータは MIT License の対象外。専用の `app.webmanifest`（scope は `/mai-room/`）を持つ |

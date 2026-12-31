@@ -49,6 +49,7 @@ function createSwSandbox(projectDir, { cache, fetchImpl } = {}) {
     },
     setTimeout,
     clearTimeout,
+    MessageChannel,
     __now: 1000000,
   };
   sandbox.self = {
@@ -196,8 +197,10 @@ function createPlatformSettingsEnv(projectDir, {
   initialLocalStorage = {},
   initialOn = {},
   loadAuthBridge = false,
+  sharedStorage = null, // 別タブ・再読み込みを再現するとき、前の env の storage を渡す
+  locks = null,
 } = {}) {
-  const storage = new Map(Object.entries(initialLocalStorage));
+  const storage = sharedStorage || new Map(Object.entries(initialLocalStorage));
   const localStorage = {
     getItem: (k) => (storage.has(k) ? storage.get(k) : null),
     setItem: (k, v) => { storage.set(k, String(v)); },
@@ -357,6 +360,7 @@ function createPlatformSettingsEnv(projectDir, {
   };
   if (androidApp) sandbox.MaiApp = androidApp;
   if (authUser !== null) sandbox.__authUser = authUser;
+  if (locks) sandbox.navigator.locks = locks;
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
@@ -373,11 +377,12 @@ function createPlatformSettingsEnv(projectDir, {
     `(function(){ const { API, getClientId, fetchWithTimeout, mergeSettings } = globalThis.__config;\n${stripEsmSyntax(settingsCode, [
       "PLATFORM_SETTING_KEYS", "hasEnabledPlatformSetting", "getPlatformSettings",
       "savePlatformSettings", "applySettingsToUI", "loadPlatformSettingsUI", "fetchPlatformSettingsFromServer",
+      "withSettingsLock", "applyStoredSettingsToUI",
     ])}\n})()`,
     sandbox
   );
   sandbox.__ui = vm.runInContext(
-    `(function(){ const { getPlatformSettings, savePlatformSettings, applySettingsToUI, loadPlatformSettingsUI, fetchPlatformSettingsFromServer, hasEnabledPlatformSetting } = globalThis.__settings;\n${stripEsmSyntax(uiCode, [
+    `(function(){ const { getPlatformSettings, savePlatformSettings, applySettingsToUI, loadPlatformSettingsUI, fetchPlatformSettingsFromServer, hasEnabledPlatformSetting, withSettingsLock, applyStoredSettingsToUI } = globalThis.__settings;\n${stripEsmSyntax(uiCode, [
       "initPlatformSettingsUI", "updateToggleImage", "updatePlatformSettingsVisibility",
     ])}\n})()`,
     sandbox
@@ -386,8 +391,9 @@ function createPlatformSettingsEnv(projectDir, {
   sandbox.__ui.initPlatformSettingsUI(toggleNotify);
 
   if (loadAuthBridge) {
+    const bridgeCode = fs.readFileSync(path.join(projectDir, "webui", "js", "auth-settings-bridge.js"), "utf8");
     vm.runInContext(
-      fs.readFileSync(path.join(projectDir, "webui", "js", "auth-settings-bridge.js"), "utf8"),
+      `(function(){ const { withSettingsLock } = globalThis.__settings;\n${stripEsmSyntax(bridgeCode, [])}\n})()`,
       sandbox
     );
   }
@@ -419,6 +425,10 @@ function deferred() {
 }
 
 module.exports = {
+  createPlatformSettingsEnv,
+  createSwSandbox,
+  clickNotification,
+  stripEsmSyntax,
   id: 51,
   async run(ctx) {
     const { ok, projectDir } = ctx;

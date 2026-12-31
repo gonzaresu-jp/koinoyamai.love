@@ -1,6 +1,6 @@
 // subscriberService.js - 購読者名管理（統合API版）
-import { API, getClientId } from './config.js';
-import { getPlatformSettings } from './settingsService.js?v=20261228a';
+import { API, getClientId, fetchWithTimeout } from './config.js';
+import { getPlatformSettings, withSettingsLock } from './settingsService.js?v=20261231a';
 
 export async function saveNameToServer(clientId, name) {
   if (!clientId) {
@@ -29,8 +29,6 @@ export async function saveNameToServer(clientId, name) {
     }
   }
 
-  const platformSettings = getPlatformSettings();
-
   try {
     const res = await fetch('/api/save-name', {
       method: 'POST',
@@ -54,17 +52,19 @@ export async function saveNameToServer(clientId, name) {
   }
 
   try {
-    const body = {
-      clientId: clientId,
-      name: name,
-      subscription: sub,
-      settings: platformSettings
-    };
-    console.log('[saveNameToServer] フォールバックで/api/save-platform-settings POST', body);
-    const res2 = await fetch(API.SAVE_SETTINGS, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+    const res2 = await withSettingsLock(() => {
+      const body = {
+        clientId: clientId,
+        name: name,
+        subscription: sub,
+        settings: getPlatformSettings()
+      };
+      console.log('[saveNameToServer] フォールバックで/api/save-platform-settings POST');
+      return fetchWithTimeout(API.SAVE_SETTINGS, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }, 15000);
     });
     console.log('[saveNameToServer] /api/save-platform-settings HTTP', res2.status);
     const text2 = await res2.text();

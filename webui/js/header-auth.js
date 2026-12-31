@@ -34,6 +34,8 @@
 
                 // 401 = 未ログイン（正常ケース）。throwせず下のcatchに流してログイン前表示へ
                 if (!res.ok) {
+                    // 5xx などは「未ログイン」ではなく確認できていないだけ（auth-settings-bridge.js が区別に使う）
+                    window.__authCheckFailed = res.status !== 401 && res.status !== 404;
                     window.__authUser = null;
                     chip.style.display = 'none';
                     loginBtn.style.display = 'flex';
@@ -96,6 +98,7 @@
                 loginCta.style.display = 'block';
                 loading.style.display = 'none';
 
+                window.__authCheckFailed = true;
                 window.__authUser = null;
             }
         }

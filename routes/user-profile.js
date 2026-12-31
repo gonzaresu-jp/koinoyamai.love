@@ -7,6 +7,16 @@ const { dbGet, dbRun, dbAll, mergeSettings, DEFAULT_PLATFORM_SETTINGS, migrateSu
 //  自分のアカウントへ付け替えたり、その設定を読み書きしたりできないようにする。
 //  （未紐付けの匿名購読は従来どおり client_id が持ち主の証明＝匿名 API と同じ扱い）
 
+/** ログイン中のユーザーに紐付いた端末について、通知の送信に使われる設定行を返す（Web / Android アプリ） */
+async function getOwnDeviceSettings(db, clientId, userId) {
+  if (typeof clientId !== 'string' || !clientId) return null;
+  const web = await dbGet(db,
+    'SELECT s.settings_json FROM subscriptions s JOIN user_subscriptions us ON us.client_id = s.client_id WHERE s.client_id = ? AND us.user_id = ?',
+    [clientId, userId]);
+  if (web) return web;
+  return dbGet(db, 'SELECT settings_json FROM android_devices WHERE client_id = ? AND user_id = ?', [clientId, userId]).catch(() => null);
+}
+
 function register(app, db) {
   app.get('/api/user/me', auth.requireAuth, async (req, res) => {
     try {
@@ -38,9 +48,12 @@ function register(app, db) {
 
   app.get('/api/user/notification-settings', auth.requireAuth, async (req, res) => {
     try {
-      const row = await dbGet(db, 'SELECT settings_json FROM user_subscriptions WHERE user_id = ? LIMIT 1', [req.userId]);
-      if (row) return res.json(mergeSettings(row.settings_json));
       const clientId = req.query.clientId;
+      // この端末の行があれば、それを返す。別の端末の行を返すと「画面は OFF なのに通知が届く」表示になる（#341）
+      const own = await getOwnDeviceSettings(db, clientId, req.userId);
+      if (own) return res.json(mergeSettings(own.settings_json));
+      const row = await dbGet(db, 'SELECT settings_json FROM user_subscriptions WHERE user_id = ? ORDER BY id LIMIT 1', [req.userId]);
+      if (row) return res.json(mergeSettings(row.settings_json));
       if (clientId && !(await isClientOwnedByOtherUser(db, clientId, req.userId))) {
         const anonRow = await dbGet(db, 'SELECT settings_json FROM subscriptions WHERE client_id = ?', [clientId]);
         if (anonRow) return res.json(mergeSettings(anonRow.settings_json));
@@ -60,7 +73,9 @@ function register(app, db) {
       const rows = await dbAll(db, 'SELECT id, client_id, settings_json FROM user_subscriptions WHERE user_id = ?', [req.userId]);
       if (rows.length > 0) {
         for (const row of rows) {
-          const current = mergeSettings(row.settings_json);
+          // 土台は送信に使われる端末行。user_subscriptions 側は端末での保存に追従しておらず、古いことがある
+          const device = await dbGet(db, 'SELECT settings_json FROM subscriptions WHERE client_id = ?', [row.client_id]);
+          const current = mergeSettings(device?.settings_json || row.settings_json);
           const merged = JSON.stringify({ ...current, ...filtered });
           await dbRun(db, 'UPDATE user_subscriptions SET settings_json = ? WHERE id = ?', [merged, row.id]);
           await dbRun(db, 'UPDATE subscriptions SET settings_json = ? WHERE client_id = ?', [merged, row.client_id]).catch(() => {});
@@ -69,12 +84,14 @@ function register(app, db) {
         return res.json({ success: true, settings: { ...finalSettings, ...filtered }, updated_devices: rows.length });
       } else {
         const clientId = req.query.clientId || req.body.clientId;
-        const json = JSON.stringify({ ...DEFAULT_PLATFORM_SETTINGS, ...filtered });
         if (clientId && await isClientOwnedByOtherUser(db, clientId, req.userId)) {
           return res.status(409).json({ error: 'This device is linked to another account' });
         }
-        if (clientId) await dbRun(db, 'UPDATE subscriptions SET settings_json = ? WHERE client_id = ?', [json, clientId]).catch(() => {});
-        return res.json({ success: true, settings: { ...DEFAULT_PLATFORM_SETTINGS, ...filtered }, updated_devices: 0, note: 'Saved to anonymous subscription. Will sync on next migration.' });
+        // 変えた項目だけが送られてくるので、ほかの項目は端末の今の値を残す
+        const device = clientId ? await dbGet(db, 'SELECT settings_json FROM subscriptions WHERE client_id = ?', [clientId]) : null;
+        const merged = { ...mergeSettings(device?.settings_json), ...filtered };
+        if (device) await dbRun(db, 'UPDATE subscriptions SET settings_json = ? WHERE client_id = ?', [JSON.stringify(merged), clientId]).catch(() => {});
+        return res.json({ success: true, settings: merged, updated_devices: 0, note: 'Saved to anonymous subscription. Will sync on next migration.' });
       }
     } catch (e) { res.status(500).json({ error: e.message }); }
   });

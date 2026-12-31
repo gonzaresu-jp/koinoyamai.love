@@ -1,5 +1,5 @@
 // filterService.js - ログフィルター管理（トグルスイッチ版）
-import { getPlatformSettings } from './settingsService.js?v=20261228a';
+import { getPlatformSettings } from './settingsService.js?v=20261231a';
 
 export function initLogFilterSettings($toggleNotify) {
   const syncInput = document.getElementById('filter-sync-notification');
