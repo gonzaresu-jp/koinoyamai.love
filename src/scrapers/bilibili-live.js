@@ -69,11 +69,24 @@ function apiClient(roomId) {
   };
 }
 
+// 風控・レート制限時は HTTP 200 のまま code が非 0（data は null）で返る。
+// これを「オフライン」と扱うと、配信中に状態が反転して次の正常応答で
+// 重複通知になるため、状態不明として例外にする。
 async function fetchLiveStatus(roomId) {
   const url = `https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo?room_id=${roomId}`;
   const res = await axios.get(url, { timeout: 10000, httpsAgent, headers: apiHeaders(roomId) });
-  const liveStatus = Number(res?.data?.data?.live_status || 0);
-  return liveStatus === 1;
+  const body = res?.data;
+  const liveStatus = body?.data?.live_status;
+  if (body?.code !== 0 || liveStatus === undefined || liveStatus === null) {
+    throw new Error(`getRoomPlayInfo rejected code=${body?.code}`);
+  }
+  return Number(liveStatus) === 1;
+}
+
+// host_list の要素が接続先として使えるか（欠落要素から不正な URL を作らない）。
+function isValidDanmuHost(h) {
+  return typeof h?.host === 'string' && h.host.trim() !== ''
+    && Number.isInteger(h.wss_port) && h.wss_port > 0;
 }
 
 // 弾幕 WS の接続先と認証トークンを取得する。
@@ -87,10 +100,15 @@ async function fetchDanmuInfo(roomId, hostIndex = 0) {
     { id: roomId, type: 0 },
   );
   const body = res.data || {};
-  const hosts = body.data?.host_list || [];
+  const hostList = body.data?.host_list;
+  // 一部の要素だけが壊れている場合は、残りの正常な host で接続を続ける
+  const hosts = Array.isArray(hostList) ? hostList.filter(isValidDanmuHost) : [];
   const token = body.data?.token;
-  if (body.code !== 0 || !token || hosts.length === 0) {
+  if (body.code !== 0 || !token) {
     throw new Error(`getDanmuInfo rejected code=${body.code}`);
+  }
+  if (hosts.length === 0) {
+    throw new Error('getDanmuInfo returned no valid host');
   }
   const host = hosts[Math.abs(hostIndex | 0) % hosts.length];
   let buvid = null;
@@ -129,6 +147,11 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
   // WS が welcome 受信済みで接続を維持しているか。
   // フォールバックポーリングは未接続の間だけ実行する。
   let wsConnected = false;
+  // WS は繋がったが配信状態の同期に失敗したか。true の間は接続中でも
+  // フォールバックポーリングで同期をやり直す。放置すると、切断中に始まった
+  // 配信を通知できず、切断中に終わった配信が isLive のまま残って
+  // 次の LIVE イベントも無視してしまう。
+  let needsSync = false;
 
   // 配信状態の同期を1か所に集約する（WS再接続時とフォールバック共通）。
   // 初回同期では通知せず、以降にオフライン→配信中へ変わったら通知する。
@@ -167,6 +190,7 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
       if (reconnectScheduled) return;
       reconnectScheduled = true;
       wsConnected = false;
+      needsSync = false;
       failures += 1;
       const delayMs = reconnectDelayMs(failures);
       console.log(`[bilibili] disconnected, reconnecting in ${Math.round(delayMs / 1000)}s (consecutive failures: ${failures})`);
@@ -189,12 +213,23 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
     }
     if (gen !== generation) return; // 待っている間に新しい接続が始まっていたら捨てる
 
-    const live = new LiveWS(roomId, {
-      address: danmu.address,
-      key: danmu.key,
-      buvid: danmu.buvid,
-      protover: 3,
-    });
+    // 不正な URL などで同期例外が出ると、connect() は async なので
+    // unhandledRejection となり worker 全体が落ちる。必ず再接続へ戻す。
+    let live;
+    try {
+      live = new LiveWS(roomId, {
+        address: danmu.address,
+        key: danmu.key,
+        buvid: danmu.buvid,
+        protover: 3,
+      });
+    } catch (e) {
+      const msg = e?.message || String(e);
+      console.error('[bilibili] failed to create websocket:', msg);
+      notifyErrorOnce(msg);
+      scheduleReconnect();
+      return;
+    }
 
     const armWatchdog = () => {
       clearTimeout(watchdog);
@@ -212,16 +247,20 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
       try {
         const nowLive = await fetchLiveStatus(roomId);
         if (gen !== generation) return; // 古い接続の結果は捨てる
+        needsSync = false;
         applyLiveStatus(nowLive, 'reconnect');
         if (typeof onRecovery === 'function') onRecovery();
       } catch (e) {
         console.error('[bilibili] failed to fetch initial live status:', e?.message || e);
+        // 切断済みなら通常のフォールバックが動くので不要
+        if (gen === generation && wsConnected) needsSync = true;
       }
     });
 
     // Bilibili room command when stream starts.
     live.on('LIVE', () => {
       if (gen !== generation) return;
+      needsSync = false; // イベントで状態が確定した
       if (isLive) return;
 
       isLive = true;
@@ -235,6 +274,7 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
     // Bilibili room command when stream ends.
     live.on('PREPARING', () => {
       if (gen !== generation) return;
+      needsSync = false;
       if (!isLive) return;
       isLive = false;
       console.log('offline');
@@ -266,14 +306,15 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
 
   // WS 切断中のフォールバック: 60 秒間隔で配信状態を確認する。
   // WS 接続中はスキップするので、正常時の検知（即時）にも
-  // ポート消費にも影響しない。
+  // ポート消費にも影響しない（接続直後の状態同期に失敗した場合だけ、
+  // 同期できるまで接続中も続ける）。
   let pollFailures = 0;
   const scheduleFallbackPoll = (delayMs) => {
     const timer = setTimeout(fallbackPoll, delayMs);
     if (require.main !== module && timer && typeof timer.unref === 'function') timer.unref();
   };
   const fallbackPoll = async () => {
-    if (wsConnected) {
+    if (wsConnected && !needsSync) {
       pollFailures = 0;
       scheduleFallbackPoll(FALLBACK_POLL_INTERVAL_MS);
       return;
@@ -281,8 +322,14 @@ function startBilibiliWatcher({ roomId, onLiveStart, onError, onRecovery }) {
     try {
       const nowLive = await fetchLiveStatus(roomId);
       pollFailures = 0;
-      // 待っている間に WS が繋がっていたら、そちらの同期に任せる
-      if (!wsConnected) applyLiveStatus(nowLive, 'fallback poll');
+      // 待っている間に WS 側で状態が確定していたら、そちらに任せる
+      if (!wsConnected || needsSync) {
+        applyLiveStatus(nowLive, 'fallback poll');
+        if (needsSync) {
+          needsSync = false;
+          if (typeof onRecovery === 'function') onRecovery();
+        }
+      }
       scheduleFallbackPoll(FALLBACK_POLL_INTERVAL_MS);
     } catch (e) {
       pollFailures += 1;

@@ -128,7 +128,7 @@ module.exports = {
               token: "test-token",
             } } };
           }
-          return { data: { data: { live_status: liveStatus } } };
+          return { data: { code: 0, data: { live_status: liveStatus } } };
         };
         require.cache[liveWsPath] = { id: liveWsPath, filename: liveWsPath, loaded: true, exports: { LiveWS: FakeLiveWS } };
         delete require.cache[bilibiliPath];
