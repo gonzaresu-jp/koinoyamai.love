@@ -199,6 +199,8 @@ function createArchiveClient(options = {}) {
   let manualRevision = 0;
   let searchCacheBytes = 0;
   let persistTimer = null;
+  let persistInFlight = null;
+  let persistDirty = false;
 
   // ウォーマー状態
   let warmerConfig = null;
@@ -354,19 +356,38 @@ function createArchiveClient(options = {}) {
     };
   }
 
+  /**
+   * ディスク書き出しを直列化する（#380 r2 NB3）。
+   * 書き出し中に invalidateSearchCache() 等が走った場合、並走させて古い大きなペイロードが
+   * 後勝ち上書きするのを防ぐため、進行中の書き出し完了後に最新状態で 1 回だけ追従書き出しする。
+   */
   async function flushSearchCache() {
     if (persistTimer) {
       clearTimeout(persistTimer);
       persistTimer = null;
     }
     if (!cacheFilePath) return false;
-    try {
-      await writeJsonAtomic(cacheFilePath, buildPersistPayload(), { gzip: false });
-      return true;
-    } catch (err) {
-      console.warn("[archive-client] search cache persist failed:", err && err.message ? err.message : err);
-      return false;
-    }
+    persistDirty = true;
+    if (persistInFlight) return persistInFlight;
+
+    persistInFlight = (async () => {
+      let okAll = true;
+      try {
+        while (persistDirty) {
+          persistDirty = false;
+          try {
+            await writeJsonAtomic(cacheFilePath, buildPersistPayload(), { gzip: false });
+          } catch (err) {
+            okAll = false;
+            console.warn("[archive-client] search cache persist failed:", err && err.message ? err.message : err);
+          }
+        }
+        return okAll;
+      } finally {
+        persistInFlight = null;
+      }
+    })();
+    return persistInFlight;
   }
 
   function schedulePersistSearchCache() {

@@ -421,38 +421,51 @@ function createHybridSearch(options = {}) {
       return { status: semanticLastError, hits: [] };
     }
 
-    let pending = inflight.get(normKey);
-    if (!pending) {
-      pending = runSemanticRaw(q).then((raw) => {
-        noteSemanticSuccess();
-        cacheSet(normKey, Array.isArray(raw) ? raw : []);
-        return Array.isArray(raw) ? raw : [];
-      });
-      inflight.set(normKey, pending);
-      pending.finally(() => inflight.delete(normKey)).catch(() => {});
+    let entry = inflight.get(normKey);
+    if (!entry) {
+      entry = { counted: false, promise: null };
+      const countFailureOnce = (status) => {
+        if (entry.counted) return;
+        entry.counted = true;
+        noteSemanticFailure(status);
+      };
+      entry.countFailureOnce = countFailureOnce;
+      entry.promise = runSemanticRaw(q).then(
+        (raw) => {
+          noteSemanticSuccess();
+          const arr = Array.isArray(raw) ? raw : [];
+          cacheSet(normKey, arr);
+          return arr;
+        },
+        (err) => {
+          countFailureOnce("unavailable");
+          throw err;
+        }
+      );
+      inflight.set(normKey, entry);
+      entry.promise.finally(() => inflight.delete(normKey)).catch(() => {});
     }
 
     let timer = null;
     const timeoutMarker = Symbol("vector-timeout");
     try {
       const result = await Promise.race([
-        pending,
+        entry.promise,
         new Promise((resolve) => {
           timer = setTimeout(() => resolve(timeoutMarker), vectorTimeoutMs);
         }),
       ]);
       if (result === timeoutMarker) {
-        noteSemanticFailure("timeout");
+        // 同一 inflight の同時待機者が複数いても 1 回の試行として 1 度だけ失敗計上する（#380 r2 NB4）
+        entry.countFailureOnce("timeout");
         return { status: "timeout", hits: [] };
       }
-      noteSemanticSuccess();
       return {
         status: "ok",
         cacheStatus: "MISS",
         hits: normalizeSemanticHits(result, { minScore: minSemanticScore, allowedVideoIds: allowedIds }),
       };
     } catch {
-      noteSemanticFailure("unavailable");
       return { status: "unavailable", hits: [] };
     } finally {
       if (timer) clearTimeout(timer);

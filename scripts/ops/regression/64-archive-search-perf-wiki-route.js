@@ -104,6 +104,8 @@ module.exports = {
     const { createHybridSearch } = require(path.join(projectDir, "services", "hybrid-search.js"));
     const { computeSnapshotFingerprint } = require(path.join(projectDir, "services", "archive-snapshot.js"));
     const mcp = require(path.join(projectDir, "routes", "mcp.js"));
+    const shortcut = require(path.join(projectDir, "routes", "shortcut.js"));
+    const openapi = require(path.join(projectDir, "routes", "openapi.js"));
     const express = require(path.join(projectDir, "node_modules", "express"));
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "archive-search-perf-64-"));
@@ -510,7 +512,258 @@ module.exports = {
       client1.stopSearchWarmer();
       client2.stopSearchWarmer();
 
-      // 7. nginx テンプレートの /wiki ルーティング検証（本番・staging 双方）
+      // 7. r2 Blocking #1a: iOS ショートカット（routes/shortcut.js）の部分応答（0件＆1件以上）読み上げ
+      const scSpeechZero = shortcut.buildSearchSpeech("テスト語", { ok: true, partial: true, pending_kinds: ["transcript", "chat"], total: 0, hits: [] });
+      const scSpeechHits = shortcut.buildSearchSpeech("テスト語", {
+        ok: true,
+        partial: true,
+        pending_kinds: ["chat"],
+        total: 3,
+        hits: [{ title: "配信テスト", stream_date_jst: "2027-01-01", excerpt: "テスト抜粋" }],
+      });
+      ok(
+        "iOS ショートカット: 0件部分応答は『見つかりませんでした』と言わず検索中を伝え、1件以上でも途中件数と伝える（r2 Blocking #1）",
+        !scSpeechZero.includes("見つかりませんでした")
+          && scSpeechZero.includes("まだ検索中")
+          && scSpeechHits.includes("現在3件")
+          && scSpeechHits.includes("まだ検索中"),
+        JSON.stringify({ scSpeechZero, scSpeechHits })
+      );
+
+      // 実 HTTP /api/shortcut?q=... 経由の 0 件部分応答確認
+      const clientShortcut = createArchiveClient({
+        baseUrl: `http://127.0.0.1:${upPort}`,
+        searchTimeoutMs: 2000,
+        searchSoftDeadlineMs: 120,
+        searchEmptyGraceMs: 180,
+        cacheFilePath: null,
+      });
+      const hsShortcut = createHybridSearch({
+        archiveClient: clientShortcut,
+        embeddings: { isEnabled: () => false },
+        vectordb: { isEnabled: () => false },
+        getArchiveSnapshot: () => null,
+      });
+      const appSc = express();
+      shortcut.register(appSc, null, {
+        client: clientShortcut,
+        hybridSearch: hsShortcut,
+        searchLimiter: (_req, _res, next) => next(),
+      });
+      const srvSc = http.createServer(appSc);
+      const portSc = await listen(srvSc);
+      try {
+        zeroHitPartialMode = true;
+        const scHttp = await fetch(`http://127.0.0.1:${portSc}/api/shortcut?q=${encodeURIComponent("ショートカット部分")}`);
+        const scText = await scHttp.text();
+        zeroHitPartialMode = false;
+        ok(
+          "GET /api/shortcut?q= が 0 件部分応答で『まだ検索中』の読み上げ文を返す（r2 Blocking #1）",
+          scHttp.status === 200 && !scText.includes("見つかりませんでした") && scText.includes("まだ検索中"),
+          JSON.stringify({ status: scHttp.status, scText })
+        );
+      } finally {
+        zeroHitPartialMode = false;
+        clientShortcut.stopSearchWarmer();
+        await new Promise((r) => srvSc.close(r));
+      }
+
+      // 8. r2 Blocking #1b: MCP ビューア（mcp-app/viewer.mjs）が 0件部分応答・1件以上部分応答で partial / pending_kinds を描画すること
+      {
+        const viewerSrc = fs.readFileSync(path.join(projectDir, "mcp-app", "viewer.mjs"), "utf8");
+        const renderedHtml = fs.readFileSync(path.join(projectDir, "webui", "dist", "mcp-app-viewer.html"), "utf8");
+        // renderSearchView 周辺の純粋ロジックをスタブ DOM で実行して 0 件部分応答を実検証する
+        const stripped = viewerSrc
+          .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*/m, "")
+          .replace(/const app = new App\([\s\S]*?;/, "const app = { ontoolresult:null, ontoolinput:null, onhostcontextchanged:null, connect(){ return Promise.resolve(); }, getHostCapabilities(){ return {}; } };");
+        const mkDom = (tag = "div") => {
+          const n = {
+            tagName: tag.toUpperCase(),
+            className: "",
+            textContent: "",
+            hidden: false,
+            value: "",
+            placeholder: "",
+            style: {},
+            children: [],
+            get firstChild() { return this.children[0] || null; },
+            appendChild(c) { this.children.push(c); return c; },
+            removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); },
+            addEventListener() {},
+            setAttribute() {},
+            querySelector() { return null; },
+          };
+          return n;
+        };
+        const domIds = new Map();
+        ["mv-view-badge", "mv-toolbar", "mv-searchbar", "mv-q", "mv-search-mode", "mv-meta-bar", "mv-main", "mv-search-btn", "mv-back-btn"].forEach((id) => domIds.set(id, mkDom()));
+        const vSandbox = {
+          document: {
+            getElementById: (id) => domIds.get(id) || mkDom(),
+            createElement: (tag) => mkDom(tag),
+            documentElement: mkDom("html"),
+            body: mkDom("body"),
+          },
+          window: { location: { href: "https://koinoyamai.love/" } },
+          URL,
+          Set,
+          Map,
+          Array,
+          Object,
+          String,
+          Number,
+          Boolean,
+          Math,
+          Date,
+          console,
+          applyDocumentTheme() {},
+          applyHostFonts() {},
+          applyHostStyleVariables() {},
+        };
+        vm.runInNewContext(`${stripped}\nthis.__renderSearchView = renderSearchView;`, vSandbox);
+        vSandbox.__renderSearchView({
+          mode: "hybrid",
+          effective_mode: "keyword",
+          fallback: false,
+          partial: true,
+          pending_kinds: ["transcript", "chat"],
+          total: 0,
+          returned: 0,
+          hits: [],
+        });
+        const mvMainText = domIds.get("mv-main").children.map((c) => c.textContent).join(" ");
+        const mvMetaText = domIds.get("mv-meta-bar").children.map((c) => c.textContent).join(" ");
+        // 1件以上ある部分応答でも途中結果・未完了ピルを表示すること
+        vSandbox.__renderSearchView({
+          mode: "hybrid",
+          effective_mode: "keyword",
+          fallback: false,
+          partial: true,
+          pending_kinds: ["chat"],
+          total: 2,
+          returned: 1,
+          hits: [{ video_id: "VidPart0001", title: "途中配信", kind: "title", stream_date_jst: "2027-01-01", excerpt: "抜粋", url: "https://www.youtube.com/watch?v=VidPart0001", sources: ["keyword"], rrf_score: 0.016 }],
+        });
+        const mvMetaHitsText = domIds.get("mv-meta-bar").children.map((c) => c.textContent).join(" ");
+        ok(
+          "MCP ビューアが 0 件・1 件以上の部分応答で『見つかりませんでした』と断定せず未完了種別と途中結果を表示し、ビルド済み HTML にも反映されている（r2 Blocking #1）",
+          !mvMainText.includes("見つかりませんでした")
+            && mvMainText.includes("まだ完了していません")
+            && mvMainText.includes("字幕・チャット")
+            && mvMetaText.includes("途中結果")
+            && mvMetaText.includes("未完了: 字幕・チャット")
+            && mvMetaHitsText.includes("途中結果")
+            && mvMetaHitsText.includes("未完了: チャット")
+            && renderedHtml.includes("pending_kinds"),
+          JSON.stringify({ mvMainText, mvMetaText, mvMetaHitsText, hasPendingInHtml: renderedHtml.includes("pending_kinds") })
+        );
+      }
+
+      // 9. r2 NB2: Web UI で 1 ページ目が部分応答のとき「さらに読み込む」が完全応答でも未完了表示を維持する
+      {
+        const page1 = Array.from({ length: 100 }, (_, i) => ({ video_id: `vP1_${String(i).padStart(7, "0")}`, start_ms: 1000, snippet: `p1-${i}` }));
+        const page2 = [{ video_id: "vP2_0000001", start_ms: 2000, snippet: "p2-0" }];
+        const uiEnv2 = runArchiveUiSandbox(projectDir, {
+          search: "?q=%E3%83%9A%E3%83%BC%E3%82%B8%E7%B6%9A%E3%81%8D",
+          fetchHandler: async (url) => {
+            const u = String(url);
+            if (u.startsWith("/archive-snapshot.json")) return { ok: true, json: async () => null };
+            if (u.startsWith("/api/archive/stats")) return { ok: true, json: async () => ({ categories: {} }) };
+            if (u.startsWith("/api/archive/search")) {
+              const isPage1 = /[?&]offset=0(&|$)/.test(u);
+              return {
+                ok: true,
+                json: async () => isPage1
+                  ? { videos: {}, comment: page1, title: [], transcript: [], chat: [], partial: true, pending_kinds: ["transcript", "chat"] }
+                  : { videos: {}, comment: page2, title: [], transcript: [], chat: [] },
+              };
+            }
+            return { ok: true, json: async () => ({}) };
+          },
+        });
+        await new Promise((r) => setTimeout(r, 40));
+        uiEnv2.el("ar-load-more").listeners.click();
+        await new Promise((r) => setTimeout(r, 40));
+        const stAfterMore = uiEnv2.el("ar-status").textContent;
+        ok(
+          "Web UI: 1ページ目が部分応答なら2ページ目読み込み後も未完了案内を維持する（r2 NB2）",
+          stAfterMore.includes("未完了") && stAfterMore.includes("文字起こし・チャット"),
+          stAfterMore
+        );
+      }
+
+      // 10. r2 NB3: ディスク保存の直列化（保存中に invalidateSearchCache しても旧版が後勝ちしない）
+      {
+        const raceFile = path.join(tmpDir, "race-cache.json");
+        const clientRace = createArchiveClient({
+          baseUrl: `http://127.0.0.1:${upPort}`,
+          searchTimeoutMs: 500,
+          cacheFilePath: raceFile,
+          persistDebounceMs: 60000,
+        });
+        upstreamRev = 10;
+        await clientRace.search({ q: "直列化テスト", kind: "title", limit: 5, offset: 0 });
+        // 書き出し開始とほぼ同時に invalidateSearchCache() を 5 回連続実行
+        const pFlush = clientRace.flushSearchCache();
+        for (let i = 0; i < 5; i++) clientRace.invalidateSearchCache(`race-${i}`);
+        await pFlush;
+        await clientRace.flushSearchCache();
+        const saved = JSON.parse(fs.readFileSync(raceFile, "utf8"));
+        clientRace.stopSearchWarmer();
+        ok(
+          "ディスク書き出しが直列化され、書き出し中の invalidateSearchCache 後も最新版（manualRevision=5・entries=0）がディスクに残る（r2 NB3）",
+          saved.manualRevision === 5 && Array.isArray(saved.entries) && saved.entries.length === 0,
+          JSON.stringify({ manualRevision: saved.manualRevision, entries: saved.entries?.length })
+        );
+      }
+
+      // 11. r2 NB4: 同一クエリの同時3リクエストの失敗は 1 回として計上され、しきい値3のブレーカーを開かない
+      {
+        let concurrentEmbedCalls = 0;
+        const hsConc = createHybridSearch({
+          archiveClient: client1,
+          semanticCooldownMs: 30000,
+          semanticFailureThreshold: 3,
+          embeddings: {
+            isEnabled: () => true,
+            embedQuery: async (q) => {
+              concurrentEmbedCalls += 1;
+              await new Promise((r) => setTimeout(r, 40));
+              if (q === "別語OK") return [0.1, 0.2, 0.3];
+              throw new Error("single query fail");
+            },
+          },
+          vectordb: {
+            isEnabled: () => true,
+            search: async () => [{ id: 9, score: 0.9, payload: { video_id: "VidConcOk01", title: "正常", topic: "話題", summary: "要約", start_ms: 1000 } }],
+          },
+          getArchiveSnapshot: () => null,
+        });
+        await Promise.all([
+          hsConc.search({ q: "同時失敗語", mode: "hybrid", limit: 5 }),
+          hsConc.search({ q: "同時失敗語", mode: "hybrid", limit: 5 }),
+          hsConc.search({ q: "同時失敗語", mode: "hybrid", limit: 5 }),
+        ]);
+        const otherOk = await hsConc.search({ q: "別語OK", mode: "semantic", limit: 5 });
+        ok(
+          "同一語の同時3失敗は inflight 1 回分として計上され、直後の別語の mode=semantic が 503 にならない（r2 NB4）",
+          concurrentEmbedCalls === 2 && otherOk.ok && otherOk.status === 200 && otherOk.hits.length === 1,
+          JSON.stringify({ concurrentEmbedCalls, status: otherOk.status })
+        );
+      }
+
+      // 12. r2 NB5: OpenAPI ArchiveSearchResponse に partial / pending_kinds が記載されていること
+      {
+        const spec = openapi.buildOpenApiSpec();
+        const props = spec?.components?.schemas?.ArchiveSearchResponse?.properties || {};
+        ok(
+          "OpenAPI ArchiveSearchResponse に partial と pending_kinds が定義されている（r2 NB5）",
+          props.partial?.type === "boolean" && props.pending_kinds?.type === "array",
+          JSON.stringify({ partial: props.partial, pending_kinds: props.pending_kinds })
+        );
+      }
+
+      // 13. nginx テンプレートの /wiki ルーティング検証（本番・staging 双方）
       for (const rel of ["scripts/nginx/templates/nginx.conf.tmpl", "scripts/nginx/templates/mai-test.conf.tmpl"]) {
         const text = fs.readFileSync(path.join(projectDir, rel), "utf8");
         const hasWikiExact = /location\s*=\s*\/wiki\s*\{\s*return\s+301\s+\/wiki\.php\$is_args\$args;\s*\}/.test(text);

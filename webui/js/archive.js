@@ -1315,9 +1315,16 @@
           }
           byVideo2.get(hit.video_id).push(hit);
         });
+        // 1ページ目が部分応答だった場合、2ページ目以降が完全応答でも先頭100件の欠落は解消されないため未完了表示を維持する（#380 r2 NB2）
+        var prevPartial = searchCache.partialInfo || { partial: false, pendingKinds: [] };
+        var nextKinds = Array.isArray(data.pending_kinds) ? data.pending_kinds : [];
+        var mergedKinds = prevPartial.pendingKinds.slice();
+        nextKinds.forEach(function (k) {
+          if (mergedKinds.indexOf(k) < 0) mergedKinds.push(k);
+        });
         searchCache.partialInfo = {
-          partial: Boolean(data.partial),
-          pendingKinds: Array.isArray(data.pending_kinds) ? data.pending_kinds : [],
+          partial: Boolean(prevPartial.partial || data.partial),
+          pendingKinds: mergedKinds,
         };
       }
 
