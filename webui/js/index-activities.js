@@ -1,19 +1,33 @@
 
     (function () {
       const PERIOD = { MORNING:'朝', NOON:'昼', EVENING:'夕方', NIGHT:'夜', LATE_NIGHT:'深夜' };
+      const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
       const pad = n => String(n).padStart(2, '0');
       // 端末のタイムゾーンに関係なく日本時間（UTC+9。夏時間なし）の時刻を返す
       function nowNaiveJst() { const d = new Date(Date.now() + 9 * 60 * 60 * 1000);
         return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`; }
       function fmtWhen(ev) {
-        const dt = new Date(String(ev.start_time||'').replace(' ', 'T'));
-        const dstr = Number.isFinite(dt.getTime())
-          ? dt.toLocaleDateString('ja-JP', { month:'long', day:'numeric', weekday:'short', timeZone:'Asia/Tokyo' })
-          : (ev.start_time||'');
-        const hasSpecificTime = Number.isFinite(dt.getTime()) && ev.start_time && /T\d{2}:\d{2}/.test(ev.start_time);
-        if (!hasSpecificTime && ev.time_period && PERIOD[ev.time_period]) return `${dstr} ${PERIOD[ev.time_period]}ごろ`;
-        const t = hasSpecificTime ? dt.toLocaleTimeString('ja-JP', { hour:'2-digit', minute:'2-digit', hour12:false, timeZone:'Asia/Tokyo' }) : '';
-        return t ? `${dstr} ${t}` : dstr;
+        const raw = String(ev.start_time || '');
+        // Intl.DateTimeFormat の初期ロード（ICU 初期化）を避け、JST を算術で整形する
+        const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:?\d{2})?)?/.exec(raw);
+        if (m) {
+          const hasSpecificTime = m[4] != null;
+          let y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]), hh = Number(m[4] || 0), mm = Number(m[5] || 0);
+          let dow = null;
+          if (m[7]) {
+            const dt = new Date(raw.replace(' ', 'T'));
+            if (Number.isFinite(dt.getTime())) {
+              const jst = new Date(dt.getTime() + 9 * 60 * 60 * 1000);
+              y = jst.getUTCFullYear(); mo = jst.getUTCMonth() + 1; d = jst.getUTCDate();
+              hh = jst.getUTCHours(); mm = jst.getUTCMinutes(); dow = jst.getUTCDay();
+            }
+          }
+          if (dow === null) dow = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
+          const dstr = `${mo}月${d}日(${WEEKDAYS[dow]})`;
+          if (!hasSpecificTime && ev.time_period && PERIOD[ev.time_period]) return `${dstr} ${PERIOD[ev.time_period]}ごろ`;
+          return hasSpecificTime ? `${dstr} ${pad(hh)}:${pad(mm)}` : dstr;
+        }
+        return raw;
       }
       async function loadNext() {
         try {

@@ -193,6 +193,8 @@
             display: flex;
             flex-direction: column;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+            content-visibility: auto;
+            contain-intrinsic-size: auto 340px;
             transition: transform 0.35s cubic-bezier(0.22, 0.61, 0.36, 1),
                 box-shadow 0.35s cubic-bezier(0.22, 0.61, 0.36, 1);
         }

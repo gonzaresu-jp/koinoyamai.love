@@ -192,7 +192,8 @@
     });
   });
 
-  if ((speed > 0 || enableMouseFollow) && (window.scrollY || window.pageYOffset || 0) > 0) {
-    onScroll();
+  // 初期評価時の同期 scrollY 読み取りは強制リフローを起こすため、load 済み時のみ反映する（未 load 時は上の load リスナで反映）
+  if ((speed > 0 || enableMouseFollow) && document.readyState === 'complete') {
+    onLoad();
   }
 })();

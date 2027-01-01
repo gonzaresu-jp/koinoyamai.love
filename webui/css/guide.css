@@ -368,3 +368,9 @@
       font-weight: 700;
       color: var(--color-primary);
     }
+
+    /* ファーストビュー外の長い説明ブロックは画面に近づくまでレイアウトを遅延する */
+    .guide-section {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 700px;
+    }

@@ -1486,12 +1486,34 @@
       requestAnimationFrame(update);
     }
 
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll);
-    update();
-    requestAnimationFrame(function () {
-      nodes.forEach(function (n) { n.classList.add('is-in'); });
-    });
+    // .ar-deco は 1560px 以上でのみ表示される（archive.css）。
+    // モバイル等の狭い画面では初期 scrollY 読み取りによる強制リフローを避け、表示幅になった時だけ有効化する。
+    var mq = window.matchMedia && window.matchMedia('(min-width: 1560px)');
+    var active = false;
+    function activate() {
+      if (active) return;
+      active = true;
+      window.addEventListener('scroll', onScroll, { passive: true });
+      window.addEventListener('resize', onScroll);
+      var show = function () {
+        nodes.forEach(function (n) { n.classList.add('is-in'); });
+        if ((window.scrollY || window.pageYOffset || 0) > 0) update();
+      };
+      if (document.readyState === 'complete') {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(show);
+        else show();
+      } else {
+        window.addEventListener('load', function () {
+          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(show);
+          else show();
+        }, { once: true });
+      }
+    }
+    if (!mq || mq.matches) {
+      activate();
+    } else if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', function (e) { if (e.matches) activate(); });
+    }
   }
 
   // ---------------------------------------------------------------- init

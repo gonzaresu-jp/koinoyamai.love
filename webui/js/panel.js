@@ -1,35 +1,59 @@
 // panel.js - 左パネルの開閉・スワイプ・画像比率による幅計算
 
 (() => {
+  const root = document.querySelector('.left-mai');
   // ===== パネル幅の動的計算 =====
-  const maskImg = document.querySelector('.left-mai .mask img');
-  if (maskImg) {
-    function updatePanelWidth() {
-      const nw = maskImg.naturalWidth;
-      const nh = maskImg.naturalHeight;
-      if (!nw || !nh) return;
-      // requestAnimationFrame で書き込みを次フレームに束ねて強制リフロー回避
-      requestAnimationFrame(() => {
-        const widthPx = window.innerHeight * (nw / nh);
-        document.documentElement.style.setProperty('--panel-width', `${widthPx - 100}px`);
-      });
-    }
+  const maskImg = root ? root.querySelector('.mask img') : document.querySelector('.left-mai .mask img');
+  const panelVarTarget = root || document.documentElement;
+  let lastPanelWidth = '';
+  let panelWidthDirty = true;
 
-    if (maskImg.complete && maskImg.naturalWidth) {
-      updatePanelWidth();
-    } else {
-      maskImg.addEventListener('load', updatePanelWidth);
+  function applyPanelWidth() {
+    if (!maskImg) return;
+    const nw = maskImg.naturalWidth;
+    const nh = maskImg.naturalHeight;
+    if (!nw || !nh) return;
+    panelWidthDirty = false;
+    const nextWidth = `${window.innerHeight * (nw / nh) - 100}px`;
+    if (nextWidth !== lastPanelWidth) {
+      lastPanelWidth = nextWidth;
+      panelVarTarget.style.setProperty('--panel-width', nextWidth);
     }
-    // resize: また前回値をキャッシュして必要なときだけ反映
+  }
+
+  function schedulePanelWidth() {
+    if (!maskImg) return;
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(applyPanelWidth);
+    } else {
+      applyPanelWidth();
+    }
+  }
+
+  if (maskImg) {
+    // 初期表示時はパネルが閉じているため、初期スクリプト評価直後の強制リフローと :root 再計算を避ける
+    const initPanelWidth = () => {
+      if (maskImg.complete && maskImg.naturalWidth) {
+        schedulePanelWidth();
+      } else {
+        maskImg.addEventListener('load', schedulePanelWidth, { once: true });
+      }
+    };
+    if (document.readyState === 'complete') {
+      initPanelWidth();
+    } else {
+      window.addEventListener('load', initPanelWidth, { once: true });
+    }
+    // resize: 前回値をキャッシュして必要なときだけ反映
     let _rafId = 0;
     window.addEventListener('resize', () => {
+      panelWidthDirty = true;
       cancelAnimationFrame(_rafId);
-      _rafId = requestAnimationFrame(updatePanelWidth);
+      _rafId = requestAnimationFrame(applyPanelWidth);
     });
   }
 
   // ===== パネル開閉 =====
-  const root = document.querySelector('.left-mai');
   if (!root) return;
 
   const btn = root.querySelector('button.open');
@@ -37,6 +61,7 @@
 
   /** 開閉の状態は必ずここで変える（見た目と読み上げの状態を揃えるため） */
   const setOpen = isOpen => {
+    if (isOpen && panelWidthDirty) applyPanelWidth();
     if (isOpen) root.classList.add('is-open');
     else root.classList.remove('is-open');
     btn?.setAttribute('aria-expanded', String(isOpen));
