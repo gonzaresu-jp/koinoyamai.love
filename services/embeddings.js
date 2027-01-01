@@ -22,6 +22,27 @@ function getDim() {
   return DIM;
 }
 
+function safeEndpointLabel(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return "<invalid-url>";
+  }
+}
+
+function formatFetchError(err, urlStr, timeoutMs) {
+  const target = safeEndpointLabel(urlStr);
+  if (err && err.name === "AbortError") {
+    return `Embedding server ${target} timeout (${timeoutMs}ms)`;
+  }
+  const cause = err && err.cause;
+  const code = (cause && cause.code) || (err && err.code) || "";
+  const addr = cause && cause.address ? ` ${cause.address}${cause.port ? ":" + cause.port : ""}` : "";
+  const detail = code ? `${code}${addr}` : ((cause && cause.message) || (err && err.message) || String(err));
+  return `Embedding server ${target} failed: ${detail}`;
+}
+
 /**
  * 複数テキストの埋め込みをまとめて取得する。
  * @param {string[]} texts
@@ -37,13 +58,25 @@ async function embed(texts, kind = "doc") {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: MODEL, input }),
-      signal: controller.signal,
-    });
-    if (!res.ok) throw new Error(`Embedding server ${res.status}`);
+    let res;
+    try {
+      res = await fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: MODEL, input }),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      const wrapped = new Error(formatFetchError(err, ENDPOINT, TIMEOUT_MS));
+      wrapped.code = (err && err.cause && err.cause.code) || (err && err.code) || (err && err.name === "AbortError" ? "ETIMEDOUT" : "FETCH_FAILED");
+      wrapped.cause = err;
+      throw wrapped;
+    }
+    if (!res.ok) {
+      const err = new Error(`Embedding server ${safeEndpointLabel(ENDPOINT)} -> ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
     const data = await res.json();
     // OpenAI互換: { data: [{ embedding: [...] }, ...] }
     const out = (data?.data || []).map(d => d.embedding);
@@ -60,4 +93,4 @@ async function embedQuery(text) {
   return v;
 }
 
-module.exports = { isEnabled, getDim, embed, embedQuery, ENDPOINT, MODEL };
+module.exports = { isEnabled, getDim, embed, embedQuery, ENDPOINT, MODEL, _test: { safeEndpointLabel, formatFetchError } };
