@@ -1166,5 +1166,61 @@ module.exports = {
         })
       );
     }
+
+    // ---- 6. index-activities.js: fmtWhen の JST 整形（小数秒付き ISO / タイムゾーン変換） ----
+    {
+      const code = fs.readFileSync(path.join(projectDir, "webui", "js", "index-activities.js"), "utf8");
+      async function renderWhen(ev) {
+        const els = new Map();
+        let resolveDone;
+        const done = new Promise((r) => { resolveDone = r; });
+        const makeEl = (id) => ({
+          id,
+          textContent: "",
+          src: "",
+          alt: "",
+          href: "",
+          classList: { add(c) { if (id === "next-event" && c === "show") resolveDone(); } },
+          removeAttribute() {},
+        });
+        for (const id of ["ne-title", "ne-when", "ne-plat", "next-event", "ne-img"]) {
+          els.set(id, makeEl(id));
+        }
+        const sandbox = {
+          document: {
+            readyState: "complete",
+            getElementById: (id) => els.get(id) || null,
+            addEventListener() {},
+          },
+          fetch: async () => ({ ok: true, json: async () => ({ items: [ev] }) }),
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(code, sandbox);
+        await Promise.race([done, new Promise((r) => setTimeout(r, 200))]);
+        return els.get("ne-when").textContent;
+      }
+
+      const cases = [
+        [{ start_time: "2026-12-31T15:00:00.000Z" }, "1月1日(金) 00:00"],
+        [{ start_time: "2026-12-31T15:00:00Z" }, "1月1日(金) 00:00"],
+        [{ start_time: "2026-12-31T15:00:00.123456+00:00" }, "1月1日(金) 00:00"],
+        [{ start_time: "2026-12-31 15:00:00.000Z" }, "1月1日(金) 00:00"],
+        [{ start_time: "2026-12-31T20:30:00.500+09:00" }, "12月31日(木) 20:30"],
+        [{ start_time: "2026-12-31T20:30:00.000" }, "12月31日(木) 20:30"],
+        [{ start_time: "2028-02-28T15:30:00.000Z" }, "2月29日(火) 00:30"],
+        [{ start_time: "2026-12-31", time_period: "NIGHT" }, "12月31日(木) 夜ごろ"],
+        [{ start_time: "2026-12-31" }, "12月31日(木)"],
+      ];
+      const mismatches = [];
+      for (const [ev, expected] of cases) {
+        const actual = await renderWhen(ev);
+        if (actual !== expected) mismatches.push(`${ev.start_time} -> ${actual} (expected ${expected})`);
+      }
+      ok(
+        "index-activities: fmtWhen が小数秒付き ISO / UTC / オフセット / 閏日 / 年跨ぎを JST 整形する (NB1)",
+        mismatches.length === 0,
+        mismatches.join("; ")
+      );
+    }
   },
 };

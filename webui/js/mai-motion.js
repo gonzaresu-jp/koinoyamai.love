@@ -78,6 +78,7 @@
     img.alt = '';
     img.width = 208;
     img.height = 280;
+    img.loading = 'lazy';
     img.decoding = 'async';
     img.draggable = false;
     img.addEventListener('error', () => { img.hidden = true; });
@@ -97,7 +98,18 @@
     let cachedFooter = null;
     const updateVisibility = () => {
       const y = window.scrollY || window.pageYOffset || 0;
-      btn.classList.toggle('is-visible', y > 320);
+      const visible = y > 320;
+      btn.classList.toggle('is-visible', visible);
+
+      // 非表示の間（スクロール量が小さい初期表示など）はフッター位置のレイアウト計測を省く
+      if (!visible) {
+        if (lastLift !== '0px') {
+          lastLift = '0px';
+          btn.style.setProperty('--mai-top-lift', '0px');
+        }
+        ticking = false;
+        return;
+      }
 
       // フッターが画面内に収まる高さ（主にPC）ではフッター上端の上へ押し上げて重なりを防ぐ。
       // フッター自体が画面高さを超える環境（スマホ1列等）では画面外へ押し出さず右下へ留め、
@@ -141,14 +153,32 @@
     });
   }
 
+  let initialized = false;
   function initAll() {
+    if (initialized) return;
+    initialized = true;
+    window.removeEventListener('scroll', onEarlyScroll);
     initScrollReveal();
     initScrollTopButton();
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initAll);
-  } else {
+  function onEarlyScroll() {
     initAll();
+  }
+
+  function scheduleInit() {
+    // 初期描画と非同期CSS適用の直後に同期リフローを起こさないよう、アイドル時（または次タスク）に初期化する
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(initAll, { timeout: 1000 });
+    } else {
+      window.setTimeout(initAll, 0);
+    }
+  }
+
+  if (document.readyState === 'complete') {
+    scheduleInit();
+  } else {
+    window.addEventListener('scroll', onEarlyScroll, { passive: true, once: true });
+    window.addEventListener('load', scheduleInit, { once: true });
   }
 })();

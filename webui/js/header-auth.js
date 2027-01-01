@@ -189,8 +189,15 @@
 
         document.addEventListener('DOMContentLoaded', () => {
             initHeaderAuth();
-            updateStatusIndicator();
-            setInterval(updateStatusIndicator, 60000); // 1分毎に更新
+            const startStatusPolling = () => {
+                updateStatusIndicator();
+                setInterval(updateStatusIndicator, 60000); // 1分毎に更新
+            };
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(startStatusPolling, { timeout: 2000 });
+            } else {
+                setTimeout(startStatusPolling, 300);
+            }
         });
     })();
 
