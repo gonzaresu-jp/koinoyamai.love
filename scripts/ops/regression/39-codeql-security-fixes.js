@@ -142,5 +142,225 @@ module.exports = {
       const hasSri = Boolean(tagMatch && tagMatch[0].includes(pixiUrl) && tagMatch[0].includes(`integrity="${sri}"`) && tagMatch[0].includes('crossorigin="anonymous"'));
       ok(`${rel} の pixi.js に SHA-384 integrity と crossorigin="anonymous" が付いている`, hasSri, tagMatch ? tagMatch[0] : "not found");
     }
+
+    // 4. webui/js/palette.js の DOM 構築（CodeQL alert #68: js/xss-through-dom 防御的修正）
+    const paletteSrc = fs.readFileSync(path.join(projectDir, "webui", "js", "palette.js"), "utf8");
+    ok(
+      "palette.js が innerHTML / outerHTML / insertAdjacentHTML および data-url の直接遷移を使わない",
+      !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(paletteSrc) &&
+        !/getAttribute\s*\(\s*['"]data-url['"]\s*\)/.test(paletteSrc)
+    );
+
+    // 模擬 DOM で XSS 観点（特殊文字が HTML 要素として解釈されないこと）と既存操作を検証
+    const createMockNode = (tagName) => {
+      const attrs = Object.create(null);
+      const listeners = Object.create(null);
+      const node = {
+        tagName: String(tagName).toUpperCase(),
+        id: "",
+        type: "",
+        value: "",
+        placeholder: "",
+        autocomplete: "",
+        style: {},
+        parentNode: null,
+        children: [],
+        _textContent: "",
+        get firstChild() { return this.children[0] || null; },
+        get textContent() {
+          if (this.children.length === 0) return this._textContent;
+          return this.children.map((c) => c.textContent).join("");
+        },
+        set textContent(v) {
+          this.children = [];
+          this._textContent = String(v == null ? "" : v);
+        },
+        get className() { return attrs.class || ""; },
+        set className(v) { attrs.class = String(v || ""); },
+        get innerHTML() { throw new Error("innerHTML must not be read in palette.js"); },
+        set innerHTML(_) { throw new Error("innerHTML must not be assigned in palette.js"); },
+        dataset: new Proxy({}, {
+          get(_t, prop) { return attrs["data-" + String(prop)]; },
+          set(_t, prop, val) { attrs["data-" + String(prop)] = String(val); return true; },
+        }),
+        classList: {
+          add(cls) {
+            const set = new Set((attrs.class || "").split(/\s+/).filter(Boolean));
+            set.add(cls);
+            attrs.class = [...set].join(" ");
+          },
+          remove(cls) {
+            const set = new Set((attrs.class || "").split(/\s+/).filter(Boolean));
+            set.delete(cls);
+            attrs.class = [...set].join(" ");
+          },
+          contains(cls) {
+            return (attrs.class || "").split(/\s+/).filter(Boolean).includes(cls);
+          },
+        },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+        appendChild(child) {
+          if (child.tagName === "#DOCUMENT-FRAGMENT") {
+            for (const c of child.children) {
+              c.parentNode = this;
+              this.children.push(c);
+            }
+            child.children = [];
+            return child;
+          }
+          child.parentNode = this;
+          this.children.push(child);
+          return child;
+        },
+        removeChild(child) {
+          const i = this.children.indexOf(child);
+          if (i >= 0) {
+            this.children.splice(i, 1);
+            child.parentNode = null;
+          }
+          return child;
+        },
+        addEventListener(type, fn) {
+          (listeners[type] || (listeners[type] = [])).push(fn);
+        },
+        dispatch(type, ev = {}) {
+          const e = { target: this, preventDefault() {}, ...ev };
+          for (const fn of listeners[type] || []) fn(e);
+        },
+        matches(sel) {
+          if (sel === ".mai-palette-row[data-idx]") {
+            return this.classList.contains("mai-palette-row") && this.getAttribute("data-idx") !== null;
+          }
+          if (sel === "[data-palette-open]") return this.getAttribute("data-palette-open") !== null;
+          if (sel.startsWith("#")) return this.id === sel.slice(1);
+          return false;
+        },
+        closest(sel) {
+          let cur = this;
+          while (cur) {
+            if (cur.matches && cur.matches(sel)) return cur;
+            cur = cur.parentNode;
+          }
+          return null;
+        },
+        querySelectorAll(sel) {
+          const out = [];
+          const walk = (n) => {
+            for (const c of n.children) {
+              if (c.matches && c.matches(sel)) out.push(c);
+              walk(c);
+            }
+          };
+          walk(this);
+          return out;
+        },
+        querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+        scrollIntoView() {},
+      };
+      return node;
+    };
+
+    const docListeners = Object.create(null);
+    const bodyNode = createMockNode("body");
+    const mockDocument = {
+      body: bodyNode,
+      activeElement: null,
+      createElement: (tag) => createMockNode(tag),
+      createDocumentFragment: () => createMockNode("#document-fragment"),
+      addEventListener(type, fn) { (docListeners[type] || (docListeners[type] = [])).push(fn); },
+    };
+    const navigations = [];
+    const mockLocation = {
+      get href() { return navigations[navigations.length - 1] || "https://koinoyamai.love/"; },
+      set href(v) { navigations.push(String(v)); },
+    };
+    let focusReleaseCount = 0;
+    const mockWindow = {
+      __maiPaletteInit: false,
+      maiModalFocus() { return () => { focusReleaseCount++; }; },
+    };
+    const paletteRunnable = paletteSrc.replace(/^\s*import\s+['"][^'"]+['"];\s*$/m, "");
+    vm.runInNewContext(paletteRunnable, {
+      window: mockWindow,
+      document: mockDocument,
+      location: mockLocation,
+      encodeURIComponent,
+      parseInt,
+      String,
+      Math,
+    });
+
+    // Ctrl+K で開く
+    for (const fn of docListeners.keydown || []) {
+      fn({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, key: "k", preventDefault() {} });
+    }
+    const overlayEl = bodyNode.querySelector("#mai-palette-overlay");
+    const inputEl = overlayEl && overlayEl.querySelector("#mai-palette-input");
+    const listEl = overlayEl && overlayEl.querySelector("#mai-palette-list");
+    const initialRows = listEl ? listEl.querySelectorAll(".mai-palette-row[data-idx]") : [];
+    ok(
+      "palette.js が Ctrl+K で開き未入力時にヒント行とページ候補を DOM 構築する",
+      Boolean(overlayEl && inputEl && listEl) &&
+        overlayEl.style.display === "flex" &&
+        listEl.children[0]?.classList.contains("hint") &&
+        initialRows.length >= 10
+    );
+
+    // XSS ペイロード入力: 特殊文字が HTML タグとして解釈されず textContent として安全に描画され、クリックで encodeURIComponent 遷移
+    const xssQuery = '"><img src=x onerror=alert(1)><script>alert(2)</script>';
+    inputEl.value = xssQuery;
+    inputEl.dispatch("input");
+    const searchBtns = listEl.querySelectorAll(".mai-palette-row[data-idx]");
+    const searchBtn = searchBtns[0];
+    const allChildTags = searchBtn ? searchBtn.children.map((c) => c.tagName) : [];
+    const renderedLabel = searchBtn && searchBtn.children[1] ? searchBtn.children[1].textContent : "";
+    ok(
+      "palette.js の検索語に HTML 特殊文字が含まれても要素化されずテキストとして描画される",
+      searchBtns.length === 1 &&
+        allChildTags.length === 2 &&
+        allChildTags.every((t) => t === "SPAN") &&
+        renderedLabel === `「${xssQuery}」をアーカイブ検索`,
+      JSON.stringify({ count: searchBtns.length, allChildTags, renderedLabel })
+    );
+
+    listEl.dispatch("click", { target: searchBtn.children[1] });
+    ok(
+      "palette.js の検索行クリックで /archive/?q=encodeURIComponent(...) へ遷移し閉じる",
+      navigations[navigations.length - 1] === "/archive/?q=" + encodeURIComponent(xssQuery) &&
+        overlayEl.style.display === "none" &&
+        focusReleaseCount === 1,
+      JSON.stringify({ nav: navigations[navigations.length - 1], display: overlayEl.style.display, focusReleaseCount })
+    );
+
+    // 再オープン → / 絞り込み・mousemove・ArrowDown・Enter・隠し /admin 遷移の既存挙動確認
+    for (const fn of docListeners.keydown || []) {
+      fn({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, key: "k", preventDefault() {} });
+    }
+    inputEl.value = "/";
+    inputEl.dispatch("input");
+    const pageBtns = listEl.querySelectorAll(".mai-palette-row[data-idx]");
+    listEl.dispatch("mousemove", { target: pageBtns[2] });
+    const mouseMovedOk = pageBtns[2].classList.contains("selected") && !pageBtns[0].classList.contains("selected");
+    inputEl.dispatch("keydown", { key: "ArrowDown" });
+    const arrowMovedOk = pageBtns[3].classList.contains("selected") && !pageBtns[2].classList.contains("selected");
+    inputEl.dispatch("keydown", { key: "Enter", isComposing: false });
+    const enterNavOk = navigations[navigations.length - 1] === "/logs/";
+
+    for (const fn of docListeners.keydown || []) {
+      fn({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, key: "k", preventDefault() {} });
+    }
+    inputEl.value = "/admin";
+    inputEl.dispatch("input");
+    const adminEmptyOk = listEl.querySelectorAll(".mai-palette-row[data-idx]").length === 0 &&
+      listEl.children[0]?.textContent === "一致するページがありません";
+    inputEl.dispatch("keydown", { key: "Enter", isComposing: false });
+    const adminNavOk = navigations[navigations.length - 1] === "/admin.html";
+
+    ok(
+      "palette.js の mousemove・キーボード選択・Enter 遷移・隠し /admin 遷移が既存どおり動作する",
+      mouseMovedOk && arrowMovedOk && enterNavOk && adminEmptyOk && adminNavOk,
+      JSON.stringify({ mouseMovedOk, arrowMovedOk, enterNavOk, adminEmptyOk, adminNavOk, lastNav: navigations[navigations.length - 1] })
+    );
   },
 };

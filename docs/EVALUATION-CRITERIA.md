@@ -105,9 +105,14 @@ Push 送信の失敗率は「失敗した件数 ÷ 送信した件数」で、1 
 | **5. セキュリティ・プライバシー**（15%） | CSP などセキュリティヘッダーの厳しさ / Google ログイン・パスキー（WebAuthn）の認証とセッション管理 / カスタム URL 設定と外部リンクの XSS・不正スキーム対策 / 依存パッケージの脆弱性管理 / 保存するデータの最小化（Push 購読・ログイン情報・アクセス統計で何を保存しているかを利用者に説明し、不要なデータは持たない） | `npm audit` / レスポンスヘッダーと CSP の確認 / カスタム URL 入力の境界値テスト / プライバシーの説明（使い方ページ `/guide/` など）と実際に保存している項目の照合 | **合格**：`npm audit` に重大・高の脆弱性がない。認証と XSS の対策、保存データの説明がそろっている<br>**理想**：CSP の `script-src` と `style-src` の両方に `unsafe-inline` / `unsafe-eval` がない。保存するデータが最小限で、説明も最新に保たれている | `npm audit` に重大・高の脆弱性が残っている / CSP や入力の検証に抜けがある / アクセス統計やログインなどで何を保存しているかを利用者に説明していない |
 | **6. アクセシビリティ・サポート**（10%） | コントラスト比・文字サイズ・キーボード操作・代替テキスト / 稼働状況・不具合報告・アプリ DL・GitHub への導線 | 3.2 の Lighthouse Accessibility / キーボードだけで主要な操作ができるかの確認 / メニューとフッターからサポートへの導線の確認 | 点数は 3.2 の段階表を基準にする。不具合報告や稼働状況にすぐたどり着けないときは 1 点下げる<br>**理想**：WCAG 2.1 AA 相当で、自分で解決できるヘルプがそろっている | コントラスト不足や小さすぎるタップ領域が何か所もある / 不具合報告や稼働状況への導線が切れている、または見つけにくい |
 
-### 現状の注記（2026-12 時点）
+### 現状の注記（2027-01-01 実測時点）
 
-- **CSP**：`server.js` の CSP では、`script-src` から `unsafe-inline` はすでに除いてあり、回帰テスト `21-csp-no-inline-js` でインライン JS がないことを確認している。一方 `style-src` には `'unsafe-inline'` が残っている。このため、カテゴリ 5 の理想（5 点）は現時点では満たさない。
+- **CSP・セキュリティヘッダー**：2027-01-01 に本番 `https://koinoyamai.love/` の代表ページのレスポンスヘッダーを `curl -I` で実測したところ、いずれの配信経路でも `script-src`・`style-src` に `'unsafe-inline'` / `'unsafe-eval'` は含まれず、`style-src-attr 'none'` を設定済み（カテゴリ 5 の理想基準のうち CSP 要件は達成済み）。回帰テスト `21-csp-no-inline-js`（および `40-worker-report`・`41-worker-status`）でインラインスクリプト・インラインスタイル 0 件と CSP 設定を継続検査している。
+  - **通常ページ（`/`・`/privacy/`・`/archive/`・`/guide/` 等、nginx 配信）**：`default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://unpkg.com https://static.cloudflareinsights.com; style-src 'self' https://fonts.googleapis.com; style-src-elem 'self' https://fonts.googleapis.com; style-src-attr 'none'; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' https: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none';`、`Permissions-Policy: geolocation=(), camera=(), microphone=()`。
+  - **`/mai-room/`（nginx 配信・例外あり）**：CSP は通常ページと同一。AR モードのため `Permissions-Policy` のみ `camera=(self)` を許可（`geolocation=(), camera=(self), microphone=()`）。
+  - **`/report/`（Cloudflare Workers 独立配信）**：Cloudflare Turnstile 用に `script-src` / `frame-src` / `connect-src` へ `https://challenges.cloudflare.com` を許可し、`style-src 'self'; style-src-attr 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`。
+  - **`https://status.koinoyamai.love/`（`/status/` から 301・Cloudflare Workers 独立配信）**：`script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self' https://koinoyamai.love; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'`。
+  - **API（`/api/health` 実測・`server.js` Helmet）**：`script-src 'self' https://static.cloudflareinsights.com; style-src 'self'; style-src-elem 'self'; style-src-attr 'none'; script-src-attr 'none'; frame-ancestors 'self'; form-action 'self'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests`。
 
 ## 5. 運用・判定ルール
 
