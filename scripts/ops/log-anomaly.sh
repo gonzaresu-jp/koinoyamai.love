@@ -28,11 +28,29 @@ log() { echo "[$(date '+%F %T')] $*"; }
 # --- 監視対象プロセス ---
 PROCS="mai-push-api mai-push-worker discord-bot"
 
+# --- しきい値の厳密整数パース（非数値による比較エラー・検知無効化を防止）---
+parse_nonneg_int() {
+    local name="$1" raw="$2" def="$3"
+    if [[ "$raw" =~ ^[0-9]+$ ]]; then
+        printf '%s' "$((10#$raw))"
+    else
+        log "WARN: $name='$raw' は非負整数ではないため既定値 $def を使用します" >&2
+        printf '%s' "$def"
+    fi
+}
+
 # --- 高エラー継続の絶対しきい値（ベースライン麻痺防止）---
 # 前回比 2 倍ルールだけだと、毎日 500 件以上の定常エラーが続いたときに
 # 「前回と同じ件数＝異常なし」と判定されて麻痺する（issue #375）。
-# 0 以下を指定すると無効化。
-HIGH_ERROR_THRESHOLD="${LOG_ANOMALY_HIGH_ERROR_THRESHOLD:-100}"
+# 0 を明示指定すると無効化。非数値は既定値 100 へフォールバック。
+HIGH_ERROR_THRESHOLD="$(parse_nonneg_int LOG_ANOMALY_HIGH_ERROR_THRESHOLD "${LOG_ANOMALY_HIGH_ERROR_THRESHOLD:-100}" 100)"
+
+# --- 継続障害（ログ抑制中の連続失敗）の検知しきい値 ---
+# バックオフ＋1時間ごとのログ抑制が入ると、恒久障害（例: Twitch 認証失効・vector-sync 500）は
+# 約 22〜24 件/日となり、2 日目以降は「前回比 2 倍超」も「絶対しきい値 100」も満たさない。
+# エラー行に含まれる `consecutive N`（連続失敗回数）がしきい値以上（既定 4 ≒ 1 時間超継続）なら
+# 継続障害として検知する（1〜3 回の一時瞬断は対象外にして誤報を抑える）。0 で無効化。
+SUSTAINED_CONSECUTIVE_THRESHOLD="$(parse_nonneg_int LOG_ANOMALY_SUSTAINED_CONSECUTIVE "${LOG_ANOMALY_SUSTAINED_CONSECUTIVE:-4}" 4)"
 
 # --- エラーパターン ---
 # これらにマッチする行を「エラー」としてカウントする
@@ -52,18 +70,20 @@ ERROR_PATTERNS="ERROR|Error:|error:|FATAL|fatal|Uncaught|uncaught|Exception|SQLI
 #     記録位置から、それ以外の新しいローテート済みファイルは全体、現行ファイルは先頭から
 #   - 位置の記録が無い（初回・旧形式の状態ファイル） → 位置だけ記録し、その回は通知しない
 #   - ローテート済みファイルは pm2-logrotate の圧縮（compress）有効時の .log.gz も対象にする（#307）
-# 出力（タブ区切り・1 プロセス 1 行）: proc count prev_count baseline(0/1) 重大エラーの要約
+# 出力（US \x1f 区切り・1 プロセス 1 行）: proc count prev_count baseline(0/1) max_consec 重大エラーの要約 継続障害の要約
 CRITICAL_PATTERNS="Uncaught|FATAL|SQLITE_BUSY|ECONNREFUSED|MODULE_NOT_FOUND|Cannot find module"
 
 scan_logs() {
     LA_DIR="$PM2_LOG_DIR" LA_PROCS="$PROCS" LA_STATE="$STATE_FILE" LA_TODAY="$TODAY" \
-    LA_ERR="$ERROR_PATTERNS" LA_CRIT="$CRITICAL_PATTERNS" python3 -c '
+    LA_ERR="$ERROR_PATTERNS" LA_CRIT="$CRITICAL_PATTERNS" LA_SUSTAINED="$SUSTAINED_CONSECUTIVE_THRESHOLD" python3 -c '
 import glob, gzip, json, os, re, sys, tempfile, time, zlib
 
 d = os.environ["LA_DIR"]
 state_path = os.environ["LA_STATE"]
 err_re = re.compile(os.environ["LA_ERR"])
 crit_re = re.compile(os.environ["LA_CRIT"])
+consec_re = re.compile(r"\bconsecutive\s+([0-9]+)\b")
+sustained_th = int(os.environ.get("LA_SUSTAINED", "4") or "0")
 try:
     with open(state_path, encoding="utf-8") as f:
         old = json.load(f)
@@ -128,12 +148,25 @@ for proc in os.environ["LA_PROCS"].split():
                     lines += read_from(x[2], 0)
             if cur_ino is not None:
                 lines += read_from(cur, 0)
-    count = sum(1 for l in lines if err_re.search(l))
+    err_lines = [l for l in lines if err_re.search(l)]
+    count = len(err_lines)
     crits = [l for l in lines if crit_re.search(l)][-5:]
+    max_consec = 0
+    sustained_line = ""
+    for l in err_lines:
+        m = consec_re.search(l)
+        if m:
+            n = int(m.group(1))
+            if n >= max_consec:
+                max_consec = n
+                sustained_line = l
     prev_count = prev.get("count", 0) if isinstance(prev.get("count", 0), int) else 0
     summary = " ".join(c.strip() for c in crits[:3])
     summary = re.sub(r"[\x00-\x1f\x7f\\\\\"]", " ", summary)[:200]
-    print("\t".join([proc, str(count), str(prev_count), "1" if baseline else "0", summary]))
+    sustained_summary = ""
+    if sustained_th > 0 and max_consec >= sustained_th:
+        sustained_summary = re.sub(r"[\x00-\x1f\x7f\\\\\"]", " ", sustained_line.strip())[:200]
+    print("\x1f".join([proc, str(count), str(prev_count), "1" if baseline else "0", str(max_consec), summary, sustained_summary]))
     new_state[proc] = {"count": count, "date": os.environ["LA_TODAY"],
                        "inode": cur_ino, "offset": cur_size, "at": now}
 
@@ -163,7 +196,7 @@ if ! SCAN_OUT="$(scan_logs | tr -d '\r')"; then
     exit 1
 fi
 
-while IFS=$'\t' read -r proc CURRENT PREV BASELINE CRIT_SUMMARY; do
+while IFS=$'\x1f' read -r proc CURRENT PREV BASELINE MAX_CONSEC CRIT_SUMMARY SUSTAINED_SUMMARY; do
     [ -n "$proc" ] || continue
     if [ "$BASELINE" = "1" ]; then
         log "$proc: ログ位置を記録（前回位置の記録が無いため、この回は数えない）"
@@ -171,7 +204,8 @@ while IFS=$'\t' read -r proc CURRENT PREV BASELINE CRIT_SUMMARY; do
     fi
     log "$proc: errors since last run=$CURRENT, previous run=$PREV"
 
-    # 異常判定: 前回の 2 倍以上、前回 0 で今回 5 件以上、絶対しきい値以上の高エラー継続、または重大エラーあり
+    # 異常判定: 前回の 2 倍以上、前回 0 で今回 5 件以上、絶対しきい値以上の高エラー継続、
+    # ログ抑制中の継続障害（consecutive >= しきい値）、または重大エラーあり
     ANOMALY=0
     ANOMALY_REASON=""
     if [ "$PREV" -gt 0 ] && [ "$CURRENT" -gt $((PREV * 2)) ]; then
@@ -189,11 +223,22 @@ while IFS=$'\t' read -r proc CURRENT PREV BASELINE CRIT_SUMMARY; do
             ANOMALY_REASON="高エラー継続（しきい値 ${HIGH_ERROR_THRESHOLD} 件以上）"
         fi
     fi
+    if [ -n "$SUSTAINED_SUMMARY" ]; then
+        ANOMALY=1
+        if [ -n "$ANOMALY_REASON" ]; then
+            ANOMALY_REASON="${ANOMALY_REASON}・継続障害（連続 ${MAX_CONSEC} 回失敗）"
+        else
+            ANOMALY_REASON="継続障害（連続 ${MAX_CONSEC} 回失敗）"
+        fi
+    fi
     if [ -n "$CRIT_SUMMARY" ]; then
         ANOMALY=1
         ALERT_MSG="${ALERT_MSG}\\n**$proc**: $CURRENT 件 (前回 $PREV 件)\\n重大エラー: $CRIT_SUMMARY"
     elif [ "$ANOMALY" -eq 1 ]; then
         ALERT_MSG="${ALERT_MSG}\\n**$proc**: $CURRENT 件 (前回 $PREV 件) — ${ANOMALY_REASON}"
+        if [ -n "$SUSTAINED_SUMMARY" ]; then
+            ALERT_MSG="${ALERT_MSG}\\n継続障害: $SUSTAINED_SUMMARY"
+        fi
     fi
     if [ "$ANOMALY" -eq 1 ]; then
         ALERT_NEEDED=1

@@ -108,6 +108,7 @@ async function syncKnowledge() {
 
 let running = false;
 let errorState = null;
+let minutesErrorState = null;
 
 function describeSyncError(e) {
   if (!e) return { key: "unknown", message: "unknown error" };
@@ -163,6 +164,7 @@ function noteSyncResult(ok, err = null, now = Date.now(), opts = {}) {
     message: info.message,
     lastLogAt: logDue ? now : prev.lastLogAt,
     suppressed: logDue ? 0 : (prev.suppressed + 1),
+    nextRetryAt: now + delayMs,
   };
   if (!("state" in opts)) errorState = nextState;
   return {
@@ -209,14 +211,40 @@ async function syncVectors(opts = {}) {
         }
       }
     }
-    // minutes(要約) の増分同期（失敗時は外側 catch でバックオフ・ログ抑制対象にする）
+    // minutes(要約) の増分同期は notifications/events と独立してバックオフ・ログ抑制する。
+    // minutes 固有の障害で notifications/events の 5 分間隔同期まで遅延させないため。
+    let minutesResult = { ok: true, skipped: false, total: 0 };
     if (db) {
-      const minutesSync = opts.minutesSync || require("./minutes-sync");
-      for (let i = 0; i < 20; i++) {
-        const n = await minutesSync.syncMinutesIncremental(db, opts.batch || BATCH);
-        total += n;
-        if (n < (opts.batch || BATCH)) break;
-        if (i === 19) remaining = true;
+      const curNow = now();
+      if (minutesErrorState && curNow < minutesErrorState.nextRetryAt) {
+        minutesResult = { ok: false, skipped: true, total: 0, failures: minutesErrorState.failures, delayMs: minutesErrorState.nextRetryAt - curNow };
+      } else {
+        try {
+          const minutesSync = opts.minutesSync || require("./minutes-sync");
+          let minutesTotal = 0;
+          for (let i = 0; i < 20; i++) {
+            const n = await minutesSync.syncMinutesIncremental(db, opts.batch || BATCH);
+            minutesTotal += n;
+            total += n;
+            if (n < (opts.batch || BATCH)) break;
+            if (i === 19) remaining = true;
+          }
+          const mRes = noteSyncResult(true, null, now(), { ...opts, state: minutesErrorState });
+          minutesErrorState = mRes.nextState;
+          if (mRes.recovered) {
+            const sup = mRes.suppressedForLog ? `, suppressed ${mRes.suppressedForLog} logs` : "";
+            log(`[vector-sync] minutes recovered after ${mRes.prevFailures} failures${sup}`);
+          }
+          minutesResult = { ok: true, skipped: false, total: minutesTotal, recovered: mRes.recovered };
+        } catch (me) {
+          const mRes = noteSyncResult(false, me, now(), { ...opts, state: minutesErrorState });
+          minutesErrorState = mRes.nextState;
+          if (mRes.shouldLog) {
+            const sup = mRes.suppressedForLog ? `, suppressed ${mRes.suppressedForLog} logs` : "";
+            logError(`[vector-sync] minutes error: ${mRes.message} (consecutive ${mRes.failures}, next retry in ${Math.round(mRes.delayMs / 1000)}s${sup})`);
+          }
+          minutesResult = { ok: false, skipped: false, total: 0, error: mRes.message, failures: mRes.failures, delayMs: mRes.delayMs, logged: mRes.shouldLog };
+        }
       }
     }
     const res = noteSyncResult(true, null, now(), opts);
@@ -225,7 +253,7 @@ async function syncVectors(opts = {}) {
       log(`[vector-sync] recovered after ${res.prevFailures} failures${sup}`);
     }
     if (total > 0) log(`[vector-sync] upserted ${total} points${remaining ? " (more pending)" : ""}`);
-    return { ok: true, total, remaining, delayMs: res.delayMs, recovered: res.recovered };
+    return { ok: true, total, remaining, delayMs: res.delayMs, recovered: res.recovered, minutes: minutesResult };
   } catch (e) {
     const res = noteSyncResult(false, e, now(), opts);
     if (res.shouldLog) {
@@ -262,6 +290,7 @@ function startVectorSync() {
 
 function resetStateForTest() {
   errorState = null;
+  minutesErrorState = null;
   running = false;
 }
 

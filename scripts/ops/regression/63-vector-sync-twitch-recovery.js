@@ -149,23 +149,36 @@ module.exports = {
         JSON.stringify({ r6, lastErr: errs[errs.length - 1] })
       );
 
-      // minutes 同期エラーも握り潰さず失敗扱い・バックオフになること
+      // NB4: minutes だけの失敗ではコア系統は通常5分間隔を維持しつつ、minutes 側だけ独立バックオフ＆ログ抑制になる
       failMode = "ok";
       nowMs += 5 * 60 * 1000;
-      const rMinErr = await vectorSync.syncVectors(callOpts({
+      let minutesFailCalls = 0;
+      const minErrOpts = () => callOpts({
         db: {},
         minutesSync: {
           async syncMinutesIncremental() {
+            minutesFailCalls++;
             const e = new Error("vectordb PUT http://127.0.0.1:6333/points -> 500");
             e.status = 500;
             throw e;
           },
         },
-      }));
+      });
+      const rMinErr1 = await vectorSync.syncVectors(minErrOpts());
+      // 5分後に再実行しても、コアは通常5分間隔(delayMs===base)で走り、minutes 側は10分バックオフ中なのでスキップされる
+      nowMs += 5 * 60 * 1000;
+      const rMinErr2 = await vectorSync.syncVectors(minErrOpts());
+      // さらに5分後（計10分経過）で minutes 側が再試行→2回目失敗（1時間未満なのでログ抑制、次は20分バックオフ）
+      nowMs += 5 * 60 * 1000;
+      const rMinErr3 = await vectorSync.syncVectors(minErrOpts());
       ok(
-        "vector-sync: minutes 同期のエラーも握り潰さずバックオフ対象にする",
-        !rMinErr.ok && rMinErr.logged === true && errs.length === 4 && errs[3].includes("500"),
-        JSON.stringify({ rMinErr, lastErr: errs[errs.length - 1] })
+        "vector-sync: minutes 単独失敗時はコア通常間隔(5分)を維持し minutes 側のみ独立バックオフ＆ログ抑制する（NB4）",
+        rMinErr1.ok && rMinErr1.delayMs === base && rMinErr1.recovered === true &&
+          rMinErr1.minutes && !rMinErr1.minutes.ok && rMinErr1.minutes.logged === true && rMinErr1.minutes.delayMs === 10 * 60 * 1000 &&
+          rMinErr2.ok && rMinErr2.delayMs === base && rMinErr2.minutes && rMinErr2.minutes.skipped === true &&
+          rMinErr3.ok && rMinErr3.minutes && !rMinErr3.minutes.ok && rMinErr3.minutes.logged === false && rMinErr3.minutes.delayMs === 20 * 60 * 1000 &&
+          minutesFailCalls === 2 && errs.length === 4 && errs[3].includes("[vector-sync] minutes error:") && errs[3].includes("500"),
+        JSON.stringify({ rMinErr1, rMinErr2, rMinErr3, minutesFailCalls, lastErr: errs[errs.length - 1] })
       );
 
       // 一時 SQLite DB を使って復旧後に未同期の video_minutes（25件）が自動で追いつくことを検証
@@ -193,7 +206,7 @@ module.exports = {
           async upsert(points) { for (const p of points) upsertedIds.push(p.payload.ref_id); },
         };
 
-        nowMs += 5 * 60 * 1000;
+        nowMs += 20 * 60 * 1000; // minutes 20分バックオフ経過後に復旧
         const rRec = await vectorSync.syncVectors(callOpts({
           db,
           batch: 10,
@@ -204,11 +217,13 @@ module.exports = {
         }));
         const stateRow = await dbGet(`SELECT last_id FROM vector_sync_state WHERE source='minutes'`);
         ok(
-          "vector-sync: 復旧時に通常間隔(5分)へ即リセット・回復ログを出し、未同期要約25件を自動同期する",
-          rRec.ok && rRec.recovered === true && rRec.delayMs === base && rRec.total === 25 &&
+          "vector-sync: minutes 復旧時に回復ログを出し未同期要約25件を自動同期する",
+          rRec.ok && rRec.delayMs === base && rRec.total === 25 &&
+            rRec.minutes && rRec.minutes.ok && rRec.minutes.recovered === true &&
             upsertedIds.length === 25 && upsertedIds[0] === 6 && upsertedIds[24] === 30 &&
             stateRow && Number(stateRow.last_id) === 30 &&
-            logs.some((l) => l.includes("[vector-sync] recovered after 7 failures")),
+            logs.some((l) => l.includes("[vector-sync] recovered after 6 failures")) &&
+            logs.some((l) => l.includes("[vector-sync] minutes recovered after 2 failures")),
           JSON.stringify({ rRec, count: upsertedIds.length, stateRow, logs })
         );
 

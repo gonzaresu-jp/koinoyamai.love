@@ -69,12 +69,30 @@ function forEachJsonlLine(filePath, onLine) {
   }
 }
 
+// Buffer を全バイト書き切るまで fs.writeSync を繰り返す。
+// ディスク満杯や RLIMIT_FSIZE 等で短い書込み（short write）が起きても途中欠損のまま
+// 成功扱いせず、残り書込み時の OS 例外または 0 バイト返却で必ず例外にして元ファイルを保護する。
+function writeAllSync(fd, data, writeSyncFn = fs.writeSync) {
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data, "utf8");
+  let offset = 0;
+  while (offset < buf.length) {
+    const written = writeSyncFn(fd, buf, offset, buf.length - offset);
+    if (!Number.isInteger(written) || written <= 0) {
+      const err = new Error(`short write: wrote ${offset}/${buf.length} bytes`);
+      err.code = "EIO";
+      throw err;
+    }
+    offset += written;
+  }
+}
+
 // 同一ディレクトリの一時ファイルへ書いてから rename し、途中失敗で JSONL が壊れないようにする。
 // 全量を書き直すのでコストはファイルサイズに比例する。起動時のコンパクション（loadAndCompact）専用で、
 // リクエストごとの追記（appendPoints）では使わない。
 // contentOrWriter に関数を渡すと、1 行ずつチャンク書き出しを行う（out.join("\n") による 512MiB 超の
 // ERR_STRING_TOO_LONG を防ぐ）。
-function writeFileAtomic(contentOrWriter, targetFile = DATA_FILE) {
+function writeFileAtomic(contentOrWriter, targetFile = DATA_FILE, opts = {}) {
+  const writeSyncFn = opts.writeSyncFn || fs.writeSync;
   ensureDir(targetFile);
   const tmp = `${targetFile}.tmp-${process.pid}-${Date.now()}-${tmpSeq++}`;
   let fd = null;
@@ -88,7 +106,7 @@ function writeFileAtomic(contentOrWriter, targetFile = DATA_FILE) {
         const chunk = pending.join("");
         pending = [];
         pendingBytes = 0;
-        fs.writeSync(fd, chunk, null, "utf8");
+        writeAllSync(fd, chunk, writeSyncFn);
       };
       const writeChunk = (str) => {
         if (!str) return;
@@ -101,7 +119,10 @@ function writeFileAtomic(contentOrWriter, targetFile = DATA_FILE) {
       fs.closeSync(fd);
       fd = null;
     } else {
-      fs.writeFileSync(tmp, contentOrWriter, "utf8");
+      fd = fs.openSync(tmp, "w");
+      writeAllSync(fd, contentOrWriter, writeSyncFn);
+      fs.closeSync(fd);
+      fd = null;
     }
     fs.renameSync(tmp, targetFile);
   } catch (e) {
@@ -433,5 +454,5 @@ function start() {
   server.listen(PORT, bindHost, () => console.log(`[pi-vector] listening on ${bindHost}:${PORT} (data: ${DATA_FILE})`));
 }
 
-module.exports = { resolveBindHost, isAuthorized, isLoopbackHost, _test: { forEachJsonlLine, writeFileAtomic } };
+module.exports = { resolveBindHost, isAuthorized, isLoopbackHost, _test: { forEachJsonlLine, writeFileAtomic, writeAllSync, READ_CHUNK_BYTES } };
 if (require.main === module) start();

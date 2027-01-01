@@ -176,6 +176,30 @@ module.exports = {
         `got=${gotLines.length}, expected=${expectedLines.length}`
       );
 
+      // NB6: マルチバイト文字（UTF-8 3バイト日本語・4バイト絵文字）が 4MiB チャンク境界を跨ぐケース
+      // チャンクを個別に .toString("utf8") してから連結する誤実装では境界文字が U+FFFD に化ける
+      const mbFile = path.join(unitDir, "multibyte-boundary.jsonl");
+      const chunkBytes = pv._test.READ_CHUNK_BYTES; // 4MiB
+      const mbOffsets = [1, 2, 3]; // 3バイト文字/4バイト文字が境界で 1/2/3 バイト分断される複数パターン
+      const mbAllOk = mbOffsets.every((cut) => {
+        const marker = "恋乃夜まい🎵境界テスト"; // 3バイト日本語＋4バイト絵文字
+        const prefixLen = chunkBytes - cut;
+        const line1 = JSON.stringify({ id: 1, pad: "a".repeat(prefixLen - 20), text: marker });
+        // pad長を調整して marker の開始位置がちょうど chunkBytes - cut に来るようにする
+        const markerPos = Buffer.byteLength(line1.slice(0, line1.indexOf(marker)), "utf8");
+        const adjust = (chunkBytes - cut) - markerPos;
+        const exactLine1 = JSON.stringify({ id: 1, pad: "a".repeat(prefixLen - 20 + adjust), text: marker });
+        const exactLine2 = JSON.stringify({ id: 2, text: "次行の日本語🎵" });
+        fs.writeFileSync(mbFile, exactLine1 + "\n" + exactLine2);
+        const out = [];
+        pv._test.forEachJsonlLine(mbFile, (l) => out.push(l));
+        return out.length === 2 && out[0] === exactLine1 && out[1] === exactLine2 && !out[0].includes("\uFFFD");
+      });
+      ok(
+        "forEachJsonlLine が 4MiB チャンク境界を跨ぐ UTF-8 マルチバイト文字（3B/4B）を文字化けなく読み込める（NB6）",
+        mbAllOk
+      );
+
       // writeFileAtomic(writer) のストリーミング書き出し＋失敗時の一時ファイル掃除
       const atomicTarget = path.join(unitDir, "atomic.jsonl");
       pv._test.writeFileAtomic((writeChunk) => {
@@ -186,6 +210,69 @@ module.exports = {
         "writeFileAtomic(writer) が 1MiB バッファ境界を跨いで全行をアトミックに書き出す",
         written === expectedLines.join("\n") + "\n",
         `len=${written.length}`
+      );
+
+      // NB1: fs.writeSync が短い書込み（short write）を返しても全量書き切るまでループする
+      const shortTarget = path.join(unitDir, "short-write.jsonl");
+      const shortContent = "あいうえお🎵".repeat(500) + "\n";
+      let partialCalls = 0;
+      pv._test.writeFileAtomic((writeChunk) => {
+        writeChunk(shortContent);
+      }, shortTarget, {
+        writeSyncFn(fd, buf, offset, length) {
+          partialCalls++;
+          // 1回あたり最大 100 バイトしか書けない OS 応答を模擬
+          return fs.writeSync(fd, buf, offset, Math.min(length, 100));
+        },
+      });
+      ok(
+        "writeFileAtomic は fs.writeSync の短い書込みで全バイト書き切るまでループする（NB1）",
+        partialCalls > 10 && fs.readFileSync(shortTarget, "utf8") === shortContent,
+        `partialCalls=${partialCalls}`
+      );
+
+      // NB1: 短い書込みの途中で 0 返却または EFBIG/ENOSPC 例外になった場合、元ファイルを置換せず無傷で残す
+      const originalGood = '{"id":999,"ok":true}\n';
+      fs.writeFileSync(shortTarget, originalGood, "utf8");
+      let shortErrCode = null;
+      let zeroCalls = 0;
+      try {
+        pv._test.writeFileAtomic((writeChunk) => {
+          writeChunk("x".repeat(4096) + "\n");
+        }, shortTarget, {
+          writeSyncFn(fd, buf, offset, length) {
+            zeroCalls++;
+            if (zeroCalls === 1) return fs.writeSync(fd, buf, offset, Math.min(length, 512));
+            return 0; // 残り書込み不能を模擬
+          },
+        });
+      } catch (e) {
+        shortErrCode = e && e.code;
+      }
+      let efbigErrCode = null;
+      let efbigCalls = 0;
+      try {
+        pv._test.writeFileAtomic((writeChunk) => {
+          writeChunk("y".repeat(4096) + "\n");
+        }, shortTarget, {
+          writeSyncFn(fd, buf, offset, length) {
+            efbigCalls++;
+            if (efbigCalls === 1) return fs.writeSync(fd, buf, offset, Math.min(length, 512));
+            const err = new Error("EFBIG: file too large");
+            err.code = "EFBIG";
+            throw err;
+          },
+        });
+      } catch (e) {
+        efbigErrCode = e && e.code;
+      }
+      const leftoverAfterShort = fs.readdirSync(unitDir).filter((f) => f.includes(".tmp-"));
+      ok(
+        "writeFileAtomic は短い書込み失敗（0返却 / EFBIG）時に例外を投げ、一時ファイルを掃除し元ファイルを無傷で残す（NB1）",
+        shortErrCode === "EIO" && efbigErrCode === "EFBIG" &&
+          leftoverAfterShort.length === 0 &&
+          fs.readFileSync(shortTarget, "utf8") === originalGood,
+        JSON.stringify({ shortErrCode, efbigErrCode, leftoverAfterShort })
       );
 
       let threw = false;
