@@ -440,13 +440,14 @@ const dbGet = (db, sql, params = []) => new Promise((res, rej) => db.get(sql, pa
 const dbAll = (db, sql, params = []) => new Promise((res, rej) => db.all(sql, params, (e, r) => (e ? rej(e) : res(r || []))));
 
 function parseArgs(argv) {
-  const args = { vids: [], recent: null, file: null, embed: false, reset: false };
+  const args = { vids: [], recent: null, file: null, embed: false, fullEmbed: false, reset: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--recent") args.recent = parseInt(argv[++i], 10);
     else if (a === "--vids") args.vids = String(argv[++i] || "").trim().split(/\s+/).filter(Boolean);
     else if (a === "--file") args.file = argv[++i];
     else if (a === "--embed") args.embed = true;
+    else if (a === "--full-embed") { args.embed = true; args.fullEmbed = true; }
     else if (a === "--reset") args.reset = true;
     else args.vids.push(a);
   }
@@ -656,8 +657,11 @@ async function main() {
 
   if (args.embed) {
     const { embedMinutes } = require("../../services/minutes-sync");
-    const n = await embedMinutes(db);
-    console.log(`embed/upsert done: ${n} points`);
+    // 既定は増分同期（未同期行のみ upsert して vector_sync_state を更新）。
+    // 毎回全件 upsert すると追記型 vectors.jsonl が1回あたり数百MiB肥大化するため、
+    // 全件再同期は --full-embed 明示時のみ行う。
+    const n = await embedMinutes(db, undefined, { incremental: !args.fullEmbed });
+    console.log(`embed/upsert done: ${n} points${args.fullEmbed ? " (full)" : " (incremental)"}`);
   }
 
   db.close();

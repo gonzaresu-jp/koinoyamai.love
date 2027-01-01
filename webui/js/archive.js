@@ -19,6 +19,7 @@
   var SEARCH_ONLY_SORTS = ['hits_desc'];
 
   var KIND_LABEL = {
+    title: 'タイトル',
     transcript: '文字起こし',
     comment: 'コメント',
     chat: 'チャット',
@@ -848,6 +849,12 @@
       badgeOpener = { el: b, vid: vid, cls: isMinutes ? 'ar-badge-minutes' : 'ar-badge-chapters' };
     }
     el.results.addEventListener('click', function (e) {
+      var retryBtn = e.target.closest('.ar-retry-partial');
+      if (retryBtn) {
+        searchCache.key = '';
+        load();
+        return;
+      }
       var cat = e.target.closest('.ar-cat[data-category]');
       if (cat) {
         var name = cat.getAttribute('data-category');
@@ -1109,10 +1116,28 @@
       : 'さらに読み込む';
   }
 
+  function formatPendingKinds(kinds) {
+    if (!Array.isArray(kinds) || !kinds.length) return '';
+    return kinds.map(function (k) { return KIND_LABEL[k] || k; }).join('・');
+  }
+
   /** searchCache の内容を現在の並び順で描画する（再取得なし） */
   function renderSearch() {
     var groups = sortGroups(searchCache.groups.slice());
+    var partialInfo = searchCache.partialInfo;
+    var isPartial = Boolean(partialInfo && partialInfo.partial);
+    var pendingLabel = isPartial ? formatPendingKinds(partialInfo.pendingKinds) : '';
     if (!groups.length) {
+      if (isPartial) {
+        var detail = pendingLabel ? '（' + pendingLabel + '）' : '';
+        renderCards('<div class="ar-empty"><p>' + searchLabel() + ' の一部の検索' + esc(detail)
+          + 'がまだ完了していません。数秒後に再検索してください。</p>'
+          + '<button type="button" class="ar-btn ar-retry-partial">もう一度検索</button></div>');
+        el.pager.hidden = true;
+        if (el.loadMoreWrap) el.loadMoreWrap.hidden = true;
+        setStatus(searchLabel() + ': 一部の検索' + detail + 'が未完了です — 少し待ってから再検索してください');
+        return;
+      }
       renderCards('<p class="ar-empty">' + searchLabel() + ' に一致する箇所は見つかりませんでした。</p>');
       el.pager.hidden = true;
       if (el.loadMoreWrap) el.loadMoreWrap.hidden = true;
@@ -1139,8 +1164,11 @@
           fbNote = '（キーワード検索が一時利用不可のため AI 要約検索のみで表示）';
         }
       }
+      var partialNote = isPartial
+        ? '（一部の検索' + (pendingLabel ? '（' + pendingLabel + '）' : '') + 'が未完了です。少し待って再検索すると残りの結果が表示されます）'
+        : '';
       setStatus(searchLabel() + ': ' + groups.length + ' 本の動画で ' + searchCache.totalHits + ' 件ヒット'
-        + fbNote + (searchCache.hasMore ? ' — まだ続きがあります' : ''));
+        + fbNote + partialNote + (searchCache.hasMore ? ' — まだ続きがあります' : ''));
     }
     syncLoadMore();
   }
@@ -1213,6 +1241,10 @@
           effectiveMode: data.effective_mode || reqMode,
           semanticStatus: data.semantic_status || null,
         };
+        searchCache.partialInfo = {
+          partial: Boolean(data.partial),
+          pendingKinds: Array.isArray(data.pending_kinds) ? data.pending_kinds : [],
+        };
         searchCache.groups = Array.from(byVideo.entries()).map(function (entry) {
           var id = entry[0];
           var hits = entry[1];
@@ -1283,6 +1315,17 @@
           }
           byVideo2.get(hit.video_id).push(hit);
         });
+        // 1ページ目が部分応答だった場合、2ページ目以降が完全応答でも先頭100件の欠落は解消されないため未完了表示を維持する（#380 r2 NB2）
+        var prevPartial = searchCache.partialInfo || { partial: false, pendingKinds: [] };
+        var nextKinds = Array.isArray(data.pending_kinds) ? data.pending_kinds : [];
+        var mergedKinds = prevPartial.pendingKinds.slice();
+        nextKinds.forEach(function (k) {
+          if (mergedKinds.indexOf(k) < 0) mergedKinds.push(k);
+        });
+        searchCache.partialInfo = {
+          partial: Boolean(prevPartial.partial || data.partial),
+          pendingKinds: mergedKinds,
+        };
       }
 
       searchCache.offset = offset;
@@ -1486,12 +1529,34 @@
       requestAnimationFrame(update);
     }
 
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll);
-    update();
-    requestAnimationFrame(function () {
-      nodes.forEach(function (n) { n.classList.add('is-in'); });
-    });
+    // .ar-deco は 1560px 以上でのみ表示される（archive.css）。
+    // モバイル等の狭い画面では初期 scrollY 読み取りによる強制リフローを避け、表示幅になった時だけ有効化する。
+    var mq = window.matchMedia && window.matchMedia('(min-width: 1560px)');
+    var active = false;
+    function activate() {
+      if (active) return;
+      active = true;
+      window.addEventListener('scroll', onScroll, { passive: true });
+      window.addEventListener('resize', onScroll);
+      var show = function () {
+        nodes.forEach(function (n) { n.classList.add('is-in'); });
+        if ((window.scrollY || window.pageYOffset || 0) > 0) update();
+      };
+      if (document.readyState === 'complete') {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(show);
+        else show();
+      } else {
+        window.addEventListener('load', function () {
+          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(show);
+          else show();
+        }, { once: true });
+      }
+    }
+    if (!mq || mq.matches) {
+      activate();
+    } else if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', function (e) { if (e.matches) activate(); });
+    }
   }
 
   // ---------------------------------------------------------------- init

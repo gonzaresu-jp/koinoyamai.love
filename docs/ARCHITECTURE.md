@@ -196,8 +196,8 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
 | `history.js` | `history.json` 更新（アトミック書き出し） |
 | `atomic-write.js` | JSON ファイルと事前圧縮 `.json.gz` のアトミック書き出し（一時ファイル→rename）と安全な同期読み込み |
 | `notification-stats.js` | 通知統計スナップショット（`webui/notification-stats.json`）生成・キャッシュ・日替わり更新 |
-| `archive-client.js` | nassy 上流 API 向け共有クライアント（LRU キャッシュ・同時実行合流・サーキットブレーカー） |
-| `hybrid-search.js` | 全文検索（nassy）× ベクトル検索（pi-vector / llama-embed）RRF 統合サービス（LRU・inflight・フォールバック付き） |
+| `archive-client.js` | nassy 上流 API 向け共有クライアント（`kind=all` 4 種別並列取得・正規化スライスキャッシュ・ディスク永続化・スナップショット連動無効化・低負荷事前ウォーム・同時実行合流・サーキットブレーカー） |
+| `hybrid-search.js` | 全文検索（nassy）× ベクトル検索（pi-vector / llama-embed）RRF 統合サービス（LRU・inflight・意味検索サーキットブレーカー・フォールバック付き） |
 | `archive-snapshot.js` | アーカイブ一覧・統計・流行語・バッジ有無スナップショット（`webui/archive-snapshot.json`）同期・絞込/ソート |
 | `events-snapshot.js` | 週間・月間スケジュールスナップショット（`webui/events-snapshot.json`）生成・キャッシュ・日替わり更新 |
 | `roadmap.js` | 開発予定（`GET /api/roadmap`）。ラベル `roadmap` の issue と管理メンバーのコメント（サニタイズ・返信関係付き）を取得し、open / close・bug・期間・件数上限で分類する。ETag の 304 を使い、失敗時は直前キャッシュやコメント無しへフォールバック |
@@ -264,7 +264,7 @@ fanbox は `startPolling`、bilibili-live は `startBilibiliWatcher`。
     (2) nginx の向き先を `.html` にし、`.php` 直リンクを 301 → (3) nginx 反映後に stub を削除。info（2026-12-08 に `/guide/` へ統合）/ future / status /
     test / twitter-media / wave / guide / wiki は (3) まで完了（2026-11-29）。
   - **nginx は静的化済みページを `.html` へ向ける**（`/guide/` 等は `try_files … /<name>.html`、URL が `.php` の
-    `/wave.php` `/wiki.php` は完全一致 location で `.html` へ rewrite。本番 1717 と staging）。回帰テスト [21] が
+    `/wave.php` `/wiki.php` は完全一致 location で `.html` へ rewrite、`/wiki` `/wiki/` は完全一致で `/wiki.php` へ 301 し配下 `/wiki/*` 静的資産はそのまま配信。本番 1717 と staging）。回帰テスト [21] が
     「静的化済みページを `.php` へ流していない」ことを検査する。**ページを静的化したら nginx の向き先も変える**。
   - 静的化済みページの `.php` 直リンク（`/guide.php` 等。URL 自体が `.php` の wave / wiki は除く）は、完全一致
     location で正規 URL へ **301**（`return 301 /<name>/$is_args$args;`）。これも [21] が検査するので、
