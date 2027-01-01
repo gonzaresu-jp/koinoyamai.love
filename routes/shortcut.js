@@ -109,7 +109,8 @@ function buildScheduleSpeech(nextEvent, latestVideo) {
 /**
  * 検索結果から読み上げ文を組み立てる。
  * - ヒットあり: 「『{q}』では{総件数}件見つかりました。最初の1件は{M}月{D}日の『{タイトル}』です。」
- *   （抜粋が取れればヒット箇所の文脈を短く1文添える）
+ *   （抜粋が取れればヒット箇所の文脈を短く1文添える。部分応答時は途中件数である旨を伝える）
+ * - 部分応答かつ 0 件: 「『{q}』はまだ検索中です。少し待ってからもう一度お試しください。」
  * - ヒットなし: 「『{q}』では見つかりませんでした。」
  * - 検索失敗・タイムアウト: 「今は検索できませんでした。」
  */
@@ -118,21 +119,30 @@ function buildSearchSpeech(rawQuery, result) {
   const label = echo ? `『${echo}』` : "検索";
   if (!result || result.ok !== true) return SEARCH_FAIL_TEXT;
 
+  const isPartial = Boolean(result.partial);
   const hits = Array.isArray(result.hits) ? result.hits : [];
   const total = typeof result.total === "number" && Number.isFinite(result.total) && result.total > 0
     ? result.total
     : hits.length;
-  if (!hits.length || total <= 0) return `${label}では見つかりませんでした。`;
+  if (!hits.length || total <= 0) {
+    if (isPartial) {
+      return `${label}はまだ検索中です。少し待ってからもう一度お試しください。`;
+    }
+    return `${label}では見つかりませんでした。`;
+  }
 
   const first = hits[0] || {};
   const title = cleanForSpeech(first.title);
   const parts = parseJstParts(first.stream_date_jst);
   const datePart = parts ? `${parts.month}月${parts.day}日の` : "";
   const titlePart = title ? `『${title}』` : "配信";
-  let text = `${label}では${total}件見つかりました。最初の1件は${datePart}${titlePart}です。`;
+  let text = isPartial
+    ? `${label}では現在${total}件見つかっています。最初の1件は${datePart}${titlePart}です。`
+    : `${label}では${total}件見つかりました。最初の1件は${datePart}${titlePart}です。`;
 
   const context = cleanForSpeech(truncateExcerpt(first.excerpt || "", CONTEXT_MAX_CHARS), CONTEXT_MAX_CHARS);
   if (context && context !== title) text += `${context}。`;
+  if (isPartial) text += "まだ検索中のため、少し待つと件数が増えることがあります。";
   return text;
 }
 
