@@ -34,16 +34,80 @@ function ensureDir(file) {
 }
 
 let tmpSeq = 0;
+const READ_CHUNK_BYTES = 4 * 1024 * 1024;
+const WRITE_FLUSH_BYTES = 1 * 1024 * 1024;
+
+// JSONL を 1 行ずつストリーミング読み込みする。
+// fs.readFileSync(..., "utf8") はファイルが V8 最大文字列長（約 512MiB = 0x1fffffe8）を
+// 超えると ERR_STRING_TOO_LONG で起動クラッシュするため、4MiB チャンクの readSync で改行分割する。
+function forEachJsonlLine(filePath, onLine) {
+  const fd = fs.openSync(filePath, "r");
+  const buf = Buffer.allocUnsafe(READ_CHUNK_BYTES);
+  let remainder = Buffer.alloc(0);
+  try {
+    while (true) {
+      const bytesRead = fs.readSync(fd, buf, 0, buf.length, null);
+      if (bytesRead <= 0) break;
+      let start = 0;
+      while (start < bytesRead) {
+        const nl = buf.indexOf(0x0a, start);
+        if (nl === -1 || nl >= bytesRead) break;
+        const slice = buf.subarray(start, nl);
+        const lineBuf = remainder.length ? Buffer.concat([remainder, slice]) : slice;
+        remainder = Buffer.alloc(0);
+        if (lineBuf.length > 0) onLine(lineBuf.toString("utf8"));
+        start = nl + 1;
+      }
+      if (start < bytesRead) {
+        const tail = buf.subarray(start, bytesRead);
+        remainder = remainder.length ? Buffer.concat([remainder, tail]) : Buffer.from(tail);
+      }
+    }
+    if (remainder.length > 0) onLine(remainder.toString("utf8"));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 // 同一ディレクトリの一時ファイルへ書いてから rename し、途中失敗で JSONL が壊れないようにする。
 // 全量を書き直すのでコストはファイルサイズに比例する。起動時のコンパクション（loadAndCompact）専用で、
 // リクエストごとの追記（appendPoints）では使わない。
-function writeFileAtomic(content) {
-  ensureDir(DATA_FILE);
-  const tmp = `${DATA_FILE}.tmp-${process.pid}-${Date.now()}-${tmpSeq++}`;
+// contentOrWriter に関数を渡すと、1 行ずつチャンク書き出しを行う（out.join("\n") による 512MiB 超の
+// ERR_STRING_TOO_LONG を防ぐ）。
+function writeFileAtomic(contentOrWriter, targetFile = DATA_FILE) {
+  ensureDir(targetFile);
+  const tmp = `${targetFile}.tmp-${process.pid}-${Date.now()}-${tmpSeq++}`;
+  let fd = null;
   try {
-    fs.writeFileSync(tmp, content, "utf8");
-    fs.renameSync(tmp, DATA_FILE);
+    if (typeof contentOrWriter === "function") {
+      fd = fs.openSync(tmp, "w");
+      let pending = [];
+      let pendingBytes = 0;
+      const flush = () => {
+        if (!pending.length) return;
+        const chunk = pending.join("");
+        pending = [];
+        pendingBytes = 0;
+        fs.writeSync(fd, chunk, null, "utf8");
+      };
+      const writeChunk = (str) => {
+        if (!str) return;
+        pending.push(str);
+        pendingBytes += Buffer.byteLength(str, "utf8");
+        if (pendingBytes >= WRITE_FLUSH_BYTES) flush();
+      };
+      contentOrWriter(writeChunk);
+      flush();
+      fs.closeSync(fd);
+      fd = null;
+    } else {
+      fs.writeFileSync(tmp, contentOrWriter, "utf8");
+    }
+    fs.renameSync(tmp, targetFile);
   } catch (e) {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch { /* 既に閉じている */ }
+    }
     try { fs.unlinkSync(tmp); } catch { /* 既に無い */ }
     throw e;
   }
@@ -90,13 +154,14 @@ function applyPoint(name, p) {
 }
 
 // 起動時: JSONLを読み込み（同一idは後勝ち）→ そのままコンパクトに書き戻す
+// 512MiB を超える JSONL でも V8 文字列長上限（ERR_STRING_TOO_LONG）に達しないよう、
+// 読み込み・書き戻しともに 1 行単位のストリーミング処理で行う。
 function loadAndCompact() {
   ensureDir(DATA_FILE);
   if (fs.existsSync(DATA_FILE)) {
-    const lines = fs.readFileSync(DATA_FILE, "utf8").split("\n");
     let loaded = 0;
-    for (const line of lines) {
-      if (!line.trim()) continue;
+    forEachJsonlLine(DATA_FILE, (line) => {
+      if (!line.trim()) return;
       try {
         const rec = JSON.parse(line);
         if (rec.collection && rec.id != null && Array.isArray(rec.vector)) {
@@ -106,16 +171,18 @@ function loadAndCompact() {
           loaded++;
         }
       } catch { /* 壊れた行はスキップ */ }
-    }
-    // コンパクション（最新状態のみで書き直し）
-    const out = [];
-    for (const [name, c] of collections) {
-      for (const [id, pt] of c.points) {
-        out.push(JSON.stringify({ collection: name, id, vector: pt.vector, payload: pt.payload }));
+    });
+    // コンパクション（最新状態のみで一時ファイルへストリーミング書き直し→rename）
+    let compacted = 0;
+    writeFileAtomic((writeChunk) => {
+      for (const [name, c] of collections) {
+        for (const [id, pt] of c.points) {
+          writeChunk(JSON.stringify({ collection: name, id, vector: pt.vector, payload: pt.payload }) + "\n");
+          compacted++;
+        }
       }
-    }
-    writeFileAtomic(out.length ? out.join("\n") + "\n" : "");
-    console.log(`[pi-vector] loaded ${loaded} points, compacted to ${out.length}`);
+    });
+    console.log(`[pi-vector] loaded ${loaded} points, compacted to ${compacted}`);
   }
 }
 
@@ -366,5 +433,5 @@ function start() {
   server.listen(PORT, bindHost, () => console.log(`[pi-vector] listening on ${bindHost}:${PORT} (data: ${DATA_FILE})`));
 }
 
-module.exports = { resolveBindHost, isAuthorized, isLoopbackHost };
+module.exports = { resolveBindHost, isAuthorized, isLoopbackHost, _test: { forEachJsonlLine, writeFileAtomic } };
 if (require.main === module) start();

@@ -11,6 +11,8 @@ const vectordb = require("./vectordb");
 
 const BATCH = parseInt(process.env.VECTOR_SYNC_BATCH || "100", 10);
 const SYNC_INTERVAL_MS = parseInt(process.env.VECTOR_SYNC_INTERVAL_MS || String(5 * 60 * 1000), 10);
+const BACKOFF_MAX_MS = parseInt(process.env.VECTOR_SYNC_BACKOFF_MAX_MS || String(60 * 60 * 1000), 10);
+const ERROR_LOG_INTERVAL_MS = parseInt(process.env.VECTOR_SYNC_ERROR_LOG_INTERVAL_MS || String(60 * 60 * 1000), 10);
 const KNOWLEDGE_FILE = process.env.KNOWLEDGE_FILE || path.join(__dirname, "..", "rag-knowledge.json");
 
 // source 毎に数値IDを衝突しないようオフセットする（Qdrantのpoint idは符号なし整数）
@@ -105,40 +107,132 @@ async function syncKnowledge() {
 }
 
 let running = false;
+let errorState = null;
+
+function describeSyncError(e) {
+  if (!e) return { key: "unknown", message: "unknown error" };
+  const msg = String(e.message || e).split("\n")[0].slice(0, 240);
+  const code = (e.code || (e.cause && e.cause.code) || (Number.isInteger(e.status) ? `HTTP_${e.status}` : "") || "").toString();
+  const key = code ? `${code}:${msg}` : msg;
+  return { key, message: msg };
+}
+
+// 失敗時のみ指数バックオフ（通常5分 → 10分 → 20分 → 40分 → 上限60分）。
+// 成功時は即座に通常間隔へ復帰し、正常時の同期鮮度を落とさない。
+function backoffDelayMs(consecutiveFailures, baseIntervalMs = SYNC_INTERVAL_MS, maxBackoffMs = BACKOFF_MAX_MS) {
+  const base = Number.isFinite(baseIntervalMs) && baseIntervalMs > 0 ? baseIntervalMs : 5 * 60 * 1000;
+  const maxMs = Math.max(base, Number.isFinite(maxBackoffMs) && maxBackoffMs > 0 ? maxBackoffMs : 60 * 60 * 1000);
+  const failures = Math.max(0, consecutiveFailures | 0);
+  if (failures === 0) return base;
+  return Math.min(maxMs, base * Math.pow(2, failures));
+}
+
+// 同期結果を記録し、次回待機時間とログ要否を返す。
+// 同一エラー継続中は初回・原因変化時・前回ログから1時間経過時のみログ出力（抑制件数を集計）。
+function noteSyncResult(ok, err = null, now = Date.now(), opts = {}) {
+  const baseIntervalMs = opts.baseIntervalMs ?? SYNC_INTERVAL_MS;
+  const maxBackoffMs = opts.maxBackoffMs ?? BACKOFF_MAX_MS;
+  const logIntervalMs = opts.logIntervalMs ?? ERROR_LOG_INTERVAL_MS;
+  const prev = "state" in opts ? opts.state : errorState;
+
+  if (ok) {
+    const recovered = !!(prev && prev.failures > 0);
+    const prevFailures = prev ? prev.failures : 0;
+    const suppressedForLog = prev ? prev.suppressed : 0;
+    if (!("state" in opts)) errorState = null;
+    return {
+      ok: true,
+      failures: 0,
+      delayMs: backoffDelayMs(0, baseIntervalMs, maxBackoffMs),
+      shouldLog: recovered,
+      recovered,
+      prevFailures,
+      suppressedForLog,
+      nextState: null,
+    };
+  }
+
+  const info = describeSyncError(err);
+  const failures = (prev ? prev.failures : 0) + 1;
+  const reasonChanged = !prev || prev.errorKey !== info.key;
+  const logDue = !prev || reasonChanged || (now - prev.lastLogAt >= logIntervalMs);
+  const delayMs = backoffDelayMs(failures, baseIntervalMs, maxBackoffMs);
+  const nextState = {
+    failures,
+    errorKey: info.key,
+    message: info.message,
+    lastLogAt: logDue ? now : prev.lastLogAt,
+    suppressed: logDue ? 0 : (prev.suppressed + 1),
+  };
+  if (!("state" in opts)) errorState = nextState;
+  return {
+    ok: false,
+    failures,
+    delayMs,
+    shouldLog: logDue,
+    recovered: false,
+    message: info.message,
+    suppressedForLog: logDue && prev ? prev.suppressed : 0,
+    nextState,
+  };
+}
 
 // 各ソースを新規が尽きるまで（または安全上限まで）流す。
-async function syncVectors() {
-  if (!vectordb.isEnabled() || !embeddings.isEnabled()) return;
-  if (running) return;
+async function syncVectors(opts = {}) {
+  const vdb = opts.vectordb || vectordb;
+  const emb = opts.embeddings || embeddings;
+  const db = opts.db || ctx.db;
+  const now = typeof opts.now === "function" ? opts.now : Date.now;
+  const log = opts.log || console.log;
+  const logError = opts.logError || console.error;
+
+  if (!vdb.isEnabled() || !emb.isEnabled()) {
+    return { ok: true, skipped: true, total: 0, delayMs: SYNC_INTERVAL_MS };
+  }
+  if (running) {
+    return { ok: true, skipped: true, total: 0, delayMs: SYNC_INTERVAL_MS };
+  }
   running = true;
   try {
-    await vectordb.ensureCollection(embeddings.getDim());
+    await vdb.ensureCollection(emb.getDim());
     let total = 0;
-    total += await syncKnowledge();
-    for (const fn of [syncNotifications, syncEvents]) {
-      // 1ティックあたり最大 20 バッチで打ち切り（Piへの負荷とループ暴走防止）
-      for (let i = 0; i < 20; i++) {
-        const n = await fn();
-        total += n;
-        if (n < BATCH) break;
-      }
-    }
-    // minutes(要約) の増分同期
-    if (ctx.db) {
-      try {
-        const minutesSync = require("./minutes-sync");
+    let remaining = false;
+    if (!opts.skipDefaultSources) {
+      total += await syncKnowledge();
+      for (const fn of [syncNotifications, syncEvents]) {
+        // 1ティックあたり最大 20 バッチで打ち切り（Piへの負荷とループ暴走防止）
         for (let i = 0; i < 20; i++) {
-          const n = await minutesSync.syncMinutesIncremental(ctx.db, BATCH);
+          const n = await fn();
           total += n;
           if (n < BATCH) break;
+          if (i === 19) remaining = true;
         }
-      } catch (e) {
-        console.error("[vector-sync] minutes sync error:", e?.message || e);
       }
     }
-    if (total > 0) console.log(`[vector-sync] upserted ${total} points`);
+    // minutes(要約) の増分同期（失敗時は外側 catch でバックオフ・ログ抑制対象にする）
+    if (db) {
+      const minutesSync = opts.minutesSync || require("./minutes-sync");
+      for (let i = 0; i < 20; i++) {
+        const n = await minutesSync.syncMinutesIncremental(db, opts.batch || BATCH);
+        total += n;
+        if (n < (opts.batch || BATCH)) break;
+        if (i === 19) remaining = true;
+      }
+    }
+    const res = noteSyncResult(true, null, now(), opts);
+    if (res.recovered) {
+      const sup = res.suppressedForLog ? `, suppressed ${res.suppressedForLog} logs` : "";
+      log(`[vector-sync] recovered after ${res.prevFailures} failures${sup}`);
+    }
+    if (total > 0) log(`[vector-sync] upserted ${total} points${remaining ? " (more pending)" : ""}`);
+    return { ok: true, total, remaining, delayMs: res.delayMs, recovered: res.recovered };
   } catch (e) {
-    console.error("[vector-sync] error:", e?.message || e);
+    const res = noteSyncResult(false, e, now(), opts);
+    if (res.shouldLog) {
+      const sup = res.suppressedForLog ? `, suppressed ${res.suppressedForLog} logs` : "";
+      logError(`[vector-sync] error: ${res.message} (consecutive ${res.failures}, next retry in ${Math.round(res.delayMs / 1000)}s${sup})`);
+    }
+    return { ok: false, total: 0, error: res.message, failures: res.failures, delayMs: res.delayMs, logged: res.shouldLog };
   } finally {
     running = false;
   }
@@ -149,9 +243,30 @@ function startVectorSync() {
     console.log("[vector-sync] disabled (VECTOR_DB_URL / EMBEDDING_ENDPOINT 未設定)");
     return;
   }
-  console.log(`[vector-sync] enabled (interval ${SYNC_INTERVAL_MS / 1000}s)`);
-  setTimeout(() => { syncVectors().catch(e => console.error("[vector-sync] startup err:", e?.message)); }, 20 * 1000);
-  setInterval(() => { syncVectors().catch(e => console.error("[vector-sync] interval err:", e?.message)); }, SYNC_INTERVAL_MS).unref();
+  console.log(`[vector-sync] enabled (interval ${SYNC_INTERVAL_MS / 1000}s, max backoff ${BACKOFF_MAX_MS / 1000}s)`);
+  const scheduleNext = (delayMs) => {
+    const t = setTimeout(async () => {
+      let nextDelay = SYNC_INTERVAL_MS;
+      try {
+        const r = await syncVectors();
+        if (r && Number.isFinite(r.delayMs) && r.delayMs > 0) nextDelay = r.delayMs;
+      } catch (e) {
+        console.error("[vector-sync] loop err:", e?.message || e);
+      }
+      scheduleNext(nextDelay);
+    }, delayMs);
+    if (t && typeof t.unref === "function") t.unref();
+  };
+  scheduleNext(20 * 1000);
 }
 
-module.exports = { syncVectors, startVectorSync };
+function resetStateForTest() {
+  errorState = null;
+  running = false;
+}
+
+module.exports = {
+  syncVectors,
+  startVectorSync,
+  _test: { backoffDelayMs, noteSyncResult, describeSyncError, resetStateForTest, SYNC_INTERVAL_MS, BACKOFF_MAX_MS, ERROR_LOG_INTERVAL_MS },
+};

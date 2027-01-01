@@ -153,6 +153,59 @@ module.exports = {
     );
     const compactBody = (src.match(/function loadAndCompact\(\)\s*\{([\s\S]*?)\n\}/) || [])[1] || "";
     ok("loadAndCompact はアトミック置換（writeFileAtomic）で書き戻す", compactBody.includes("writeFileAtomic("));
+    ok(
+      "loadAndCompact は readFileSync / out.join を使わずストリーミング読込・書出を行う（512MiB超 ERR_STRING_TOO_LONG 対策）",
+      compactBody.includes("forEachJsonlLine(") && !/readFileSync|\.join\(/.test(compactBody),
+      compactBody.slice(0, 300)
+    );
+
+    // ユニット検証: forEachJsonlLine がチャンク境界（4MiB超）と末尾改行なし行を正確に読み込める
+    const pv = require(path.join(projectDir, "pi-vector-service", "server.js"));
+    const unitDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-vector-stream-"));
+    try {
+      const streamFile = path.join(unitDir, "chunked.jsonl");
+      const longPayload = "x".repeat(500 * 1024); // 500KiB/行 × 10行 = 約 5MiB（4MiBチャンク境界を跨ぐ）
+      const expectedLines = Array.from({ length: 10 }, (_, i) => JSON.stringify({ id: i + 1, data: longPayload }));
+      // 最終行は改行なしにしてチャンク末尾処理も検証
+      fs.writeFileSync(streamFile, expectedLines.join("\n"));
+      const gotLines = [];
+      pv._test.forEachJsonlLine(streamFile, (l) => gotLines.push(l));
+      ok(
+        "forEachJsonlLine が 4MiB チャンク境界を跨ぐ複数行と末尾改行なし行を欠損なく読み込める",
+        gotLines.length === expectedLines.length && gotLines.every((l, i) => l === expectedLines[i]),
+        `got=${gotLines.length}, expected=${expectedLines.length}`
+      );
+
+      // writeFileAtomic(writer) のストリーミング書き出し＋失敗時の一時ファイル掃除
+      const atomicTarget = path.join(unitDir, "atomic.jsonl");
+      pv._test.writeFileAtomic((writeChunk) => {
+        for (const l of expectedLines) writeChunk(l + "\n");
+      }, atomicTarget);
+      const written = fs.readFileSync(atomicTarget, "utf8");
+      ok(
+        "writeFileAtomic(writer) が 1MiB バッファ境界を跨いで全行をアトミックに書き出す",
+        written === expectedLines.join("\n") + "\n",
+        `len=${written.length}`
+      );
+
+      let threw = false;
+      try {
+        pv._test.writeFileAtomic((writeChunk) => {
+          writeChunk("partial\n");
+          throw new Error("simulated write failure");
+        }, atomicTarget);
+      } catch {
+        threw = true;
+      }
+      const leftoverTmps = fs.readdirSync(unitDir).filter((f) => f.includes(".tmp-"));
+      ok(
+        "writeFileAtomic(writer) が途中失敗しても既存ファイルを壊さず一時ファイルを削除する",
+        threw && leftoverTmps.length === 0 && fs.readFileSync(atomicTarget, "utf8") === expectedLines.join("\n") + "\n",
+        JSON.stringify({ threw, leftoverTmps })
+      );
+    } finally {
+      try { fs.rmSync(unitDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-vector-rt-"));
     const dataFile = path.join(tmpDir, "vectors.jsonl");

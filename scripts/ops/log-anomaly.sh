@@ -28,6 +28,12 @@ log() { echo "[$(date '+%F %T')] $*"; }
 # --- 監視対象プロセス ---
 PROCS="mai-push-api mai-push-worker discord-bot"
 
+# --- 高エラー継続の絶対しきい値（ベースライン麻痺防止）---
+# 前回比 2 倍ルールだけだと、毎日 500 件以上の定常エラーが続いたときに
+# 「前回と同じ件数＝異常なし」と判定されて麻痺する（issue #375）。
+# 0 以下を指定すると無効化。
+HIGH_ERROR_THRESHOLD="${LOG_ANOMALY_HIGH_ERROR_THRESHOLD:-100}"
+
 # --- エラーパターン ---
 # これらにマッチする行を「エラー」としてカウントする
 ERROR_PATTERNS="ERROR|Error:|error:|FATAL|fatal|Uncaught|uncaught|Exception|SQLITE_BUSY|ECONNREFUSED|ETIMEDOUT|AbortError|TypeError|ReferenceError|SyntaxError|Cannot find module|MODULE_NOT_FOUND"
@@ -165,18 +171,29 @@ while IFS=$'\t' read -r proc CURRENT PREV BASELINE CRIT_SUMMARY; do
     fi
     log "$proc: errors since last run=$CURRENT, previous run=$PREV"
 
-    # 異常判定: 前回の 2 倍以上、または前回 0 で今回 5 件以上、または今回の区間に重大エラーあり
+    # 異常判定: 前回の 2 倍以上、前回 0 で今回 5 件以上、絶対しきい値以上の高エラー継続、または重大エラーあり
     ANOMALY=0
+    ANOMALY_REASON=""
     if [ "$PREV" -gt 0 ] && [ "$CURRENT" -gt $((PREV * 2)) ]; then
         ANOMALY=1
+        ANOMALY_REASON="前回の 2 倍以上"
     elif [ "$PREV" -eq 0 ] && [ "$CURRENT" -ge 5 ]; then
         ANOMALY=1
+        ANOMALY_REASON="前回 0 件から 5 件以上へ増加"
+    fi
+    if [ "$HIGH_ERROR_THRESHOLD" -gt 0 ] && [ "$CURRENT" -ge "$HIGH_ERROR_THRESHOLD" ]; then
+        ANOMALY=1
+        if [ -n "$ANOMALY_REASON" ]; then
+            ANOMALY_REASON="${ANOMALY_REASON}・高エラー継続（しきい値 ${HIGH_ERROR_THRESHOLD} 件以上）"
+        else
+            ANOMALY_REASON="高エラー継続（しきい値 ${HIGH_ERROR_THRESHOLD} 件以上）"
+        fi
     fi
     if [ -n "$CRIT_SUMMARY" ]; then
         ANOMALY=1
         ALERT_MSG="${ALERT_MSG}\\n**$proc**: $CURRENT 件 (前回 $PREV 件)\\n重大エラー: $CRIT_SUMMARY"
     elif [ "$ANOMALY" -eq 1 ]; then
-        ALERT_MSG="${ALERT_MSG}\\n**$proc**: $CURRENT 件 (前回 $PREV 件) — 前回の 2 倍以上"
+        ALERT_MSG="${ALERT_MSG}\\n**$proc**: $CURRENT 件 (前回 $PREV 件) — ${ANOMALY_REASON}"
     fi
     if [ "$ANOMALY" -eq 1 ]; then
         ALERT_NEEDED=1

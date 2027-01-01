@@ -139,5 +139,17 @@ ok "圧縮済みの退避先（.log.gz）も続きから数える（6 件）" "$
 ok "圧縮済みの退避先にある重大エラーも通知する" "$(t desc_has 'gz-critical')"
 ok "圧縮済みの退避先でも前回までの重大エラーは再通知しない" "$(t bash -c "! grep -q 'gz-old' '$TEST_BODY'")"
 
+# 11. 高エラー継続時のベースライン麻痺防止（issue #375）:
+#     前回と同件数（2倍未満）でも絶対しきい値以上なら異常アラートを出す
+rm -f "$W/logs"/*; : > "$L"; printf '{}\n' > "$W/state.json"
+run
+for i in $(seq 1 12); do printf 'Error: steady-a-%d\n' "$i" >> "$L"; done
+LOG_ANOMALY_HIGH_ERROR_THRESHOLD=10 run
+ok "絶対しきい値以上の初回はアラート発報" "$(t test "$(alerts)" = 1)"
+for i in $(seq 1 12); do printf 'Error: steady-b-%d\n' "$i" >> "$L"; done
+LOG_ANOMALY_HIGH_ERROR_THRESHOLD=10 run
+ok "前回と同件数（2倍未満）でも絶対しきい値以上なら麻痺せずアラート発報" "$(t test "$(alerts)" = 1)"
+ok "高エラー継続の理由が通知本文に含まれる" "$(t desc_has '高エラー継続')"
+
 echo "[test-log-anomaly] $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
