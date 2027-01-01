@@ -2,13 +2,14 @@
 # コード行数集計スクリプト（updateLogs の "lines" 値の公式計測方法）
 #
 # 集計対象: git 追跡ファイル
-# 除外対象: 生成物・ビルド出力・素材、およびアプリ本体
+# 除外対象: 生成物・ビルド出力・素材・ドキュメント、およびアプリ本体
 #   （Web サーバー側のコード量を追うため、デスクトップ/Android アプリは含めない）
 #   - webui/dist/ 全体（esbuild による minify 済み出力）
 #   - *.min.js / *.min.css（分散している minify 済みファイル）
 #   - package-lock.json（npm が自動生成するロックファイル）
 #   - *.svg（アイコン素材）
 #   - webui/compare.html（比較レポート用の自動生成HTML）
+#   - docs/ と *.md（ドキュメント。本文はコードではないため、2027-01-01 から除外）
 #   - mai_notification/（Android アプリ）
 #   - Windows/（デスクトップアプリ）
 #
@@ -34,7 +35,7 @@ fi
 
 REV="${1:-}"
 # updatelogs.json は更新履歴の本文（コードではない。旧 updatelogs.php は cloc が全行コメント扱いで 0 行だった）
-EXCL='(^webui/dist/|\.min\.(js|css)$|package-lock\.json$|\.svg$|^webui/compare\.html$|^webui/updatelogs\.json$|^mai_notification/|^Windows/)'
+EXCL='(^webui/dist/|\.min\.(js|css)$|package-lock\.json$|\.svg$|^webui/compare\.html$|^webui/updatelogs\.json$|^docs/|\.md$|^mai_notification/|^Windows/)'
 
 # 静的ページの生成物（webui/pages/<name>.html から作る webui/<name>.html）を除く。
 # 元ファイル（pages/）は数え、生成物の二重計上を避ける。ページを増やしても自動で追従する。
