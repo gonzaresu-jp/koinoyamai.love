@@ -139,5 +139,58 @@ ok "圧縮済みの退避先（.log.gz）も続きから数える（6 件）" "$
 ok "圧縮済みの退避先にある重大エラーも通知する" "$(t desc_has 'gz-critical')"
 ok "圧縮済みの退避先でも前回までの重大エラーは再通知しない" "$(t bash -c "! grep -q 'gz-old' '$TEST_BODY'")"
 
+# 11. 高エラー継続時のベースライン麻痺防止（issue #375）:
+#     前回と同件数（2倍未満）でも絶対しきい値以上なら異常アラートを出す
+rm -f "$W/logs"/*; : > "$L"; printf '{}\n' > "$W/state.json"
+run
+for i in $(seq 1 12); do printf 'Error: steady-a-%d\n' "$i" >> "$L"; done
+LOG_ANOMALY_HIGH_ERROR_THRESHOLD=10 run
+ok "絶対しきい値以上の初回はアラート発報" "$(t test "$(alerts)" = 1)"
+for i in $(seq 1 12); do printf 'Error: steady-b-%d\n' "$i" >> "$L"; done
+LOG_ANOMALY_HIGH_ERROR_THRESHOLD=10 run
+ok "前回と同件数（2倍未満）でも絶対しきい値以上なら麻痺せずアラート発報" "$(t test "$(alerts)" = 1)"
+ok "高エラー継続の理由が通知本文に含まれる" "$(t desc_has '高エラー継続')"
+
+# 12. NB2: ログ抑制で恒久障害が 22〜24 件/日（既定しきい値 100 未満）になっても、
+#     consecutive >= 4 により 2 日目・3 日目も「異常なし」に沈黙しないこと。
+#     一方で一時瞬断（consecutive 1〜3）は誤報にならないこと。
+rm -f "$W/logs"/*; : > "$L"; printf '{}\n' > "$W/state.json"
+run
+# 一時瞬断（consecutive 1〜3 で 3 件のみ）は異常なし
+printf '[Schedule Update] Twitch error: Twitch OAuth token endpoint returned 503 (consecutive 1, next retry in 600s)\n' >> "$L"
+printf '[Schedule Update] Twitch error: Twitch OAuth token endpoint returned 503 (consecutive 2, next retry in 1200s)\n' >> "$L"
+printf '[Schedule Update] Twitch error: Twitch OAuth token endpoint returned 503 (consecutive 3, next retry in 2400s)\n' >> "$L"
+run
+ok "一時瞬断（consecutive <= 3・計 3 件）は継続障害として誤報しない（NB2）" "$(t test "$(alerts)" = 0)"
+
+# 恒久障害を 3 日分模擬（1日目 22件 consecutive 1..22、2日目 22件 consecutive 23..44、3日目 23件 consecutive 45..67）
+for i in $(seq 1 22); do
+  printf '[Schedule Update] Twitch error: Twitch OAuth token endpoint returned 403 (consecutive %d, next retry in 3600s)\n' "$i" >> "$L"
+done
+run
+ok "恒久障害 1 日目（22件・consecutive 22）でアラート発報（NB2）" "$(t test "$(alerts)" = 1)"
+for i in $(seq 23 44); do
+  printf '[Schedule Update] Twitch error: Twitch OAuth token endpoint returned 403 (consecutive %d, next retry in 3600s)\n' "$i" >> "$L"
+done
+run
+ok "恒久障害 2 日目（22件・2倍未満かつ100未満でも consecutive 44 で検知）（NB2）" "$(t test "$(alerts)" = 1)"
+ok "継続障害の理由と詳細行が通知本文に含まれる（NB2）" "$(t desc_has '継続障害（連続 44 回失敗）')"
+for i in $(seq 45 67); do
+  printf '[Schedule Update] Twitch error: Twitch OAuth token endpoint returned 403 (consecutive %d, next retry in 3600s)\n' "$i" >> "$L"
+done
+run
+ok "恒久障害 3 日目（23件・consecutive 67）も麻痺せず検知（NB2）" "$(t test "$(alerts)" = 1)"
+
+# 13. NB5: しきい値に数値以外が入った場合、比較エラーで検知無効化せず既定値（100 / 4）へフォールバックする
+rm -f "$W/logs"/*; : > "$L"; printf '{}\n' > "$W/state.json"
+run
+for i in $(seq 1 105); do printf 'Error: bad-thresh-a-%d\n' "$i" >> "$L"; done
+LOG_ANOMALY_HIGH_ERROR_THRESHOLD="not-a-number" LOG_ANOMALY_SUSTAINED_CONSECUTIVE="invalid" run
+ok "非数値しきい値でも既定値100へフォールバックして105件を検知する（NB5）" "$(t test "$(alerts)" = 1)"
+for i in $(seq 1 105); do printf 'Error: bad-thresh-b-%d\n' "$i" >> "$L"; done
+LOG_ANOMALY_HIGH_ERROR_THRESHOLD="not-a-number" LOG_ANOMALY_SUSTAINED_CONSECUTIVE="invalid" run
+ok "非数値しきい値の2日目（105→105件）も既定値100で継続検知する（NB5）" "$(t test "$(alerts)" = 1)"
+ok "非数値しきい値でフォールバック警告がログに出る（NB5）" "$(t grep -q '非負整数ではないため既定値' "$W/out")"
+
 echo "[test-log-anomaly] $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
