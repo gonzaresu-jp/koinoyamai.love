@@ -328,6 +328,11 @@ function makeSearchCard(h) {
   return card;
 }
 
+function formatPendingKinds(kinds) {
+  if (!Array.isArray(kinds) || !kinds.length) return '';
+  return kinds.map((k) => KIND_LABEL[k] || String(k)).join('・');
+}
+
 function renderSearchView(data) {
   el.badge.textContent = `アーカイブ検索 (${data.effective_mode || data.mode || 'hybrid'})`;
   el.searchbar.hidden = !canCallServerTools();
@@ -339,6 +344,8 @@ function renderSearchView(data) {
   }
 
   const hits = Array.isArray(data.hits) ? data.hits : [];
+  const isPartial = Boolean(data.partial);
+  const pendingLabel = isPartial ? formatPendingKinds(data.pending_kinds) : '';
   if (!data._paging) {
     data._paging = {
       tool: 'search_archive',
@@ -357,14 +364,25 @@ function renderSearchView(data) {
 
   clearNode(el.metaBar);
   el.metaBar.hidden = false;
-  const countSpan = makeEl('span', null, `全 ${paging.total ?? data.total ?? 0} 件中 ${paging.shown} 件表示`);
+  const countText = isPartial
+    ? `現在 ${paging.total ?? data.total ?? 0} 件中 ${paging.shown} 件表示（途中結果）`
+    : `全 ${paging.total ?? data.total ?? 0} 件中 ${paging.shown} 件表示`;
+  const countSpan = makeEl('span', null, countText);
   el.metaBar.appendChild(countSpan);
+  if (isPartial) {
+    el.metaBar.appendChild(makeEl('span', 'mv-pill', pendingLabel ? `検索中（未完了: ${pendingLabel}）` : '一部検索中'));
+  }
   if (data.fallback) {
     el.metaBar.appendChild(makeEl('span', 'mv-pill', `フォールバック: ${data.semantic_status || 'keyword'}`));
   }
 
   clearNode(el.main);
   if (!hits.length) {
+    if (isPartial) {
+      const target = pendingLabel ? `一部の検索（${pendingLabel}）` : '一部の検索';
+      el.main.appendChild(makeEl('div', 'mv-empty', `${target}がまだ完了していません。数秒後にもう一度検索してください。`));
+      return;
+    }
     el.main.appendChild(makeEl('div', 'mv-empty', '条件に一致するアーカイブが見つかりませんでした。'));
     return;
   }
@@ -395,7 +413,10 @@ function renderSearchView(data) {
       if (typeof payload.total === 'number') paging.total = payload.total;
       paging.done = pageHits.length < paging.pageSize
         || (typeof paging.total === 'number' && paging.shown >= paging.total);
-      countSpan.textContent = `全 ${paging.total ?? data.total ?? 0} 件中 ${paging.shown} 件表示`;
+      const stillPartial = isPartial || Boolean(payload.partial);
+      countSpan.textContent = stillPartial
+        ? `現在 ${paging.total ?? data.total ?? 0} 件中 ${paging.shown} 件表示（途中結果）`
+        : `全 ${paging.total ?? data.total ?? 0} 件中 ${paging.shown} 件表示`;
     });
   }
 }

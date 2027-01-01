@@ -51,8 +51,8 @@ module.exports = {
     archive.register(app);
     const proxy = http.createServer(app);
     const port = await listen(proxy);
-    const get = async (q) => {
-      const r = await fetch(`http://127.0.0.1:${port}/api/archive/search?q=${encodeURIComponent(q)}`);
+    const get = async (q, extra = "") => {
+      const r = await fetch(`http://127.0.0.1:${port}/api/archive/search?q=${encodeURIComponent(q)}${extra}`);
       return { status: r.status, cache: r.headers.get("x-archive-cache") };
     };
 
@@ -64,10 +64,18 @@ module.exports = {
       const fast = await get("fast");
       ok("直後の別の検索は 503 にならず通る", fast.status === 200, JSON.stringify(fast));
 
+      // 単一種別の同時検索: 上流へ 1 本にまとめる
+      searchHits = 0;
+      const [s1, s2] = await Promise.all([get("shared-single", "&kind=transcript"), get("shared-single", "&kind=transcript")]);
+      ok("単一種別の同時の同じ検索は両方 200", s1.status === 200 && s2.status === 200, JSON.stringify([s1, s2]));
+      ok("単一種別の同時の同じ検索は上流へ 1 本にまとめる", searchHits === 1, `上流への問い合わせ ${searchHits} 回`);
+      ok("単一種別のまとめられた側は X-Archive-Cache: SHARED", [s1.cache, s2.cache].sort().join(",") === "MISS,SHARED", JSON.stringify([s1, s2]));
+
+      // kind=all の同時検索: 4 種別並列ファンアウトを 1 回分（4 本）にまとめる（8 本に増えない）
       searchHits = 0;
       const [a, b] = await Promise.all([get("shared"), get("shared")]);
       ok("同時の同じ検索は両方 200", a.status === 200 && b.status === 200, JSON.stringify([a, b]));
-      ok("同時の同じ検索は上流へ 1 本にまとめる", searchHits === 1, `上流への問い合わせ ${searchHits} 回`);
+      ok("同時の同じ検索（kind=all）は上流へ 1 組（4 種別）にまとめる", searchHits === 4, `上流への問い合わせ ${searchHits} 回`);
       ok("まとめられた側は X-Archive-Cache: SHARED", [a.cache, b.cache].sort().join(",") === "MISS,SHARED", JSON.stringify([a, b]));
 
       // 上流を止める → 接続できない → ダウン扱い → cooldown 中は 503

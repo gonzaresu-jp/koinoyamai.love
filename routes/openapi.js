@@ -572,6 +572,15 @@ function buildOpenApiSpec() {
             effective_mode: { type: "string", enum: ["keyword", "semantic", "hybrid"] },
             fallback: { type: "boolean" },
             semantic_status: { type: "string" },
+            partial: {
+              type: "boolean",
+              description: "一部種別がソフトデッドライン超過・障害で未完了の途中応答のとき true",
+            },
+            pending_kinds: {
+              type: "array",
+              description: "partial=true のとき未完了だった検索種別",
+              items: { type: "string", enum: ["title", "comment", "transcript", "chat"] },
+            },
             total: { type: "integer" },
             semantic: {
               type: "array",
