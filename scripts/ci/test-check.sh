@@ -32,7 +32,7 @@ setup_repo() {
   # プロジェクト固有の検査のスタブ（上の適応メモ参照）
   printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/repo/scripts/ops/check-app-version.sh"
   printf '// stub for test-check\n' > "$tmp/repo/scripts/build/render-pages.mjs"
-  for s in test-auto-deploy.sh test-deploy-trigger.sh test-nginx-auto-apply.sh test-log-anomaly.sh; do
+  for s in test-auto-deploy.sh test-npm-deploy.sh test-deploy-trigger.sh test-nginx-auto-apply.sh test-log-anomaly.sh; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/repo/scripts/ci/$s"
   done
   (

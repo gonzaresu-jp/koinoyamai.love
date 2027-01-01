@@ -36,10 +36,11 @@ if [ "${1:-}" = "jlist" ]; then
     echo ">>>> In-memory PM2 is out-of-date, do:"
     echo ">>>> \$ pm2 update"
   fi
+  stg_st="${STG_API_INITIAL:-online}"
   if [ "$st" = "missing" ]; then
-    printf '[{"name":"mai-push-api","pm2_env":{"status":"online","restart_time":0}}]\n'
+    printf '[{"name":"mai-push-api","pm2_env":{"status":"online","restart_time":0}},{"name":"mai-push-api-test","pm2_env":{"status":"%s","restart_time":0}}]\n' "$stg_st"
   else
-    printf '[{"name":"mai-push-api","pm2_env":{"status":"online","restart_time":0}},{"name":"discord-bot","pm2_env":{"status":"%s","restart_time":%s}}]\n' "$st" "$rt"
+    printf '[{"name":"mai-push-api","pm2_env":{"status":"online","restart_time":0}},{"name":"mai-push-api-test","pm2_env":{"status":"%s","restart_time":0}},{"name":"discord-bot","pm2_env":{"status":"%s","restart_time":%s}}]\n' "$stg_st" "$st" "$rt"
   fi
 fi
 EOF
@@ -140,19 +141,25 @@ setup() { # 新しいリモート・本番・staging を作る（main に A、�
   g init -q --bare -b main "$W/remote.git"
   g clone -q "$W/remote.git" "$W/dev" 2>/dev/null
   echo A > "$W/dev/app.txt"; echo K > "$W/dev/keep.txt"; echo S > "$W/dev/my file.txt"
-  # npm-deploy.sh の代役（本番ツリーの中から呼ばれる。巻き戻し後は旧コミットの版が呼ばれる）
-  #   NPM_FAIL … 空白区切り。app.txt の中身がこのどれかなら依存同期に失敗する（node_modules は壊れた状態で残る）
+  # npm-deploy.sh の代役（本番・staging ツリーの中から呼ばれる。巻き戻し後は旧コミットの版が呼ばれる）
+  #   NPM_FAIL       … 空白区切り。app.txt の中身がこのどれかなら依存同期に失敗する（node_modules は壊れた状態で残る）
+  #   NPM_FAIL_STAGE … stg / prod（未指定なら両方で NPM_FAIL を適用）
   mkdir -p "$W/dev/scripts/deploy"
   cat > "$W/dev/scripts/deploy/npm-deploy.sh" <<'EOF'
 #!/usr/bin/env bash
 c="$(tr -d '\r\n' < app.txt)"
+stage="prod"
+[ "${ROOT:-}" = "${AUTO_DEPLOY_STG_DIR:-}" ] && stage="stg"
 echo "npm-deploy $c CALLER_ROLLBACK=${NPM_DEPLOY_CALLER_ROLLBACK:-}" >> "$TEST_LOG"
-case " ${NPM_FAIL:-} " in *" $c "*) echo broken > .nm-synced; exit 1 ;; esac
+echo "npm-deploy-stage $stage ROOT=${ROOT:-} $c" >> "$TEST_LOG"
+if [ -z "${NPM_FAIL_STAGE:-}" ] || [ "$NPM_FAIL_STAGE" = "$stage" ]; then
+  case " ${NPM_FAIL:-} " in *" $c "*) echo broken > .nm-synced; exit 1 ;; esac
+fi
 echo "$c" > .nm-synced
 EOF
   g -C "$W/dev" add -A; g -C "$W/dev" commit -q -m A; g -C "$W/dev" push -q origin HEAD:main
   g clone -q "$W/remote.git" "$W/prod"; echo A > "$W/prod/.nm-synced"
-  g clone -q "$W/remote.git" "$W/stg"; g -C "$W/stg" checkout -q -b docs/other
+  g clone -q "$W/remote.git" "$W/stg"; echo A > "$W/stg/.nm-synced"; g -C "$W/stg" checkout -q -b docs/other
   # 念のため: 本番役・staging 役・リモート役が使い捨てのディレクトリの中のリポジトリであること（外に触れていたら即中止）
   for r in "$W/prod" "$W/stg" "$W/dev"; do
     case "$(g -C "$r" rev-parse --absolute-git-dir 2>/dev/null)" in "$W"/*) ;; *) echo "[test-auto-deploy] 中止: $r が使い捨てのリポジトリではない" >&2; exit 2 ;; esac
@@ -454,8 +461,8 @@ setup; CI_STATE=success CI_JSON='success' run
 check "JSON でない応答は ci-unknown" "$(t test "$(state status)" = "ci-unknown")"
 check "JSON でない応答なら本番は A のまま" "$(t test "$(prod_head)" = "$A")"
 
-# 27. 依存同期（npm-deploy.sh）が失敗 → 旧コミットへ戻し、旧 lockfile で依存を同期し直して再起動・確認（B2）
-setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL=B CI_STATE=success run
+# 27. 依存同期（npm-deploy.sh）が本番で失敗 → 旧コミットへ戻し、旧 lockfile で依存を同期し直して再起動・確認（B2）
+setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL=B NPM_FAIL_STAGE=prod CI_STATE=success run
 check "依存同期の失敗で本番を A に戻す" "$(t test "$(prod_head)" = "$A")"
 check "依存同期の失敗は npm-deploy-failed" "$(t test "$(state status)" = "npm-deploy-failed")"
 check "依存同期の失敗は failedCommit=B" "$(t test "$(state failedCommit)" = "$B")"
@@ -464,12 +471,12 @@ check "戻した後に旧 lockfile（A）で依存を同期し直す" "$(t grep 
 check "依存は A の状態に戻る" "$(t test "$(tr -d '\r\n' < "$W/prod/.nm-synced")" = "A")"
 check "戻した後に本番を再起動（1 回だけ。新コミットのまま再起動しない）" "$(t test "$(grep -c 'pm2 restart mai-push-api --update-env' "$TEST_LOG")" = "1")"
 check "本番ツリーに未コミットの変更を残さない" "$(t test -z "$(g -C "$W/prod" status --porcelain --untracked-files=no)")"
-before="$(grep -c pm2 "$TEST_LOG")"; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL=B CI_STATE=success run
+before="$(grep -c pm2 "$TEST_LOG")"; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL=B NPM_FAIL_STAGE=prod CI_STATE=success run
 check "依存同期に失敗したコミットは再試行しない" "$(t test "$(grep -c pm2 "$TEST_LOG")" = "$before")"
 no_bad_json "依存同期の失敗"
 
-# 28. 依存同期が失敗し、旧 lockfile での同期も失敗 → 失敗として通知（本番は A のコード）
-setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL="B A" CI_STATE=success run
+# 28. 依存同期が本番で失敗し、旧 lockfile での同期も失敗 → 失敗として通知（本番は A のコード）
+setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL="B A" NPM_FAIL_STAGE=prod CI_STATE=success run
 check "巻き戻しの依存同期も失敗なら npm-deploy-failed-rollback-failed" "$(t test "$(state status)" = "npm-deploy-failed-rollback-failed")"
 check "巻き戻しの依存同期も失敗でもコードは A" "$(t test "$(prod_head)" = "$A")"
 
@@ -528,6 +535,43 @@ g -C "$W/dev" commit -q -am data-only-2; g -C "$W/dev" push -q origin HEAD:main
 CI_STATE=success PROD_CODE=500 run
 check "データのみでも smoke 失敗はロールバックする" "$(t test "$(prod_head)" = "$MIX_C")"
 check "ロールバック経路では本番 API を再起動する" "$(t grep -q 'pm2 restart mai-push-api --update-env' "$TEST_LOG")"
+
+# 35. staging に乖離あり → ROOT="$STG_DIR" で npm-deploy.sh --apply を実行して同期成功、二重再起動なし
+setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 CI_STATE=success run
+check "staging 乖離同期成功なら本番は B" "$(t test "$(prod_head)" = "$B")"
+check "staging 乖離同期成功なら status=success" "$(t test "$(state status)" = "success")"
+check "staging の依存が B に同期される" "$(t test "$(tr -d '\r\n' < "$W/stg/.nm-synced")" = "B")"
+check "staging 同期時に ROOT=STG_DIR を渡す" "$(t grep -q "npm-deploy-stage stg ROOT=$W/stg B" "$TEST_LOG")"
+check "mai-push-api-test が online なら npm-deploy 後の二重再起動を省略する" "$(t bash -c "! grep -q 'pm2 restart mai-push-api-test' '$TEST_LOG'")"
+check "二重再起動の省略をログに残す" "$(t grep -q '二重再起動を省略' "$W/out")"
+
+# 36. staging に乖離あり & mai-push-api-test が停止中 → npm-deploy は起動しないため auto-deploy が再起動（再起動漏れ防止）
+setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 STG_API_INITIAL=stopped CI_STATE=success run
+check "staging 停止中＋乖離同期でも本番は B" "$(t test "$(prod_head)" = "$B")"
+check "mai-push-api-test が停止中だったときは再起動を省略しない" "$(t grep -q 'pm2 restart mai-push-api-test --update-env' "$TEST_LOG")"
+
+# 37. staging の依存同期（npm-deploy.sh）が失敗 → 本番に触らず fail_commit、再試行しない
+setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL=B NPM_FAIL_STAGE=stg CI_STATE=success run
+NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 NPM_FAIL=B NPM_FAIL_STAGE=stg CI_STATE=success run
+check "staging 依存同期失敗なら本番は A のまま" "$(t test "$(prod_head)" = "$A")"
+check "staging 依存同期失敗は staging-npm-deploy-failed" "$(t test "$(state status)" = "staging-npm-deploy-failed")"
+check "staging 依存同期失敗は failedCommit=B" "$(t test "$(state failedCommit)" = "$B")"
+check "staging 依存同期失敗の通知は 1 回だけ" "$(t test "$(alerts)" = "1")"
+check "staging 依存同期失敗なら本番 API を再起動しない" "$(t bash -c "! grep -q 'pm2 restart mai-push-api --update-env' '$TEST_LOG'")"
+check "staging 依存同期失敗なら本番の npm-deploy は呼ばない" "$(t bash -c "! grep -q 'npm-deploy-stage prod' '$TEST_LOG'")"
+no_bad_json "staging 依存同期失敗"
+
+# 38. webui/data のみの変更でも staging に既存乖離がある → 依存同期して二重再起動せず成功する
+setup; NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 CI_STATE=success run
+mkdir -p "$W/dev/webui/data"; echo 20 > "$W/dev/webui/data/count.txt"
+g -C "$W/dev" add webui/data/count.txt; g -C "$W/dev" commit -q -m data-only-stg-drift; g -C "$W/dev" push -q origin HEAD:main
+DATA_C="$(g -C "$W/dev" rev-parse HEAD)"
+echo stale > "$W/stg/.nm-synced"; : > "$TEST_LOG"
+NODE_BIN="$W/bin/fake-node" DRIFT_SIM=1 CI_STATE=success run
+check "データのみ変更＋staging 既存乖離でも本番は配置される" "$(t test "$(prod_head)" = "$DATA_C")"
+check "データのみ変更＋staging 既存乖離で staging 依存が同期される" "$(t test "$(tr -d '\r\n' < "$W/stg/.nm-synced")" = "B")"
+check "データのみ変更＋staging 既存乖離で二重再起動しない" "$(t bash -c "! grep -q 'pm2 restart mai-push-api-test' '$TEST_LOG'")"
+check "データのみ変更なので本番 API は再起動しない" "$(t bash -c "! grep -q 'pm2 restart mai-push-api --update-env' '$TEST_LOG'")"
 
 if [ "$fail" -ne 0 ]; then
   echo "[test-auto-deploy] 失敗（出力の末尾）:" >&2; tail -20 "$W/out" >&2

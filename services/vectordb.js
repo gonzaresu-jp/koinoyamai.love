@@ -15,19 +15,56 @@ function isEnabled() {
   return !!BASE_URL;
 }
 
+function safeEndpointLabel(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return "<invalid-url>";
+  }
+}
+
+function formatFetchError(err, method, urlStr, timeoutMs) {
+  const target = safeEndpointLabel(urlStr);
+  if (err && err.name === "AbortError") {
+    return `vectordb ${method} ${target} timeout (${timeoutMs}ms)`;
+  }
+  const cause = err && err.cause;
+  const code = (cause && cause.code) || (err && err.code) || "";
+  const addr = cause && cause.address ? ` ${cause.address}${cause.port ? ":" + cause.port : ""}` : "";
+  const detail = code ? `${code}${addr}` : ((cause && cause.message) || (err && err.message) || String(err));
+  return `vectordb ${method} ${target} failed: ${detail}`;
+}
+
 async function call(method, pathSuffix, body, authHeaderName) {
   if (!BASE_URL) throw new Error("VECTOR_DB_URL not configured");
+  const url = `${BASE_URL}${pathSuffix}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const headers = { "Content-Type": "application/json" };
     if (API_KEY) headers[authHeaderName] = API_KEY;
-    const res = await fetch(`${BASE_URL}${pathSuffix}`, {
-      method, headers, body: body ? JSON.stringify(body) : undefined, signal: controller.signal,
-    });
+    let res;
+    try {
+      res = await fetch(url, {
+        method, headers, body: body ? JSON.stringify(body) : undefined, signal: controller.signal,
+      });
+    } catch (err) {
+      const wrapped = new Error(formatFetchError(err, method, url, TIMEOUT_MS));
+      wrapped.code = (err && err.cause && err.cause.code) || (err && err.code) || (err && err.name === "AbortError" ? "ETIMEDOUT" : "FETCH_FAILED");
+      wrapped.cause = err;
+      throw wrapped;
+    }
     const text = await res.text();
-    const json = text ? JSON.parse(text) : {};
-    if (!res.ok) throw new Error(`vectordb ${method} ${pathSuffix} -> ${res.status}: ${text.slice(0, 200)}`);
+    let json = {};
+    if (text) {
+      try { json = JSON.parse(text); } catch { /* 非JSONエラー本文でもステータス優先で返す */ }
+    }
+    if (!res.ok) {
+      const err = new Error(`vectordb ${method} ${safeEndpointLabel(url)} -> ${res.status}: ${text.slice(0, 200)}`);
+      err.status = res.status;
+      throw err;
+    }
     return json;
   } finally {
     clearTimeout(timer);
@@ -83,4 +120,5 @@ module.exports = {
   search: (vector, topK = 5, filter = null) => impl.search(vector, topK, filter),
   COLLECTION,
   BACKEND,
+  _test: { safeEndpointLabel, formatFetchError },
 };
