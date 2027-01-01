@@ -213,6 +213,8 @@ async function main() {
       // [58] 開発予定。回帰テストから GitHub へ出さない。キャッシュは一時ディレクトリ。
       ROADMAP_CACHE_PATH: path.join(runtimePagesDir, "roadmap-cache.json"),
       ROADMAP_DISABLE_NETWORK: "1",
+      // [63] アーカイブ検索キャッシュも一時ディレクトリへ分離する
+      ARCHIVE_SEARCH_CACHE_PATH: path.join(runtimePagesDir, "archive-search-cache.json"),
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

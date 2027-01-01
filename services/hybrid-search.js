@@ -18,6 +18,7 @@ const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const VALID_MODES = new Set(["keyword", "semantic", "hybrid"]);
 const DEFAULT_RRF_K = 60;
 const DEFAULT_VECTOR_TIMEOUT_MS = Number(process.env.HYBRID_VECTOR_TIMEOUT_MS) || 2500;
+const DEFAULT_SEMANTIC_COOLDOWN_MS = Number(process.env.HYBRID_SEMANTIC_COOLDOWN_MS) || 30000;
 const DEFAULT_CACHE_TTL_MS = 3 * 60 * 1000;
 const DEFAULT_CACHE_MAX_ENTRIES = 200;
 const DEFAULT_MIN_SEMANTIC_SCORE = 0.30;
@@ -315,6 +316,9 @@ function createHybridSearch(options = {}) {
   const vectordb = options.vectordb || defaultVectordb;
   const getArchiveSnapshot = options.getArchiveSnapshot || defaultGetArchiveSnapshot;
   const vectorTimeoutMs = Number(options.vectorTimeoutMs) || DEFAULT_VECTOR_TIMEOUT_MS;
+  const semanticCooldownMs = options.semanticCooldownMs !== undefined
+    ? Math.max(0, Number(options.semanticCooldownMs))
+    : DEFAULT_SEMANTIC_COOLDOWN_MS;
   const cacheTtlMs = Number(options.cacheTtlMs) || DEFAULT_CACHE_TTL_MS;
   const cacheMaxEntries = Number(options.cacheMaxEntries) || DEFAULT_CACHE_MAX_ENTRIES;
   const minSemanticScore = options.minSemanticScore !== undefined
@@ -325,6 +329,10 @@ function createHybridSearch(options = {}) {
 
   const cache = new Map();
   const inflight = new Map();
+  // ベクトル検索（embedding / vectordb）が障害・タイムアウト中のときはクールダウンし、
+  // hybrid フォールバック経路で毎リクエスト埋め込み計算＋タイムアウト待ちが発生するのを防ぐ（#375）
+  let semanticFailedAt = 0;
+  let semanticLastError = "unavailable";
 
   function cacheGet(key) {
     const hit = cache.get(key);
@@ -386,9 +394,14 @@ function createHybridSearch(options = {}) {
       };
     }
 
+    if (semanticCooldownMs > 0 && semanticFailedAt > 0 && Date.now() - semanticFailedAt < semanticCooldownMs) {
+      return { status: semanticLastError, hits: [] };
+    }
+
     let pending = inflight.get(normKey);
     if (!pending) {
       pending = runSemanticRaw(q).then((raw) => {
+        semanticFailedAt = 0;
         cacheSet(normKey, Array.isArray(raw) ? raw : []);
         return Array.isArray(raw) ? raw : [];
       });
@@ -406,14 +419,19 @@ function createHybridSearch(options = {}) {
         }),
       ]);
       if (result === timeoutMarker) {
+        semanticFailedAt = Date.now();
+        semanticLastError = "timeout";
         return { status: "timeout", hits: [] };
       }
+      semanticFailedAt = 0;
       return {
         status: "ok",
         cacheStatus: "MISS",
         hits: normalizeSemanticHits(result, { minScore: minSemanticScore, allowedVideoIds: allowedIds }),
       };
     } catch {
+      semanticFailedAt = Date.now();
+      semanticLastError = "unavailable";
       return { status: "unavailable", hits: [] };
     } finally {
       if (timer) clearTimeout(timer);
@@ -421,6 +439,17 @@ function createHybridSearch(options = {}) {
   }
 
   async function fetchKeyword({ q, author, kind, category, limit, offset }) {
+    if (typeof archiveClient.search === "function") {
+      return archiveClient.search({
+        q,
+        author,
+        kind,
+        category,
+        limit,
+        offset,
+        timeoutMs: archiveClient.searchTimeoutMs,
+      });
+    }
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (author) params.set("author", author);
@@ -509,6 +538,7 @@ function createHybridSearch(options = {}) {
       return {
         ok: true,
         status: 200,
+        cacheStatus: kwRes.cacheStatus || null,
         mode: safeMode,
         effective_mode: "keyword",
         fallback: false,
@@ -565,6 +595,7 @@ function createHybridSearch(options = {}) {
       return {
         ok: true,
         status: 200,
+        cacheStatus: kwRes.cacheStatus || null,
         mode: "hybrid",
         effective_mode: "keyword",
         fallback: true,
@@ -597,6 +628,7 @@ function createHybridSearch(options = {}) {
     return {
       ok: true,
       status: 200,
+      cacheStatus: kwRes.cacheStatus || null,
       mode: "hybrid",
       effective_mode: "hybrid",
       fallback: false,
@@ -624,6 +656,7 @@ function createHybridSearch(options = {}) {
     fetchSemanticCached,
     rrfK,
     vectorTimeoutMs,
+    semanticCooldownMs,
   };
 }
 
