@@ -9,7 +9,7 @@
       function fmtWhen(ev) {
         const raw = String(ev.start_time || '');
         // Intl.DateTimeFormat の初期ロード（ICU 初期化）を避け、JST を算術で整形する
-        const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:?\d{2})?)?/.exec(raw);
+        const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?/.exec(raw);
         if (m) {
           const hasSpecificTime = m[4] != null;
           let y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]), hh = Number(m[4] || 0), mm = Number(m[5] || 0);

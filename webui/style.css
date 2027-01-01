@@ -1264,8 +1264,6 @@ footer {
   margin-top: auto;
   position: relative;
   font-size: 14px;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 420px;
 }
 
 footer p {
