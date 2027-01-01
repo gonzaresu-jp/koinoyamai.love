@@ -148,7 +148,8 @@ module.exports = {
     ok(
       "palette.js が innerHTML / outerHTML / insertAdjacentHTML および data-url の直接遷移を使わない",
       !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(paletteSrc) &&
-        !/getAttribute\s*\(\s*['"]data-url['"]\s*\)/.test(paletteSrc)
+        !/getAttribute\s*\(\s*['"]data-url['"]\s*\)/.test(paletteSrc) &&
+        !/\.dataset\.url\b/.test(paletteSrc)
     );
 
     // 模擬 DOM で XSS 観点（特殊文字が HTML 要素として解釈されないこと）と既存操作を検証
@@ -307,7 +308,22 @@ module.exports = {
         initialRows.length >= 10
     );
 
-    // XSS ペイロード入力: 特殊文字が HTML タグとして解釈されず textContent として安全に描画され、クリックで encodeURIComponent 遷移
+    // 未入力時の Enter は遷移しないこと、2 行目以降のクリックで該当行へ遷移すること
+    const navBeforeEmptyEnter = navigations.length;
+    inputEl.dispatch("keydown", { key: "Enter", isComposing: false });
+    const emptyEnterBlockedOk = navigations.length === navBeforeEmptyEnter && overlayEl.style.display === "flex";
+    listEl.dispatch("click", { target: initialRows[2].children[1] });
+    const secondPlusClickOk = navigations[navigations.length - 1] === "/recap/" && overlayEl.style.display === "none";
+    ok(
+      "palette.js の未入力 Enter は遷移せず、2 行目以降のクリックで該当ページへ遷移する",
+      emptyEnterBlockedOk && secondPlusClickOk,
+      JSON.stringify({ emptyEnterBlockedOk, secondPlusClickOk, lastNav: navigations[navigations.length - 1] })
+    );
+
+    // 再オープンして XSS ペイロード入力: 特殊文字が HTML タグとして解釈されず textContent として安全に描画され、クリックで encodeURIComponent 遷移
+    for (const fn of docListeners.keydown || []) {
+      fn({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, key: "k", preventDefault() {} });
+    }
     const xssQuery = '"><img src=x onerror=alert(1)><script>alert(2)</script>';
     inputEl.value = xssQuery;
     inputEl.dispatch("input");
@@ -329,11 +345,11 @@ module.exports = {
       "palette.js の検索行クリックで /archive/?q=encodeURIComponent(...) へ遷移し閉じる",
       navigations[navigations.length - 1] === "/archive/?q=" + encodeURIComponent(xssQuery) &&
         overlayEl.style.display === "none" &&
-        focusReleaseCount === 1,
+        focusReleaseCount === 2,
       JSON.stringify({ nav: navigations[navigations.length - 1], display: overlayEl.style.display, focusReleaseCount })
     );
 
-    // 再オープン → / 絞り込み・mousemove・ArrowDown・Enter・隠し /admin 遷移の既存挙動確認
+    // 再オープン → / 絞り込み・mousemove・ArrowDown・ArrowUp・IME 変換中 Enter・Enter・Escape・隠し /admin 遷移の既存挙動確認
     for (const fn of docListeners.keydown || []) {
       fn({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, key: "k", preventDefault() {} });
     }
@@ -343,9 +359,22 @@ module.exports = {
     listEl.dispatch("mousemove", { target: pageBtns[2] });
     const mouseMovedOk = pageBtns[2].classList.contains("selected") && !pageBtns[0].classList.contains("selected");
     inputEl.dispatch("keydown", { key: "ArrowDown" });
-    const arrowMovedOk = pageBtns[3].classList.contains("selected") && !pageBtns[2].classList.contains("selected");
+    const arrowDownOk = pageBtns[3].classList.contains("selected") && !pageBtns[2].classList.contains("selected");
+    inputEl.dispatch("keydown", { key: "ArrowUp" });
+    const arrowUpOk = pageBtns[2].classList.contains("selected") && !pageBtns[3].classList.contains("selected");
+    const navBeforeImeEnter = navigations.length;
+    inputEl.dispatch("keydown", { key: "Enter", isComposing: true });
+    const imeEnterIgnoredOk = navigations.length === navBeforeImeEnter && overlayEl.style.display === "flex";
+    inputEl.dispatch("keydown", { key: "ArrowDown" });
     inputEl.dispatch("keydown", { key: "Enter", isComposing: false });
     const enterNavOk = navigations[navigations.length - 1] === "/logs/";
+
+    // Escape で閉じること
+    for (const fn of docListeners.keydown || []) {
+      fn({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, key: "k", preventDefault() {} });
+    }
+    inputEl.dispatch("keydown", { key: "Escape" });
+    const escapeCloseOk = overlayEl.style.display === "none";
 
     for (const fn of docListeners.keydown || []) {
       fn({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, key: "k", preventDefault() {} });
@@ -358,9 +387,57 @@ module.exports = {
     const adminNavOk = navigations[navigations.length - 1] === "/admin.html";
 
     ok(
-      "palette.js の mousemove・キーボード選択・Enter 遷移・隠し /admin 遷移が既存どおり動作する",
-      mouseMovedOk && arrowMovedOk && enterNavOk && adminEmptyOk && adminNavOk,
-      JSON.stringify({ mouseMovedOk, arrowMovedOk, enterNavOk, adminEmptyOk, adminNavOk, lastNav: navigations[navigations.length - 1] })
+      "palette.js の mousemove・上下キー選択・IME変換中Enter抑止・Escape閉じ・Enter遷移・隠し /admin 遷移が既存どおり動作する",
+      mouseMovedOk && arrowDownOk && arrowUpOk && imeEnterIgnoredOk && enterNavOk && escapeCloseOk && adminEmptyOk && adminNavOk,
+      JSON.stringify({ mouseMovedOk, arrowDownOk, arrowUpOk, imeEnterIgnoredOk, enterNavOk, escapeCloseOk, adminEmptyOk, adminNavOk, lastNav: navigations[navigations.length - 1] })
+    );
+
+    // isSafeInternalUrl / go() の防御検証: 危険 URL を候補に混ぜても遷移を拒否すること
+    const badUrls = [
+      "//evil.example/phish",
+      "/\\evil.example/phish",
+      "javascript:alert(1)",
+      "https://evil.example/",
+      "/archive/\nfoo",
+      "/archive/\u0000foo",
+      "",
+    ];
+    const blockedResults = badUrls.map((badUrl) => {
+      const injected = paletteRunnable.replace("{ path: '/',", `{ path: ${JSON.stringify(badUrl)},`);
+      const badDocListeners = Object.create(null);
+      const badBody = createMockNode("body");
+      const badNavs = [];
+      vm.runInNewContext(injected, {
+        window: { __maiPaletteInit: false, maiModalFocus() { return () => {}; } },
+        document: {
+          body: badBody,
+          activeElement: null,
+          createElement: (tag) => createMockNode(tag),
+          createDocumentFragment: () => createMockNode("#document-fragment"),
+          addEventListener(type, fn) { (badDocListeners[type] || (badDocListeners[type] = [])).push(fn); },
+        },
+        location: {
+          get href() { return badNavs[badNavs.length - 1] || "https://koinoyamai.love/"; },
+          set href(v) { badNavs.push(String(v)); },
+        },
+        encodeURIComponent,
+        parseInt,
+        String,
+        Math,
+      });
+      for (const fn of badDocListeners.keydown || []) {
+        fn({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, key: "k", preventDefault() {} });
+      }
+      const badOverlay = badBody.querySelector("#mai-palette-overlay");
+      const badList = badOverlay.querySelector("#mai-palette-list");
+      const firstRow = badList.querySelectorAll(".mai-palette-row[data-idx]")[0];
+      badList.dispatch("click", { target: firstRow });
+      return { badUrl, navigated: badNavs.length, display: badOverlay.style.display };
+    });
+    ok(
+      "palette.js の go() が //・/\\・javascript:・外部URL・制御文字・空文字への遷移をすべて拒否する",
+      blockedResults.every((r) => r.navigated === 0 && r.display === "flex"),
+      JSON.stringify(blockedResults)
     );
   },
 };
