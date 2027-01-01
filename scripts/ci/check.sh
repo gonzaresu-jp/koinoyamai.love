@@ -129,6 +129,7 @@ node scripts/build/render-pages.mjs --check || fail=1
 
 echo "[check] 自動デプロイ関連の判定テスト"
 bash scripts/ci/test-auto-deploy.sh || fail=1
+bash scripts/ci/test-npm-deploy.sh || fail=1
 bash scripts/ci/test-deploy-trigger.sh || fail=1
 bash scripts/ci/test-nginx-auto-apply.sh || fail=1
 bash scripts/ci/test-log-anomaly.sh || fail=1
