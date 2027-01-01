@@ -79,6 +79,10 @@ server {
     # 完全一致 location は正規表現の .php location より優先される。
     location = /wave.php { rewrite ^ /wave.html last; }
     location = /wiki.php { rewrite ^ /wiki.html last; }
+    # /wiki は webui/wiki/（静的資産ディレクトリ）と同名のため、未定義だと 301 /wiki/ → 403 になる（#375）。
+    # 完全一致のみ正規 URL（/wiki.php）へ 301 し、配下の資産（/wiki/zh-yu.mp3 等）はそのまま配信する。
+    location = /wiki { return 301 /wiki.php$is_args$args; }
+    location = /wiki/ { return 301 /wiki.php$is_args$args; }
     # .php の直リンク（旧 URL・ブックマーク）は正規 URL へ 301。.php の stub を消しても 404 にしない
     location = /info.php { return 301 /guide/$is_args$args; }
     location = /recap.php { return 301 /recap/$is_args$args; }

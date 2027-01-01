@@ -328,7 +328,14 @@ const archiveRoutes = require("./routes/archive");
 setInterval(() => { archiveRoutes.refreshHealth().catch(() => {}); }, 20000);
 
 // --- アーカイブ一覧・統計・流行語のスナップショット JSON 定期同期（テスト環境では停止） ---
-if (!isTestInstance) require("./services/archive-snapshot").startArchiveSnapshotSync();
+if (!isTestInstance) {
+  const archiveSnapshotSvc = require("./services/archive-snapshot");
+  archiveSnapshotSvc.startArchiveSnapshotSync();
+  // 代表的な頻出語・流行語・よく検索される語を 1 種別ずつ低負荷で事前ウォームする（#375）
+  require("./services/archive-client").getArchiveClient().startSearchWarmer({
+    getSnapshot: archiveSnapshotSvc.getArchiveSnapshot,
+  });
+}
 
 // --- 実行時ページ（トップ・配信アーカイブの HTML を最新の JSON から書き出す。脱 PHP） ---
 // staging でも動かす（staging のツリーに自分の history から書く）。回帰テストは RUNTIME_PAGES_DIR で一時ディレクトリ

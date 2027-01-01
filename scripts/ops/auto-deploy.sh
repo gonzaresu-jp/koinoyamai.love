@@ -15,6 +15,7 @@
 #   - staging / 本番の作業ツリーに未コミットの変更があれば止める（reset --hard で消さない）
 #   - 本番ツリーに origin/main に無いコミット（push 失敗で溜まった cron のデータ等）があれば止める
 #   - 本番は fast-forward でのみ進める
+#   - staging で node_modules 乖離があれば npm-deploy.sh --apply で同期する（失敗時は本番に触らず fail_commit）
 #   - staging で smoke test が失敗したら本番には触らない
 #   - 本番で smoke test が失敗したらロールバック（前コミットに戻し API とワーカーを再起動）
 #   - 失敗したコミットは記録し、新しいコミットが来るまで再試行しない（5 分ごとの再起動・通知の連発を防ぐ）
@@ -204,12 +205,13 @@ worker_ok() {
     return 1
 }
 
-# discord-bot は HTTP の口が無いので、pm2 上の状態を見る。出力は「status restart_time」
+# pm2 上の指定アプリの状態を見る。出力は「status restart_time」
 #   - pm2 jlist は、デーモンと CLI の版ずれ等で JSON の前に警告行を出すことがある。最初の "[" から読む
 #     （JSON として読めないと毎回「異常」と判定し、デプロイのたびにロールバックしてしまう）
-bot_status() {
-    pm2 jlist 2>/dev/null | python3 -c '
-import sys, json
+pm2_app_status() { # app_name
+    pm2 jlist 2>/dev/null | PM2_APP_NAME="$1" python3 -c '
+import sys, json, os
+name = os.environ["PM2_APP_NAME"]
 raw = sys.stdin.buffer.read().decode("utf-8", "replace")
 i = raw.find("[")
 try:
@@ -219,11 +221,13 @@ except Exception:
 if apps is None:
     print("unknown -"); sys.exit(0)
 for a in apps:
-    if a.get("name") == "discord-bot":
+    if a.get("name") == name:
         env = a.get("pm2_env", {})
         print(env.get("status", "unknown"), env.get("restart_time", "-")); sys.exit(0)
 print("missing -")' 2>/dev/null | tr -d '\r'
 }
+# discord-bot は HTTP の口が無いので、pm2 上の状態を見る。出力は「status restart_time」
+bot_status() { pm2_app_status "discord-bot"; }
 # 起動直後に落ちる（クラッシュループ）場合を拾うため、間を空けて 2 回続けて online で、
 # その間に pm2 の再起動回数が増えていないことを確かめる（pm2 がすぐ再起動するので online だけでは見逃す。最大およそ 30 秒）
 bot_ok() {
@@ -551,10 +555,22 @@ if [ "$(git rev-parse HEAD 2>/dev/null)" != "$REMOTE_HEAD" ] || [ "$(git branch 
     block_commit "staging-checkout-failed" "Auto-Deploy: staging の切り替えに失敗" "staging ブランチを $REMOTE_HEAD にできませんでした（$STG_DIR）"
 fi
 log "staging: $STG_PREV → staging @ $(git rev-parse --short HEAD)"
+STG_API_RESTARTED_BY_NPM=0
 if ! "$NODE_BIN" scripts/deploy/check-node-modules-drift.js >/dev/null 2>&1; then
-    log "WARNING: staging の node_modules に乖離あり"
+    log "WARNING: staging の node_modules に乖離あり → npm-deploy.sh --apply を実行"
+    STG_API_BEFORE="$(pm2_app_status mai-push-api-test)"
+    if ! ROOT="$STG_DIR" bash scripts/deploy/npm-deploy.sh --apply 2>&1 | tail -5; then
+        log "staging の依存同期に失敗 → 本番には触らない"
+        fail_commit "staging-npm-deploy-failed" "Auto-Deploy: staging の依存同期に失敗" "コミット: $REMOTE_HEAD\\n新コミット:\\n$NEW_COMMITS\\n\\nstaging の npm-deploy.sh が失敗したため、本番には反映していません。新しいコミットが来るまで再試行しません。"
+    fi
+    if [ "${STG_API_BEFORE%% *}" = "online" ]; then
+        STG_API_RESTARTED_BY_NPM=1
+    fi
 fi
-if data_only_change "$STG_PREV_HEAD" "$REMOTE_HEAD"; then
+if [ "$STG_API_RESTARTED_BY_NPM" = "1" ]; then
+    log "staging: npm-deploy.sh で mai-push-api-test を再起動済みのため二重再起動を省略"
+    sleep 3
+elif data_only_change "$STG_PREV_HEAD" "$REMOTE_HEAD"; then
     log "staging: webui/data のみの変更のため mai-push-api-test の再起動を省略"
 else
     pm2 restart mai-push-api-test --update-env >/dev/null 2>&1

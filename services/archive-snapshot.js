@@ -17,6 +17,7 @@
 const ctx = require("./context");
 const { writeJsonAtomic, readJsonSyncSafe } = require("./atomic-write");
 const runtimePages = require("./runtime-pages");
+const { getArchiveClient } = require("./archive-client");
 
 const ARCHIVE_API_BASE = (process.env.ARCHIVE_API_BASE || "http://192.168.1.70:8766").replace(/\/+$/, "");
 const FETCH_TIMEOUT_MS = 20000;
@@ -163,12 +164,31 @@ async function fetchBuzzwordsMap(prevBuzzwords = {}) {
   }
 }
 
+/**
+ * スナップショットの内容からアーカイブ検索キャッシュ無効化用の指紋を生成する。
+ * 動画総数・字幕保有数・最新配信 ID/日時 のいずれかが変わったら検索キャッシュを無効化する。
+ */
+function computeSnapshotFingerprint(snapshot) {
+  if (!snapshot || !Array.isArray(snapshot.videos)) return "";
+  const videos = snapshot.videos;
+  const total = typeof snapshot.total === "number" ? snapshot.total : videos.length;
+  let transcriptCount = 0;
+  for (const v of videos) {
+    if (v && v.has_transcript === true) transcriptCount += 1;
+  }
+  const latest = videos[0] || {};
+  const latestId = latest.video_id || "";
+  const latestAt = latest.stream_at_jst || latest.stream_date_jst || "";
+  return `${total}:${videos.length}:${transcriptCount}:${latestId}:${latestAt}`;
+}
+
 /** メモリまたはディスクからスナップショットを返す */
 function getArchiveSnapshot() {
   if (!cachedSnapshot) {
     const disk = readJsonSyncSafe(ctx.ARCHIVE_SNAPSHOT_JSON_PATH);
     if (disk && Array.isArray(disk.videos) && disk.stats) {
       cachedSnapshot = disk;
+      try { getArchiveClient().syncContentVersion(computeSnapshotFingerprint(disk)); } catch (_) {}
     }
   }
   return cachedSnapshot;
@@ -251,6 +271,7 @@ async function refreshArchiveSnapshot({ includeBuzzwords = true } = {}) {
 
       cachedSnapshot = snapshot;
       await writeJsonAtomic(ctx.ARCHIVE_SNAPSHOT_JSON_PATH, snapshot);
+      try { getArchiveClient().syncContentVersion(computeSnapshotFingerprint(snapshot)); } catch (_) {}
       runtimePages.schedule("archive"); // 配信アーカイブの初期表示を作り直す（services/runtime-pages.js）
       console.log(`[archive-snapshot] updated (videos=${videos.length}, buzzwordYears=${Object.keys(buzzwords).length})`);
       return snapshot;
@@ -352,6 +373,7 @@ module.exports = {
   querySnapshotVideos,
   compareVideos,
   badgeFlagFromStatus,
+  computeSnapshotFingerprint,
   _setArchiveSnapshotForTest,
   _fetchAllVideosForTest: fetchAllVideos,
 };

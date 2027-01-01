@@ -107,6 +107,7 @@ function register(app, opts = {}) {
     const valid = providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);
     if (!valid) return res.status(401).json({ error: "Unauthorized" });
     const snap = await refreshArchiveSnapshot({ includeBuzzwords: req.query.buzzwords !== "0" });
+    client.invalidateSearchCache("internal-refresh");
     return res.json({
       ok: !!snap,
       generatedAt: snap ? snap.generatedAt : null,
@@ -132,10 +133,17 @@ function register(app, opts = {}) {
       return res.status(400).json({ error: "無効な検索モードです (keyword / semantic / hybrid)" });
     }
     if (!rawMode || rawMode === "keyword") {
-      await proxyJson(res, "/api/search" + pickQuery(req, ["q", "author", "kind", "category", "limit", "offset"]), {
+      const result = await client.search({
+        q,
+        author,
+        kind: typeof req.query.kind === "string" ? req.query.kind : "all",
+        category: typeof req.query.category === "string" ? req.query.category : "",
+        limit: req.query.limit,
+        offset: req.query.offset,
         timeoutMs: client.searchTimeoutMs,
       });
-      return;
+      if (result.cacheStatus) res.set("X-Archive-Cache", result.cacheStatus);
+      return res.status(result.status).json(result.body);
     }
 
     const hs = (opts && opts.hybridSearch) || getHybridSearch();
@@ -151,6 +159,7 @@ function register(app, opts = {}) {
     if (!result.ok) {
       return res.status(result.status).json(result.body);
     }
+    if (result.cacheStatus) res.set("X-Archive-Cache", result.cacheStatus);
     return res.json(result.body);
   });
 

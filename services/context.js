@@ -63,6 +63,14 @@ const context = {
     const base = path.basename(dbName, ext);
     return path.join(__dirname, "..", "webui", `events-snapshot-${base}.json`);
   })(),
+  ARCHIVE_SEARCH_CACHE_PATH: (() => {
+    if (process.env.ARCHIVE_SEARCH_CACHE_PATH) return process.env.ARCHIVE_SEARCH_CACHE_PATH;
+    const dbName = process.env.DB_FILE_NAME;
+    if (!dbName) return path.join(__dirname, "..", "data", "archive-search-cache.json");
+    const ext = path.extname(dbName);
+    const base = path.basename(dbName, ext);
+    return path.join(__dirname, "..", "data", `archive-search-cache-${base}.json`);
+  })(),
   HISTORY_JSON_LIMIT: 50,
   HISTORY_JSON_DEBOUNCE_MS: 5000,
   _cpuUsagePercent: 0,
