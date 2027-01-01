@@ -34,29 +34,41 @@ import './modal-focus.js';
   }
 
   var overlay = null;
+  var box = null;
   var input = null;
   var list = null;
-  var rows = []; // {url, exec?} 選択可能行
+  var rows = []; // {kind, url, label, sub} 選択可能行
   var selIdx = 0;
   var releaseFocus = null;
 
   // スタイルは webui/style.css（#mai-palette-*）。CSP の style-src から 'unsafe-inline' を外せるよう style 要素の動的注入はしない
 
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
-
   function buildDom() {
     overlay = document.createElement('div');
     overlay.id = 'mai-palette-overlay';
     overlay.style.display = 'none';
-    overlay.innerHTML = '<div id="mai-palette-box" role="dialog" aria-modal="true" aria-label="検索とページ移動">'
-      + '<input id="mai-palette-input" type="text" aria-label="検索キーワード、または / に続けてページ名" placeholder="検索 / ページ移動は / から (例: /archive)" autocomplete="off" />'
-      + '<div id="mai-palette-list"></div></div>';
+
+    box = document.createElement('div');
+    box.id = 'mai-palette-box';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', '検索とページ移動');
+
+    input = document.createElement('input');
+    input.id = 'mai-palette-input';
+    input.type = 'text';
+    input.setAttribute('aria-label', '検索キーワード、または / に続けてページ名');
+    input.placeholder = '検索 / ページ移動は / から (例: /archive)';
+    input.autocomplete = 'off';
+
+    list = document.createElement('div');
+    list.id = 'mai-palette-list';
+
+    box.appendChild(input);
+    box.appendChild(list);
+    overlay.appendChild(box);
     document.body.appendChild(overlay);
-    input = overlay.querySelector('#mai-palette-input');
-    list = overlay.querySelector('#mai-palette-list');
+
     overlay.addEventListener('mousedown', function (e) {
       if (e.target === overlay) close();
     });
@@ -71,14 +83,16 @@ import './modal-focus.js';
       } else if (e.key === 'Escape') { e.preventDefault(); close(); }
     });
     list.addEventListener('click', function (e) {
-      var btn = e.target && e.target.closest ? e.target.closest('.mai-palette-row[data-url]') : null;
-      if (btn) go(btn.getAttribute('data-url'));
+      var btn = e.target && e.target.closest ? e.target.closest('.mai-palette-row[data-idx]') : null;
+      if (!btn) return;
+      var idx = parseInt(btn.dataset.idx, 10);
+      if (idx >= 0 && idx < rows.length) go(rows[idx].url);
     });
     list.addEventListener('mousemove', function (e) {
-      var btn = e.target && e.target.closest ? e.target.closest('.mai-palette-row[data-url]') : null;
+      var btn = e.target && e.target.closest ? e.target.closest('.mai-palette-row[data-idx]') : null;
       if (!btn) return;
-      var idx = rows.findIndex(function (r) { return r.url === btn.getAttribute('data-url'); });
-      if (idx >= 0 && idx !== selIdx) { selIdx = idx; paintSel(); }
+      var idx = parseInt(btn.dataset.idx, 10);
+      if (idx >= 0 && idx < rows.length && idx !== selIdx) { selIdx = idx; paintSel(); }
     });
   }
 
@@ -108,29 +122,56 @@ import './modal-focus.js';
     return [{ kind: 'search', url: '/archive/?q=' + encodeURIComponent(t), label: '「' + t + '」をアーカイブ検索', sub: '' }];
   }
 
+  function makeHintRow(text) {
+    var div = document.createElement('div');
+    div.className = 'mai-palette-row hint';
+    div.textContent = text;
+    return div;
+  }
+
   function render() {
     rows = currentRows();
     if (!input.value.trim()) selIdx = -1;
     else if (selIdx < 0) selIdx = 0;
     if (selIdx >= rows.length) selIdx = Math.max(0, rows.length - 1);
+    while (list.firstChild) list.removeChild(list.firstChild);
     if (!rows.length) {
-      list.innerHTML = '<div class="mai-palette-row hint">一致するページがありません</div>';
+      list.appendChild(makeHintRow('一致するページがありません'));
       return;
     }
-    var hint = input.value.trim() ? '' : '<div class="mai-palette-row hint">キーワードを入力して Enter でアーカイブ検索</div>';
-    list.innerHTML = hint + rows.map(function (r, i) {
-      var tag = r.kind === 'search'
-        ? '<span class="tag search">検索</span>'
-        : '<span class="tag page">ページ</span>';
-      var sub = r.sub ? '<span class="path">' + esc(r.sub) + '</span>' : '';
-      return '<button type="button" class="mai-palette-row' + (i === selIdx ? ' selected' : '')
-        + '" data-url="' + esc(r.url) + '">' + tag
-        + '<span>' + esc(r.label) + '</span>' + sub + '</button>';
-    }).join('');
+    var frag = document.createDocumentFragment();
+    if (!input.value.trim()) {
+      frag.appendChild(makeHintRow('キーワードを入力して Enter でアーカイブ検索'));
+    }
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mai-palette-row' + (i === selIdx ? ' selected' : '');
+      btn.dataset.idx = String(i);
+
+      var tag = document.createElement('span');
+      tag.className = r.kind === 'search' ? 'tag search' : 'tag page';
+      tag.textContent = r.kind === 'search' ? '検索' : 'ページ';
+      btn.appendChild(tag);
+
+      var labelSpan = document.createElement('span');
+      labelSpan.textContent = r.label;
+      btn.appendChild(labelSpan);
+
+      if (r.sub) {
+        var subSpan = document.createElement('span');
+        subSpan.className = 'path';
+        subSpan.textContent = r.sub;
+        btn.appendChild(subSpan);
+      }
+      frag.appendChild(btn);
+    }
+    list.appendChild(frag);
   }
 
   function paintSel() {
-    var btns = list.querySelectorAll('.mai-palette-row[data-url]');
+    var btns = list.querySelectorAll('.mai-palette-row[data-idx]');
     for (var i = 0; i < btns.length; i++) {
       if (i === selIdx) {
         btns[i].classList.add('selected');
@@ -147,7 +188,16 @@ import './modal-focus.js';
     paintSel();
   }
 
+  function isSafeInternalUrl(url) {
+    return typeof url === 'string'
+      && url.charAt(0) === '/'
+      && url.charAt(1) !== '/'
+      && url.charAt(1) !== '\\'
+      && !/[\u0000-\u001f\u007f]/.test(url);
+  }
+
   function go(url) {
+    if (!isSafeInternalUrl(url)) return;
     close();
     location.href = url;
   }
@@ -171,7 +221,7 @@ import './modal-focus.js';
     overlay.style.display = 'flex';
     input.value = '';
     render();
-    releaseFocus = window.maiModalFocus(overlay.querySelector('#mai-palette-box'), { initialFocus: input });
+    releaseFocus = window.maiModalFocus(box, { initialFocus: input });
   }
 
   function close() {
