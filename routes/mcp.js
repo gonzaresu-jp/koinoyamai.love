@@ -341,6 +341,8 @@ function createMcpServer({
         fallback: z.boolean(),
         semantic_status: z.string(),
         rrf_k: z.number().int(),
+        partial: z.boolean().optional(),
+        pending_kinds: z.array(z.string()).optional(),
         total: z.number().int(),
         returned: z.number().int(),
         hits: z.array(z.object({
@@ -406,6 +408,8 @@ function createMcpServer({
         fallback: result.fallback,
         semantic_status: result.semantic_status,
         rrf_k: result.rrf_k,
+        partial: Boolean(result.partial),
+        pending_kinds: Array.isArray(result.pending_kinds) ? result.pending_kinds : [],
         total: result.total,
         returned: result.returned,
         hits: result.hits,

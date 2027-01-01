@@ -112,11 +112,14 @@ function mergeKindBodies(q, kindResults, requestedLimit) {
   let hasStandardKindArray = false;
   let fallbackBody = null;
 
+  const pendingKinds = [];
+
   for (const kind of SEARCH_KINDS) {
     const res = kindResults[kind];
     if (!res || !res.ok || !res.body || typeof res.body !== "object") {
       truncated = true;
       hasTruncatedField = true;
+      pendingKinds.push(kind);
       continue;
     }
     const b = res.body;
@@ -144,9 +147,16 @@ function mergeKindBodies(q, kindResults, requestedLimit) {
 
   // テスト用モック等（title/comment/transcript/chat 配列を持たない応答）との後方互換
   if (!hasStandardKindArray && fallbackBody) {
+    if (pendingKinds.length > 0) {
+      return { ...fallbackBody, partial: true, pending_kinds: pendingKinds };
+    }
     return fallbackBody;
   }
   if (hasTruncatedField) merged.truncated = truncated;
+  if (pendingKinds.length > 0) {
+    merged.partial = true;
+    merged.pending_kinds = pendingKinds;
+  }
   return merged;
 }
 
@@ -196,6 +206,7 @@ function createArchiveClient(options = {}) {
   let warmerIntervalTimer = null;
   let warmerRewarmTimer = null;
   let warmerRunning = false;
+  let warmerRerunRequested = false;
   let warmerStopped = false;
 
   function effectiveContentVersion() {
@@ -282,6 +293,18 @@ function createArchiveClient(options = {}) {
     searchCache.delete(key);
     searchCache.set(key, hit);
     return hit.value;
+  }
+
+  /**
+   * ウォーマー向け判定: 未格納・旧版・期限切れ、または残り TTL が refreshAheadMs 以下なら再取得対象。
+   * 周期 5h / TTL 6h の組み合わせで 5h 回がスキップされて 4h のコールド空白が生じるのを防ぐ（#380 NB2）。
+   */
+  function searchCacheNeedsWarm(key, refreshAheadMs) {
+    const hit = searchCache.get(key);
+    if (!hit) return true;
+    if (hit.version !== effectiveContentVersion()) return true;
+    const remaining = hit.expires - Date.now();
+    return remaining <= Math.max(0, Number(refreshAheadMs) || 0);
   }
 
   /** 期限切れ・旧バージョンでも上流ダウン時の STALE フォールバックとして返す */
@@ -406,10 +429,10 @@ function createArchiveClient(options = {}) {
     return true;
   }
 
-  /** 管理画面の編集や内部 refresh 通知時に即時無効化する */
+  /** 管理画面の編集や内部 refresh 通知時に即時無効化し、再起動時の旧版復活を防ぐため即時永続化する（#380 NB6） */
   function invalidateSearchCache(reason = "manual") {
     manualRevision += 1;
-    schedulePersistSearchCache();
+    flushSearchCache().catch(() => {});
     scheduleRewarm();
     return { reason, contentVersion: effectiveContentVersion() };
   }
@@ -836,6 +859,7 @@ function createArchiveClient(options = {}) {
         let softTimer = null;
         let graceTimer = null;
         let pastSoft = false;
+        let pastGrace = false;
 
         const finish = (snapshot) => {
           if (finished) return;
@@ -850,11 +874,13 @@ function createArchiveClient(options = {}) {
           if (state.doneCount >= SEARCH_KINDS.length) {
             return finish({ ...state.results });
           }
-          if (pastSoft) {
-            const okSoFar = Object.values(state.results).some((r) => r && r.ok);
-            if (okSoFar && countHitsInResults(state.results) > 0) {
-              return finish({ ...state.results });
-            }
+          const okSoFar = Object.values(state.results).some((r) => r && r.ok);
+          if (pastGrace && okSoFar) {
+            // 猶予超過後に最初の成功が到着したら残りの遅い種別を待たず即返却する（#380 NB4）
+            return finish({ ...state.results });
+          }
+          if (pastSoft && okSoFar && countHitsInResults(state.results) > 0) {
+            return finish({ ...state.results });
           }
           state.waiters.push(checkProgress);
         };
@@ -873,11 +899,13 @@ function createArchiveClient(options = {}) {
         if (typeof softTimer.unref === "function") softTimer.unref();
 
         graceTimer = setTimeout(() => {
+          pastGrace = true;
           const okSoFar = Object.values(state.results).some((r) => r && r.ok);
           if (okSoFar) {
             finish({ ...state.results });
+          } else {
+            state.waiters.push(checkProgress);
           }
-          // まだ 1 種別も成功していない場合は allDone（全完了または上流タイムアウト）を待つ
         }, searchEmptyGraceMs);
         if (typeof graceTimer.unref === "function") graceTimer.unref();
       });
@@ -958,10 +986,19 @@ function createArchiveClient(options = {}) {
   }
 
   async function warmOnce() {
-    if (warmerRunning || warmerStopped) return { skipped: true };
+    if (warmerStopped) return { skipped: true };
+    if (warmerRunning) {
+      warmerRerunRequested = true;
+      return { skipped: true, queued: true };
+    }
     if (isUpstreamDown()) return { skipped: true, reason: "upstream-down" };
     warmerRunning = true;
+    warmerRerunRequested = false;
     const stepDelayMs = warmerConfig ? warmerConfig.stepDelayMs : DEFAULT_WARM_STEP_DELAY_MS;
+    const defaultRefreshAheadMs = Math.min(Math.floor(searchCacheTtlMs / 3), 90 * 60 * 1000);
+    const refreshAheadMs = (warmerConfig && warmerConfig.refreshAheadMs !== undefined)
+      ? warmerConfig.refreshAheadMs
+      : defaultRefreshAheadMs;
     let warmedKinds = 0;
     let skippedKinds = 0;
     try {
@@ -971,10 +1008,12 @@ function createArchiveClient(options = {}) {
         for (const kind of SEARCH_KINDS) {
           if (warmerStopped || isUpstreamDown()) break;
           const key = buildSearchCacheKey({ q, kind, category: "", limit: CANONICAL_SEARCH_LIMIT, offset: 0 });
-          if (searchCacheGetFresh(key)) {
+          if (!searchCacheNeedsWarm(key, refreshAheadMs)) {
             skippedKinds += 1;
             continue;
           }
+          // 失効前リフレッシュ（NB2）でも強制的に最新を取得する（取得中に版が変わった場合は保存しない）
+          const versionAtStart = effectiveContentVersion();
           const res = await fetchSearchKind({
             q,
             kind,
@@ -982,9 +1021,12 @@ function createArchiveClient(options = {}) {
             requestedLimit: CANONICAL_SEARCH_LIMIT,
             offset: 0,
             timeoutMs: searchTimeoutMs,
-            useCache: true,
+            useCache: false,
           });
-          if (res.ok) warmedKinds += 1;
+          if (res.ok && versionAtStart === effectiveContentVersion()) {
+            searchCacheSet(key, { status: res.status, body: res.body }, { persist: false, version: versionAtStart });
+            warmedKinds += 1;
+          }
           if (stepDelayMs > 0 && !warmerStopped) {
             await new Promise((r) => {
               const t = setTimeout(r, stepDelayMs);
@@ -999,11 +1041,19 @@ function createArchiveClient(options = {}) {
       return { warmedKinds, skippedKinds };
     } finally {
       warmerRunning = false;
+      if (warmerRerunRequested && !warmerStopped) {
+        warmerRerunRequested = false;
+        scheduleRewarm();
+      }
     }
   }
 
   function scheduleRewarm() {
     if (!warmerConfig || warmerStopped) return;
+    if (warmerRunning) {
+      warmerRerunRequested = true;
+      return;
+    }
     if (warmerRewarmTimer) clearTimeout(warmerRewarmTimer);
     warmerRewarmTimer = setTimeout(() => {
       warmerRewarmTimer = null;
@@ -1015,6 +1065,7 @@ function createArchiveClient(options = {}) {
   function startSearchWarmer(opts = {}) {
     stopSearchWarmer();
     warmerStopped = false;
+    warmerRerunRequested = false;
     warmerConfig = {
       getSnapshot: opts.getSnapshot || null,
       queries: opts.queries || null,
@@ -1022,6 +1073,7 @@ function createArchiveClient(options = {}) {
       stepDelayMs: opts.stepDelayMs !== undefined ? Number(opts.stepDelayMs) : DEFAULT_WARM_STEP_DELAY_MS,
       intervalMs: opts.intervalMs !== undefined ? Number(opts.intervalMs) : DEFAULT_WARM_INTERVAL_MS,
       rewarmDebounceMs: opts.rewarmDebounceMs !== undefined ? Number(opts.rewarmDebounceMs) : DEFAULT_WARM_REWARM_DEBOUNCE_MS,
+      refreshAheadMs: opts.refreshAheadMs !== undefined ? Number(opts.refreshAheadMs) : undefined,
     };
     warmerStartTimer = setTimeout(() => {
       warmerStartTimer = null;

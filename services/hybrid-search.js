@@ -19,6 +19,7 @@ const VALID_MODES = new Set(["keyword", "semantic", "hybrid"]);
 const DEFAULT_RRF_K = 60;
 const DEFAULT_VECTOR_TIMEOUT_MS = Number(process.env.HYBRID_VECTOR_TIMEOUT_MS) || 2500;
 const DEFAULT_SEMANTIC_COOLDOWN_MS = Number(process.env.HYBRID_SEMANTIC_COOLDOWN_MS) || 30000;
+const DEFAULT_SEMANTIC_FAILURE_THRESHOLD = Math.max(1, Number(process.env.HYBRID_SEMANTIC_FAILURE_THRESHOLD) || 3);
 const DEFAULT_CACHE_TTL_MS = 3 * 60 * 1000;
 const DEFAULT_CACHE_MAX_ENTRIES = 200;
 const DEFAULT_MIN_SEMANTIC_SCORE = 0.30;
@@ -287,6 +288,8 @@ function buildSemanticOnlyResult({ semHits, mode, fallback, rrfK, limit, offset 
     fallback,
     semantic_status: "ok",
     rrf_k: rrfK,
+    partial: false,
+    pending_kinds: [],
     total: fused.total,
     returned: fused.returned,
     hits: fused.hits,
@@ -296,6 +299,8 @@ function buildSemanticOnlyResult({ semHits, mode, fallback, rrfK, limit, offset 
       fallback,
       semantic_status: "ok",
       rrf_k: rrfK,
+      partial: false,
+      pending_kinds: [],
       total_hits: fused.total,
       total: fused.total,
       returned: fused.returned,
@@ -319,6 +324,9 @@ function createHybridSearch(options = {}) {
   const semanticCooldownMs = options.semanticCooldownMs !== undefined
     ? Math.max(0, Number(options.semanticCooldownMs))
     : DEFAULT_SEMANTIC_COOLDOWN_MS;
+  const semanticFailureThreshold = options.semanticFailureThreshold !== undefined
+    ? Math.max(1, Number(options.semanticFailureThreshold))
+    : DEFAULT_SEMANTIC_FAILURE_THRESHOLD;
   const cacheTtlMs = Number(options.cacheTtlMs) || DEFAULT_CACHE_TTL_MS;
   const cacheMaxEntries = Number(options.cacheMaxEntries) || DEFAULT_CACHE_MAX_ENTRIES;
   const minSemanticScore = options.minSemanticScore !== undefined
@@ -329,10 +337,25 @@ function createHybridSearch(options = {}) {
 
   const cache = new Map();
   const inflight = new Map();
-  // ベクトル検索（embedding / vectordb）が障害・タイムアウト中のときはクールダウンし、
-  // hybrid フォールバック経路で毎リクエスト埋め込み計算＋タイムアウト待ちが発生するのを防ぐ（#375）
+  // ベクトル検索（embedding / vectordb）が連続失敗・タイムアウト中のときはクールダウンし、
+  // hybrid フォールバック経路で毎リクエスト埋め込み計算＋タイムアウト待ちが発生するのを防ぐ（#375）。
+  // 単一クエリの一時失敗で全利用者に 30s 効かないよう連続失敗しきい値（既定 3 回）を設ける（#380 NB5）。
+  let consecutiveSemanticFailures = 0;
   let semanticFailedAt = 0;
   let semanticLastError = "unavailable";
+
+  function noteSemanticFailure(status) {
+    consecutiveSemanticFailures += 1;
+    semanticLastError = status;
+    if (consecutiveSemanticFailures >= semanticFailureThreshold) {
+      semanticFailedAt = Date.now();
+    }
+  }
+
+  function noteSemanticSuccess() {
+    consecutiveSemanticFailures = 0;
+    semanticFailedAt = 0;
+  }
 
   function cacheGet(key) {
     const hit = cache.get(key);
@@ -401,7 +424,7 @@ function createHybridSearch(options = {}) {
     let pending = inflight.get(normKey);
     if (!pending) {
       pending = runSemanticRaw(q).then((raw) => {
-        semanticFailedAt = 0;
+        noteSemanticSuccess();
         cacheSet(normKey, Array.isArray(raw) ? raw : []);
         return Array.isArray(raw) ? raw : [];
       });
@@ -419,19 +442,17 @@ function createHybridSearch(options = {}) {
         }),
       ]);
       if (result === timeoutMarker) {
-        semanticFailedAt = Date.now();
-        semanticLastError = "timeout";
+        noteSemanticFailure("timeout");
         return { status: "timeout", hits: [] };
       }
-      semanticFailedAt = 0;
+      noteSemanticSuccess();
       return {
         status: "ok",
         cacheStatus: "MISS",
         hits: normalizeSemanticHits(result, { minScore: minSemanticScore, allowedVideoIds: allowedIds }),
       };
     } catch {
-      semanticFailedAt = Date.now();
-      semanticLastError = "unavailable";
+      noteSemanticFailure("unavailable");
       return { status: "unavailable", hits: [] };
     } finally {
       if (timer) clearTimeout(timer);
@@ -535,6 +556,8 @@ function createHybridSearch(options = {}) {
       const norm = normalizeKeywordHits(kwRes.body);
       const fused = fuseRrf(norm.hits, [], { rrfK, limit: safeLimit, offset: 0 });
       const semStatus = safeMode === "keyword" ? "disabled" : "skipped";
+      const kwPartial = Boolean(kwRes.body && kwRes.body.partial);
+      const kwPendingKinds = Array.isArray(kwRes.body && kwRes.body.pending_kinds) ? kwRes.body.pending_kinds : [];
       return {
         ok: true,
         status: 200,
@@ -544,6 +567,8 @@ function createHybridSearch(options = {}) {
         fallback: false,
         semantic_status: semStatus,
         rrf_k: rrfK,
+        partial: kwPartial,
+        pending_kinds: kwPendingKinds,
         total: norm.total,
         returned: fused.returned,
         hits: fused.hits,
@@ -554,6 +579,7 @@ function createHybridSearch(options = {}) {
           fallback: false,
           semantic_status: semStatus,
           rrf_k: rrfK,
+          ...(kwPartial ? { partial: true, pending_kinds: kwPendingKinds } : {}),
           semantic: [],
           hits: fused.hits,
         },
@@ -590,6 +616,8 @@ function createHybridSearch(options = {}) {
     }
 
     const kwNorm = normalizeKeywordHits(kwRes.body);
+    const kwPartial = Boolean(kwRes.body && kwRes.body.partial);
+    const kwPendingKinds = Array.isArray(kwRes.body && kwRes.body.pending_kinds) ? kwRes.body.pending_kinds : [];
     if (semRes.status !== "ok") {
       const fused = fuseRrf(kwNorm.hits, [], { rrfK, limit: safeLimit, offset: 0 });
       return {
@@ -601,6 +629,8 @@ function createHybridSearch(options = {}) {
         fallback: true,
         semantic_status: semRes.status,
         rrf_k: rrfK,
+        partial: kwPartial,
+        pending_kinds: kwPendingKinds,
         total: kwNorm.total,
         returned: fused.returned,
         hits: fused.hits,
@@ -611,6 +641,7 @@ function createHybridSearch(options = {}) {
           fallback: true,
           semantic_status: semRes.status,
           rrf_k: rrfK,
+          ...(kwPartial ? { partial: true, pending_kinds: kwPendingKinds } : {}),
           semantic: [],
           hits: fused.hits,
         },
@@ -634,6 +665,8 @@ function createHybridSearch(options = {}) {
       fallback: false,
       semantic_status: "ok",
       rrf_k: rrfK,
+      partial: kwPartial,
+      pending_kinds: kwPendingKinds,
       total: totalEstimate,
       returned: fused.returned,
       hits: fused.hits,
@@ -644,6 +677,7 @@ function createHybridSearch(options = {}) {
         fallback: false,
         semantic_status: "ok",
         rrf_k: rrfK,
+        ...(kwPartial ? { partial: true, pending_kinds: kwPendingKinds } : {}),
         videos: mergedVideos,
         semantic: semanticPayload,
         hits: fused.hits,
