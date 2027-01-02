@@ -81,6 +81,22 @@ module.exports = {
     });
 
     await withScraper(projectDir, async (h) => {
+      h.handler = err503;
+      await h.yt.fetchRssVideoIds(CH);
+      h.now += 11 * 60 * 1000;
+      await h.yt.fetchRssVideoIds(CH);
+      h.handler = okEmpty;
+      h.now += 21 * 60 * 1000;
+      await h.yt.fetchRssVideoIds(CH);
+      ok(h.count(/Recovered/) === 1, "回復後再障害: Recovered 1件");
+      h.handler = err503;
+      h.now += 5 * 60 * 1000;
+      await h.yt.fetchRssVideoIds(CH);
+      ok(h.count(/Error for/) === 2, "回復後1時間以内の再失敗: 初回ログ即時");
+      ok(!h.logs.some((l) => /件抑制/.test(l)), "回復後再失敗: 抑制件数を持ち越さない");
+    });
+
+    await withScraper(projectDir, async (h) => {
       h.handler = err404;
       await h.yt.fetchRssVideoIds(CH);
       ok(!h.yt._rssBackoff.has(CH), "404: バックオフしない（既存挙動維持）");

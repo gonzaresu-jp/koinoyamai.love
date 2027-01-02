@@ -1018,6 +1018,8 @@ async function fetchRssVideoIds(channelId) {
             if (_rssBackoff.has(channelId)) {
                 _rssBackoff.delete(channelId);
                 _rssErrorStatus.delete(channelId);
+                _rssErrorLogAt.delete(channelId);
+                _rssErrorSuppressed.delete(channelId);
                 console.log(`[YouTube RSS] Recovered for ${channelId}（通常ポーリングに復帰）`);
             }
             return entries;
@@ -1032,6 +1034,9 @@ async function fetchRssVideoIds(channelId) {
                 const delayMs = rssBackoffDelayMs(failures);
                 _rssBackoff.set(channelId, { failures, nextAttemptAt: Date.now() + delayMs });
                 extra = `（連続${failures}回失敗、次回RSS試行まで${Math.round(delayMs / 60000)}分バックオフ）`;
+            } else {
+                // 4xx等へ遷移したら古いバックオフ状態を残さない
+                _rssBackoff.delete(channelId);
             }
             logRssError(channelId, err, extra);
             return null;
