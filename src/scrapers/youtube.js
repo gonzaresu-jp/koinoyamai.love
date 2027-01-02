@@ -956,27 +956,49 @@ const RSS_LIVE_CHECK_AHEAD_MS = 15 * 60 * 1000;
 const RSS_FETCH_ATTEMPTS = 3;
 const RSS_RETRY_DELAY_MS = 2000;
 // 同じチャンネルの RSS エラーログはこの間隔以上で1回だけ（連発抑制）
-const RSS_ERROR_LOG_INTERVAL_MS = 10 * 60 * 1000;
+// 2027-01-02: 10分間隔だと2チャンネルで約288件/日となり Log Anomaly 警告水準に
+// 達したため1時間間隔へ。初回・状態変化は即時、以降は1時間要約（抑制件数併記）。
+const RSS_ERROR_LOG_INTERVAL_MS = 60 * 60 * 1000;
 const _rssErrorLogAt = new Map();      // key -> 最後にログした時刻
 const _rssErrorSuppressed = new Map(); // key -> 抑制した件数
+const _rssErrorStatus = new Map();     // key -> 最後にログしたHTTPステータス（状態変化検知）
+
+// 503/5xx・429・接続エラー時のチャンネル単位バックオフ（TwitCasting #356 と同型）。
+// バックオフ中はRSS取得をスキップし、プレイリストフォールバックで検知を維持する。
+// 成功したら即解除して通常の5分ポーリングに戻る。
+const RSS_BACKOFF_BASE_MS = 10 * 60 * 1000;
+const RSS_BACKOFF_MAX_MS = 60 * 60 * 1000;
+const _rssBackoff = new Map(); // channelId -> { failures, nextAttemptAt }
+
+function rssBackoffDelayMs(failures) {
+    return Math.min(RSS_BACKOFF_MAX_MS, RSS_BACKOFF_BASE_MS * 2 ** (failures - 1));
+}
+
+function isRssBackoffError(err) {
+    const status = err?.response?.status;
+    return status === undefined || status === 429 || status >= 500;
+}
 
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** RSS 取得エラーのログ（同一キーは10分に1回＋抑制件数を併記） */
-function logRssError(key, err) {
+/** RSS 取得エラーのログ（初回・状態変化は即時、同一状態は1時間に1回＋抑制件数を併記） */
+function logRssError(key, err, extra = '') {
     const now = Date.now();
+    const status = err?.response?.status ?? null;
     const last = _rssErrorLogAt.get(key) || 0;
-    if (now - last < RSS_ERROR_LOG_INTERVAL_MS) {
+    const statusChanged = _rssErrorStatus.has(key) && _rssErrorStatus.get(key) !== status;
+    if (!statusChanged && now - last < RSS_ERROR_LOG_INTERVAL_MS) {
         _rssErrorSuppressed.set(key, (_rssErrorSuppressed.get(key) || 0) + 1);
         return;
     }
     const suppressed = _rssErrorSuppressed.get(key) || 0;
     _rssErrorSuppressed.set(key, 0);
     _rssErrorLogAt.set(key, now);
+    _rssErrorStatus.set(key, status);
     const suffix = suppressed > 0 ? `（前回ログ以降に${suppressed}件抑制）` : '';
-    console.error(`[YouTube RSS] Error for ${key}（${RSS_FETCH_ATTEMPTS}回試行後）: ${err.message || err}${suffix}`);
+    console.error(`[YouTube RSS] Error for ${key}（${RSS_FETCH_ATTEMPTS}回試行後）: ${err.message || err}${extra}${suffix}`);
 }
 
 /**
@@ -984,16 +1006,34 @@ function logRssError(key, err) {
  * 成功時: 配列（空でも成功）／失敗時: null（「空フィード」と区別するため）
  */
 async function fetchRssVideoIds(channelId) {
+    const backoff = _rssBackoff.get(channelId);
+    if (backoff && Date.now() < backoff.nextAttemptAt) {
+        // バックオフ中はRSSを叩かず、呼び出し側のプレイリストフォールバックに任せる
+        return null;
+    }
     for (let attempt = 1; attempt <= RSS_FETCH_ATTEMPTS; attempt++) {
         try {
             const resp = await axios.get(`${RSS_URL}${channelId}`, { timeout: 10000 });
-            return await parseRssEntries(resp.data, RSS_MAX_ITEMS);
+            const entries = await parseRssEntries(resp.data, RSS_MAX_ITEMS);
+            if (_rssBackoff.has(channelId)) {
+                _rssBackoff.delete(channelId);
+                _rssErrorStatus.delete(channelId);
+                console.log(`[YouTube RSS] Recovered for ${channelId}（通常ポーリングに復帰）`);
+            }
+            return entries;
         } catch (err) {
             if (attempt < RSS_FETCH_ATTEMPTS) {
                 await sleep(RSS_RETRY_DELAY_MS * attempt);
                 continue;
             }
-            logRssError(channelId, err);
+            let extra = '';
+            if (isRssBackoffError(err)) {
+                const failures = (backoff?.failures || 0) + 1;
+                const delayMs = rssBackoffDelayMs(failures);
+                _rssBackoff.set(channelId, { failures, nextAttemptAt: Date.now() + delayMs });
+                extra = `（連続${failures}回失敗、次回RSS試行まで${Math.round(delayMs / 60000)}分バックオフ）`;
+            }
+            logRssError(channelId, err, extra);
             return null;
         }
     }
@@ -1226,7 +1266,7 @@ async function runRssFallbackScan() {
             }
         }
         if (usedPlaylistFallback) {
-            // 5分ごとに出るとログが埋まるので、RSS 本体と同じ 10分間隔の抑制に載せる
+            // 5分ごとに出るとログが埋まるので、RSS 本体と同じ1時間間隔の抑制に載せる
             logRssError('fallback', new Error('RSS unavailable → Data API (uploads playlist) fallback used'));
         }
 
@@ -1327,6 +1367,8 @@ module.exports = {
     // 監視・検証用（RSS 取得と代替ソースの挙動確認）
     fetchRssVideoIds,
     fetchPlaylistVideoIds,
+    _rssBackoff,
+    rssBackoffDelayMs,
     // 監視・検証用（webhook のトークン検証。回帰テストから使う）
     createWebhookApp,
     isMonitoredTopic,
