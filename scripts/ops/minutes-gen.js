@@ -9,6 +9,7 @@
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "../..", ".env") });
 const fs = require("fs");
+const crypto = require("crypto");
 const os = require("os");
 const sqlite3 = require("../../services/sqlite-compat");
 const aiClient = require(path.join(__dirname, "../..", "services", "ai-client"));
@@ -367,6 +368,49 @@ async function insertItems(db, { videoId, chunk, section, items, title, streamDa
   return inserted;
 }
 
+// チャンク内容のハッシュ。字幕が差し替わったら古い途中結果を使わないための照合キー。
+function chunkHash(chunk) {
+  const h = crypto.createHash("sha256");
+  h.update(`${chunk.start}:${chunk.end}\n`);
+  for (const seg of chunk.segs) h.update(`${seg.start_ms}:${seg.end_ms || seg.start_ms}:${seg.text}\n`);
+  return h.digest("hex");
+}
+
+// 生成成功したチャンクを別テーブルへ途中保存する。検索・埋め込みは video_minutes のみ
+// 読むため、途中保存が中途半端に公開されることはない。
+async function saveCheckpoint(db, videoId, chunkIndex, chunk, result) {
+  await dbRun(db,
+    `INSERT OR REPLACE INTO video_minutes_checkpoint
+       (video_id, chunk_index, chunk_start_ms, chunk_hash, section, items_json, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+    [videoId, chunkIndex, chunk.start, chunkHash(chunk), result.section || null, JSON.stringify(result.items)]);
+}
+
+// 保存済みチェックポイントを読み、ハッシュが一致するものだけ generated に復元する。
+// 不一致（字幕差し替え等）は破棄して再生成対象に戻す。
+async function loadCheckpoints(db, videoId, chunks, generated) {
+  const rows = await dbAll(db,
+    "SELECT chunk_index, chunk_hash, section, items_json FROM video_minutes_checkpoint WHERE video_id=?",
+    [videoId]);
+  let resumed = 0;
+  for (const row of rows) {
+    const ci = row.chunk_index;
+    if (ci < 0 || ci >= chunks.length || row.chunk_hash !== chunkHash(chunks[ci])) {
+      await dbRun(db, "DELETE FROM video_minutes_checkpoint WHERE video_id=? AND chunk_index=?", [videoId, ci]);
+      continue;
+    }
+    try {
+      const items = JSON.parse(row.items_json);
+      if (!Array.isArray(items) || !items.length) throw new Error("empty checkpoint");
+      generated[ci] = { section: row.section || "", items };
+      resumed++;
+    } catch {
+      await dbRun(db, "DELETE FROM video_minutes_checkpoint WHERE video_id=? AND chunk_index=?", [videoId, ci]);
+    }
+  }
+  return resumed;
+}
+
 // 全チャンクの生成が成功した後だけ、既存の要約を一括置換する。
 // 生成途中の API 障害で既存の要約を失わないよう、DELETE と INSERT を同一トランザクションにする。
 async function replaceVideoMinutes(db, { videoId, chunks, results, title, streamDateJst, url }) {
@@ -387,6 +431,7 @@ async function replaceVideoMinutes(db, { videoId, chunks, results, title, stream
       });
     }
     await dbRun(db, "INSERT OR REPLACE INTO video_minutes_done (video_id) VALUES (?)", [videoId]);
+    await dbRun(db, "DELETE FROM video_minutes_checkpoint WHERE video_id=?", [videoId]);
     await dbRun(db, "COMMIT");
     return inserted;
   } catch (e) {
@@ -417,6 +462,18 @@ async function ensureSchema(db) {
   // 完了マーカー。video_minutes に1行でもある＝完了ではない（途中クラッシュの部分完了が
   // 残るため、行の有無で done 判定すると部分完了動画が永遠に再処理対象から外れてしまう）。
   // 全チャンク処理を終えた時点で記録し、次回はマーカーのみで skip する。
+  // 途中保存（チェックポイント）。日次枠切れ・途中停止でも生成済みチャンクを残し、
+  // 次回実行で続きから再開する。全チャンク成功時の正式保存と同一トランザクションで削除。
+  await dbRun(db, `CREATE TABLE IF NOT EXISTS video_minutes_checkpoint (
+    video_id TEXT NOT NULL,
+    chunk_index INTEGER NOT NULL,
+    chunk_start_ms INTEGER NOT NULL,
+    chunk_hash TEXT NOT NULL,
+    section TEXT,
+    items_json TEXT NOT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (video_id, chunk_index)
+  )`);
   await dbRun(db, `CREATE TABLE IF NOT EXISTS video_minutes_done (
     video_id TEXT PRIMARY KEY,
     completed_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -557,6 +614,7 @@ async function main() {
     if (existing && existing.n >= chunks.length && !args.reset) {
       console.log(`skip (already done): ${videoId} (${existing.n}/${chunks.length} chunks)`);
       await dbRun(db, `INSERT OR REPLACE INTO video_minutes_done (video_id) VALUES (?)`, [videoId]);
+      await dbRun(db, `DELETE FROM video_minutes_checkpoint WHERE video_id=?`, [videoId]);
       skipped++;
       continue;
     }
@@ -568,9 +626,19 @@ async function main() {
     let index = 0;
     let droppedChunks = 0;
     const generated = new Array(chunks.length).fill(null);
+    if (args.reset) {
+      await dbRun(db, "DELETE FROM video_minutes_checkpoint WHERE video_id=?", [videoId]);
+    } else {
+      const resumed = await loadCheckpoints(db, videoId, chunks, generated);
+      if (resumed > 0) {
+        successChunks += resumed;
+        console.log(`  checkpoint resumed: ${resumed}/${chunks.length} chunks`);
+      }
+    }
     const worker = async () => {
       while (index < chunks.length && !abortError && !stopReason) {
         const ci = index++;
+        if (generated[ci]) continue; // チェックポイントから復元済み
         const chunk = chunks[ci];
         let attempt = 0;
         while (attempt < 2 && !abortError && !stopReason) {
@@ -580,6 +648,7 @@ async function main() {
             const parsed = await summarize(chunk);
             const { section, items } = normalizeResult(parsed, chunk);
             generated[ci] = { section, items };
+            await saveCheckpoint(db, videoId, ci, chunk, generated[ci]);
             successChunks++;
             console.log(`  [${ci + 1}/${chunks.length}] ${fmtJst(chunk.start)}${section ? ` | ${section}` : ""} items=${items.length}`);
             await sleepMs(PACE_MS);
@@ -620,6 +689,7 @@ async function main() {
             if (retryParsed) {
               const r = normalizeResult(retryParsed, chunk);
               generated[ci] = { section: r.section, items: r.items };
+              await saveCheckpoint(db, videoId, ci, chunk, generated[ci]);
               successChunks++;
               console.log(`  [${ci + 1}/${chunks.length}] (retry ok) items=${r.items.length}`);
             } else {
@@ -649,7 +719,8 @@ async function main() {
       totalItems += inserted;
       console.log(`done: ${videoId} (${chunks.length} chunks, ${inserted} items)`);
     } else {
-      console.log(`done (partial): ${videoId} (${chunks.length} chunks, ${droppedChunks} dropped${stopReason ? `, stop=${stopReason}` : ""} → マーカー未記録・次回再処理)`);
+      const saved = generated.filter(Boolean).length;
+      console.log(`done (partial): ${videoId} (${chunks.length} chunks, ${droppedChunks} dropped${stopReason ? `, stop=${stopReason}` : ""} → マーカー未記録・チェックポイント ${saved}/${chunks.length} 保存済み、次回続きから再開)`);
     }
   }
 

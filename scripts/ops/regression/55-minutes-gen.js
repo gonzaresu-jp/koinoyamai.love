@@ -53,11 +53,25 @@ function readDbState(sqliteCompat, dbPath) {
       db.all("SELECT video_id FROM video_minutes_done ORDER BY video_id", [], (e1, doneRows) => {
         if (e1) { db.close(); return reject(e1); }
         db.all("SELECT video_id, COUNT(*) AS cnt FROM video_minutes GROUP BY video_id ORDER BY video_id", [], (e2, minRows) => {
-          db.close();
-          if (e2) return reject(e2);
-          resolve({
-            done: (doneRows || []).map((r) => r.video_id),
-            minutes: Object.fromEntries((minRows || []).map((r) => [r.video_id, r.cnt])),
+          if (e2) { db.close(); return reject(e2); }
+          db.all("SELECT name FROM sqlite_master WHERE type='table' AND name='video_minutes_checkpoint'", [], (e3, tbl) => {
+            if (e3 || !tbl || !tbl.length) {
+              db.close();
+              return resolve({
+                done: (doneRows || []).map((r) => r.video_id),
+                minutes: Object.fromEntries((minRows || []).map((r) => [r.video_id, r.cnt])),
+                checkpoints: {},
+              });
+            }
+            db.all("SELECT video_id, COUNT(*) AS cnt FROM video_minutes_checkpoint GROUP BY video_id", [], (e4, ckRows) => {
+              db.close();
+              if (e4) return reject(e4);
+              resolve({
+                done: (doneRows || []).map((r) => r.video_id),
+                minutes: Object.fromEntries((minRows || []).map((r) => [r.video_id, r.cnt])),
+                checkpoints: Object.fromEntries((ckRows || []).map((r) => [r.video_id, r.cnt])),
+              });
+            });
           });
         });
       });
@@ -112,7 +126,7 @@ async function runMinutesGen(projectDir, opts) {
   const sqliteCompatPath = path.join(projectDir, "services", "sqlite-compat.js");
   const sqliteCompat = require(sqliteCompatPath);
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "reg55-minutes-gen-"));
+  const tmpDir = opts.sharedDir || fs.mkdtempSync(path.join(os.tmpdir(), "reg55-minutes-gen-"));
   const dbPath = path.join(tmpDir, "test.db");
   const neuronStateFile = path.join(tmpDir, "minutes_neurons_state.json");
 
@@ -222,11 +236,11 @@ async function runMinutesGen(projectDir, opts) {
     }
 
     const dbState = fs.existsSync(dbPath) ? await readDbState(sqliteCompat, dbPath) : { done: [], minutes: {} };
-    return { err: null, embedCalls, apiCalls, sleeps, logs, errs, warns, dbState };
+    return { err: null, embedCalls, apiCalls, sleeps, logs, errs, warns, dbState, tmpDir };
   } catch (e) {
     caughtErr = e;
     const dbState = fs.existsSync(dbPath) ? await readDbState(sqliteCompat, dbPath).catch(() => ({ done: [], minutes: {} })) : { done: [], minutes: {} };
-    return { err: caughtErr, embedCalls, apiCalls, sleeps, logs, errs, warns, dbState };
+    return { err: caughtErr, embedCalls, apiCalls, sleeps, logs, errs, warns, dbState, tmpDir };
   } finally {
     Module._load = origLoad;
     global.fetch = origFetch;
@@ -238,7 +252,7 @@ async function runMinutesGen(projectDir, opts) {
     console.warn = origWarn;
     for (const k of Object.keys(process.env)) { if (!(k in origEnv)) delete process.env[k]; }
     Object.assign(process.env, origEnv);
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
+    if (!opts.sharedDir) { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {} }
   }
 }
 
@@ -463,5 +477,39 @@ module.exports = {
         && r.dbState.done.includes("vid1") && r.embedCalls === 1,
         `calls=${JSON.stringify(r.apiCalls)}, err=${r.err && r.err.message}`);
     }
+    // --- C1: 途中停止でチェックポイント保存、再実行で保存済みチャンクを再生成せず完走 ---
+    {
+      const sharedDir = fs.mkdtempSync(path.join(os.tmpdir(), "reg55-ckpt-"));
+      try {
+        let g = 0;
+        const r1 = await runMinutesGen(projectDir, {
+          sharedDir, initialUsed: 9500,
+          videos: [{ id: "vid1", chunks: 3 }],
+          onApi() {
+            g++;
+            if (g <= 2) return fakeRes(200, okSummary(g - 1));
+            return fakeRes(429, "Rate limit reached on requests per day (RPD)");
+          },
+        });
+        ok("C1-1: 途中停止時は video_minutes/done に書かれずチェックポイントのみ保存される",
+          r1.err === null && !r1.dbState.done.includes("vid1") && !r1.dbState.minutes.vid1
+          && r1.dbState.checkpoints.vid1 === 2,
+          JSON.stringify(r1.dbState));
+        let g2 = 0;
+        const r2 = await runMinutesGen(projectDir, {
+          sharedDir, initialUsed: 9500,
+          videos: [{ id: "vid1", chunks: 3 }],
+          onApi() { g2++; return fakeRes(200, okSummary(2)); },
+        });
+        ok("C1-2: 再実行では保存済み2チャンクを再生成せず残り1チャンクのみ生成して完走し、チェックポイントは削除される",
+          r2.err === null && g2 === 1 && r2.dbState.done.includes("vid1")
+          && r2.dbState.minutes.vid1 === 3 && !r2.dbState.checkpoints.vid1
+          && r2.logs.some((l) => l.includes("checkpoint resumed: 2/3")),
+          `g2=${g2}, db=${JSON.stringify(r2.dbState)}`);
+      } finally {
+        try { fs.rmSync(sharedDir, { recursive: true, force: true }); } catch (_) {}
+      }
+    }
+
   },
 };
